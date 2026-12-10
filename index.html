@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="8">
+<html lang="en" data-app-version="9">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="8">
+  <meta id="appBuildId" name="app-build-id" content="9">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v8 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v9 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -282,8 +282,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v8</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">8</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v9</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">9</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -442,7 +442,7 @@
       <!-- 5. Security & Biometrics -->
       <div class="panel">
         <h2>Security &amp; Biometric Unlock</h2>
-        <p id="bioStatusText" class="muted">Enroll your device's Fingerprint or Face ID to unwrap your vault key locally using the WebAuthn PRF hardware extension. Your Master Password always remains your fallback key.</p>
+        <p id="bioStatusText" class="muted">Enroll your phone or iPad's built-in Fingerprint / Face ID sensor for one-touch unlock while keeping 1Password or other password managers untouched for your other accounts. Your Master Password always remains your fallback recovery key.</p>
         <div class="btn-row" style="margin-bottom:10px;">
           <button id="btnEnableBio" class="btn btn-accent" type="button">👆 Enable Fingerprint / Face ID</button>
           <button id="btnDisableBio" class="btn btn-outline" type="button" style="display:none;">Remove Biometric Unlock</button>

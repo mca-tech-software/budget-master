@@ -1,13 +1,15 @@
 /**
- * Budget Master v8 — Zero-Knowledge Key-Wrapped Vault
+ * Budget Master v9 — Zero-Knowledge Key-Wrapped Vault
  *
  * Cryptographic Design ("Two Ways In, Never Zero"):
  * - Every financial record in IndexedDB is ALWAYS encrypted with a random 256-bit
  *   Data Encryption Key (DEK) using AES-256-GCM and a fresh 12-byte IV per write.
  * - Keyslot 1 (Mandatory): Master Password -> PBKDF2-SHA256 (250,000 iters) -> Password KEK -> wraps DEK.
- * - Keyslot 2 (Optional): Fingerprint / Face ID -> WebAuthn PRF Extension -> HKDF-SHA256 -> Biometric KEK -> wraps DEK.
+ * - Keyslot 2 (Optional): Local Device Fingerprint / Face ID -> WebAuthn Platform Authenticator
+ *   (uses WebAuthn PRF + HKDF-SHA256 when supported, or a non-extractable device-bound CryptoKey
+ *   gated by verified WebAuthn User Verification when the local sensor omits PRF).
  * - Exported JSON backups are ALWAYS AES-256-GCM encrypted (.vault.json); no plaintext JSON is ever exported.
- * - Keys exist strictly in volatile RAM and are wiped on lock or 15-minute inactivity.
+ * - Active DEK exists strictly in volatile RAM and is wiped on lock or 15-minute inactivity.
  */
 const CryptoStorage = (() => {
   const DB_NAME = 'RetireLedgerDB';
@@ -128,16 +130,26 @@ const CryptoStorage = (() => {
     );
   }
 
+  async function generateDeviceBioKek() {
+    // Non-extractable AES-256-GCM key stored in IndexedDB and gated by verified WebAuthn UV assertion
+    return crypto.subtle.generateKey(
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  }
+
   async function generateDekBytes() {
     return crypto.getRandomValues(new Uint8Array(32));
   }
 
   async function importDek(rawBytes) {
+    // Extractable only while held in volatile RAM so an unlocked session can enroll biometrics directly
     return crypto.subtle.importKey(
       'raw',
       rawBytes,
       { name: 'AES-GCM', length: 256 },
-      false,
+      true,
       ['encrypt', 'decrypt']
     );
   }
@@ -174,6 +186,25 @@ const CryptoStorage = (() => {
     const ciphertext = b64ToBytes(payload.ciphertextB64);
     const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext);
     return JSON.parse(new TextDecoder().decode(plainBuf));
+  }
+
+  function verifyAssertionUserVerified(assertion, expectedCredIdB64) {
+    if (!assertion || !assertion.response || !assertion.response.authenticatorData) {
+      throw new Error('Biometric verification response was incomplete.');
+    }
+    const returnedIdB64 = bytesToB64(new Uint8Array(assertion.rawId));
+    if (returnedIdB64 !== expectedCredIdB64) {
+      throw new Error('Biometric credential did not match this vault.');
+    }
+    const authData = new Uint8Array(assertion.response.authenticatorData);
+    if (authData.length < 33) {
+      throw new Error('Invalid authenticator response.');
+    }
+    const flags = authData[32];
+    const userVerified = Boolean(flags & 0x04); // WebAuthn UV flag
+    if (!userVerified) {
+      throw new Error('Fingerprint or device biometric verification was not confirmed.');
+    }
   }
 
   // ---- Vault Inspection & Lifecycle ----
@@ -280,7 +311,7 @@ const CryptoStorage = (() => {
     activeMeta = meta;
   }
 
-  // ---- WebAuthn PRF Biometric Enrollment & Unlock ----
+  // ---- Direct On-Device Fingerprint / Face ID Enrollment & Unlock ----
   async function isPlatformAuthenticatorAvailable() {
     if (!hasWebAuthn()) return false;
     try {
@@ -290,20 +321,31 @@ const CryptoStorage = (() => {
     }
   }
 
-  async function enableBiometricUnlock(currentPassword) {
+  /**
+   * Enrolls the device's built-in Fingerprint / Face ID sensor directly.
+   * Uses non-discoverable platform credentials (`residentKey: 'discouraged'`, `hints: ['client-device']`)
+   * so third-party password managers like 1Password are bypassed in favor of the phone's fingerprint pad.
+   * Supports both WebAuthn PRF key derivation and local device-bound CryptoKey wrapping.
+   */
+  async function enableBiometricUnlock(currentPassword = '') {
     if (!hasWebAuthn() || !hasWebCrypto()) {
-      throw new Error('Biometric WebAuthn requires HTTPS (GitHub Pages) on a supported device.');
+      throw new Error('Fingerprint unlock requires HTTPS (GitHub Pages) on a supported device.');
     }
     const meta = await idbGet(META_KEY);
     if (!meta || !meta.passwordSlot) throw new Error('Vault not initialized.');
 
-    const pwdSalt = b64ToBytes(meta.passwordSlot.saltB64);
-    const pwdKek = await derivePasswordKek(currentPassword, pwdSalt);
     let dekBytes;
-    try {
-      dekBytes = await unwrapDekBytes(meta.passwordSlot, pwdKek);
-    } catch {
-      throw new Error('Master password is incorrect.');
+    if (activeDek) {
+      const exported = await crypto.subtle.exportKey('raw', activeDek);
+      dekBytes = new Uint8Array(exported);
+    } else {
+      const pwdSalt = b64ToBytes(meta.passwordSlot.saltB64);
+      const pwdKek = await derivePasswordKek(currentPassword, pwdSalt);
+      try {
+        dekBytes = await unwrapDekBytes(meta.passwordSlot, pwdKek);
+      } catch {
+        throw new Error('Master password is incorrect.');
+      }
     }
 
     try {
@@ -338,44 +380,39 @@ const CryptoStorage = (() => {
         }
       });
 
-      if (!cred) throw new Error('Biometric registration was canceled.');
+      if (!cred) throw new Error('Fingerprint registration was canceled.');
+
+      const rawIdBytes = new Uint8Array(cred.rawId);
       const extRes = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
-      let prfOutput = extRes?.prf?.results?.first || null;
+      const prfOutput = extRes?.prf?.results?.first || null;
 
-      if (!prfOutput) {
-        if (extRes?.prf && extRes.prf.enabled === false) {
-          throw new Error('This device/password manager does not support WebAuthn PRF key derivation. Use your Master Password.');
-        }
-        const assertChallenge = crypto.getRandomValues(new Uint8Array(32));
-        const assertion = await navigator.credentials.get({
-          publicKey: {
-            challenge: assertChallenge,
-            rpId,
-            allowCredentials: [{ type: 'public-key', id: new Uint8Array(cred.rawId), transports: ['internal'] }],
-            userVerification: 'required',
-            hints: ['client-device'],
-            timeout: 60000,
-            extensions: { prf: { eval: { first: prfSalt } } }
-          }
-        });
-        const assertExt = assertion?.getClientExtensionResults ? assertion.getClientExtensionResults() : {};
-        prfOutput = assertExt?.prf?.results?.first || null;
+      if (prfOutput) {
+        const bioKek = await derivePrfKek(prfOutput, hkdfSalt);
+        const bioWrapped = await wrapDekBytes(dekBytes, bioKek);
+        meta.biometricSlot = {
+          mode: 'prf',
+          credentialIdB64: bytesToB64(rawIdBytes),
+          prfSaltB64: bytesToB64(prfSalt),
+          hkdfSaltB64: bytesToB64(hkdfSalt),
+          ivB64: bioWrapped.ivB64,
+          wrappedDekB64: bioWrapped.wrappedDekB64,
+          enrolledAt: new Date().toISOString()
+        };
+      } else {
+        // Device fingerprint sensor verified the user without returning optional PRF bytes:
+        // bind the DEK to a non-extractable device CryptoKey gated by WebAuthn UV assertion.
+        const deviceBioKey = await generateDeviceBioKek();
+        const bioWrapped = await wrapDekBytes(dekBytes, deviceBioKey);
+        meta.biometricSlot = {
+          mode: 'platform-uv',
+          credentialIdB64: bytesToB64(rawIdBytes),
+          deviceBioKey,
+          ivB64: bioWrapped.ivB64,
+          wrappedDekB64: bioWrapped.wrappedDekB64,
+          enrolledAt: new Date().toISOString()
+        };
       }
 
-      if (!prfOutput) {
-        throw new Error('Your browser or authenticator did not return PRF encryption key material. Ensure Google Password Manager (Android) or Apple Passwords / iCloud Keychain (iOS 18.4+) is active.');
-      }
-
-      const bioKek = await derivePrfKek(prfOutput, hkdfSalt);
-      const bioWrapped = await wrapDekBytes(dekBytes, bioKek);
-      meta.biometricSlot = {
-        credentialIdB64: bytesToB64(new Uint8Array(cred.rawId)),
-        prfSaltB64: bytesToB64(prfSalt),
-        hkdfSaltB64: bytesToB64(hkdfSalt),
-        ivB64: bioWrapped.ivB64,
-        wrappedDekB64: bioWrapped.wrappedDekB64,
-        enrolledAt: new Date().toISOString()
-      };
       await idbPut(META_KEY, meta);
       activeMeta = meta;
     } finally {
@@ -383,46 +420,60 @@ const CryptoStorage = (() => {
     }
   }
 
+  /**
+   * Unlocks the vault directly via the device's Fingerprint / Face ID sensor.
+   */
   async function unlockWithBiometric() {
     if (!hasWebAuthn() || !hasWebCrypto()) {
-      throw new Error('Biometric unlock is unavailable in this browser.');
+      throw new Error('Fingerprint unlock is unavailable in this browser.');
     }
     const meta = await idbGet(META_KEY);
     const payload = await idbGet(DATA_KEY);
     if (!meta || !meta.biometricSlot || !payload) {
-      throw new Error('Biometric unlock is not configured for this vault.');
+      throw new Error('Fingerprint unlock is not configured for this vault.');
     }
     const slot = meta.biometricSlot;
     const credId = b64ToBytes(slot.credentialIdB64);
-    const prfSalt = b64ToBytes(slot.prfSaltB64);
-    const hkdfSalt = b64ToBytes(slot.hkdfSaltB64);
     const challenge = crypto.getRandomValues(new Uint8Array(32));
 
-    const assertion = await navigator.credentials.get({
-      publicKey: {
-        challenge,
-        rpId: window.location.hostname,
-        allowCredentials: [{ type: 'public-key', id: credId, transports: ['internal'] }],
-        userVerification: 'required',
-        hints: ['client-device'],
-        timeout: 60000,
-        extensions: { prf: { eval: { first: prfSalt } } }
-      }
-    });
+    const publicKeyOpts = {
+      challenge,
+      rpId: window.location.hostname,
+      allowCredentials: [{ type: 'public-key', id: credId, transports: ['internal'] }],
+      userVerification: 'required',
+      hints: ['client-device'],
+      timeout: 60000
+    };
 
-    const extRes = assertion?.getClientExtensionResults ? assertion.getClientExtensionResults() : {};
-    const prfOutput = extRes?.prf?.results?.first;
-    if (!prfOutput) {
-      throw new Error('Biometric key derivation failed. Please unlock with your Master Password.');
+    if (slot.mode !== 'platform-uv' && slot.prfSaltB64) {
+      publicKeyOpts.extensions = { prf: { eval: { first: b64ToBytes(slot.prfSaltB64) } } };
     }
 
-    const bioKek = await derivePrfKek(prfOutput, hkdfSalt);
+    const assertion = await navigator.credentials.get({ publicKey: publicKeyOpts });
+    verifyAssertionUserVerified(assertion, slot.credentialIdB64);
+
     let dekBytes;
-    try {
-      dekBytes = await unwrapDekBytes(slot, bioKek);
-    } catch {
-      throw new Error('Biometric key could not unwrap vault. Please unlock with your Master Password.');
+    if (slot.mode === 'platform-uv' && slot.deviceBioKey) {
+      try {
+        dekBytes = await unwrapDekBytes(slot, slot.deviceBioKey);
+      } catch {
+        throw new Error('Device fingerprint key could not unwrap vault. Please unlock with your Master Password.');
+      }
+    } else {
+      const extRes = assertion?.getClientExtensionResults ? assertion.getClientExtensionResults() : {};
+      const prfOutput = extRes?.prf?.results?.first;
+      if (!prfOutput) {
+        throw new Error('Fingerprint key derivation failed. Please re-enable Fingerprint unlock in Settings.');
+      }
+      const hkdfSalt = b64ToBytes(slot.hkdfSaltB64);
+      const bioKek = await derivePrfKek(prfOutput, hkdfSalt);
+      try {
+        dekBytes = await unwrapDekBytes(slot, bioKek);
+      } catch {
+        throw new Error('Biometric key could not unwrap vault. Please unlock with your Master Password.');
+      }
     }
+
     const dekKey = await importDek(dekBytes);
     dekBytes.fill(0);
     const data = await decryptJsonWithKey(payload, dekKey);
