@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="12">
+<html lang="en" data-app-version="13">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="12">
+  <meta id="appBuildId" name="app-build-id" content="13">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v12 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v13 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -158,7 +158,10 @@
 
         <div id="fiscalReviewBar" class="fiscal-review-bar">
           <span id="fiscalReviewHint" class="fiscal-review-hint">Review full-year spending &amp; adjust budgets for the next year</span>
-          <button id="btnOpenYearAnalysis" class="btn btn-outline btn-sm" type="button">📊 Prior-Year Review &amp; Adjust</button>
+          <div class="fiscal-review-actions">
+            <button id="btnOpenYearCompare" class="btn btn-outline btn-sm" type="button">⚖️ Compare Years</button>
+            <button id="btnOpenYearAnalysis" class="btn btn-outline btn-sm" type="button">📊 Prior-Year Review &amp; Adjust</button>
+          </div>
         </div>
       </div>
 
@@ -168,7 +171,12 @@
     <!-- TAB 2: CHARTS -->
     <section id="view-charts" class="view-section">
       <div class="panel">
-        <h2>Monthly Budget vs. Actuals (<span id="chartYearLabel1">2026</span>)</h2>
+        <div class="panel-header-row" style="margin-bottom:4px;">
+          <div>
+            <h2>Monthly Budget vs. Actuals (<span id="chartYearLabel1">2026</span>)</h2>
+          </div>
+          <button id="btnOpenYearCompareCharts" class="btn btn-outline btn-sm" type="button">⚖️ Compare Years</button>
+        </div>
         <p class="muted">Compares monthly actual spending against your monthly target pace across all 12 months.</p>
         <div class="chart-canvas-wrap">
           <canvas id="canvasMonthlyBars" class="chart-canvas"></canvas>
@@ -282,8 +290,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v12</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">12</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v13</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">13</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -479,6 +487,7 @@
           </div>
         </div>
         <div class="btn-row">
+          <button id="btnOpenYearCompareSettings" class="btn btn-outline" type="button">⚖️ Compare Two Years</button>
           <button id="btnOpenYearAnalysisSettings" class="btn btn-primary" type="button">📊 Analyze Prior Year &amp; Adjust New Year</button>
           <button id="btnCloneYear" class="btn btn-outline" type="button">📅 Quick Clone Without Review</button>
         </div>
@@ -862,6 +871,81 @@
       </div>
     </div>
   </div>
+  <!-- Modal: Year-vs-Year Side-by-Side Comparison Window (Read-Only) -->
+  <div id="modalYearCompare" class="modal-backdrop">
+    <div class="modal-card modal-xl">
+      <h3 id="yearCompareTitle">⚖️ Year-vs-Year Comparison</h3>
+      <p class="muted" style="margin-top:0; font-size:13px;">
+        Compare any two imported fiscal years side by side—including overall totals, income, categories, and sub-items—without changing any saved data.
+      </p>
+
+      <div id="compareSingleYearNotice" class="compare-notice" style="display:none;">
+        Only one fiscal year is currently stored in your vault. Import another year (such as 2024 or 2025) under <strong>⚙️ Settings → Offline Excel / CSV Import</strong> to compare two years side by side.
+      </div>
+
+      <div class="compare-years-selectors">
+        <div class="form-field" style="margin-bottom:0;">
+          <label for="compareYearA">Base Year (A)</label>
+          <select id="compareYearA"></select>
+        </div>
+        <button id="btnSwapCompareYears" class="compare-swap-btn" type="button" title="Swap Year A and Year B" aria-label="Swap years">⇄</button>
+        <div class="form-field" style="margin-bottom:0;">
+          <label for="compareYearB">Compare Year (B)</label>
+          <select id="compareYearB"></select>
+        </div>
+      </div>
+
+      <div class="compare-controls-bar">
+        <div class="preset-chips">
+          <button type="button" class="preset-chip active" data-cmp-scope="full">Full Year (Jan–Dec)</button>
+          <button type="button" class="preset-chip" data-cmp-scope="ytd" id="btnCompareScopeYtd">YTD Through Active Month</button>
+        </div>
+        <div class="compare-filter-row">
+          <select id="compareGroupFilter" aria-label="Filter by group or section">
+            <option value="__ALL__">All Groups / Sections</option>
+          </select>
+          <select id="compareSortSelect" aria-label="Sort categories">
+            <option value="default">Sort: Default Order</option>
+            <option value="inc_desc">Sort: Largest $ Increase</option>
+            <option value="dec_desc">Sort: Largest $ Decrease</option>
+            <option value="spend_desc">Sort: Highest Year B Spend</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Overall Side-by-Side Summary Cards -->
+      <div class="compare-summary-grid">
+        <div class="summary-tile">
+          <span class="k" id="cmpSpendHeader">Total Spending</span>
+          <div id="cmpSpendValues" class="compare-tile-years num">$0.00 vs $0.00</div>
+          <span id="cmpSpendDelta" class="compare-tile-delta num">$0.00 (0.0%)</span>
+        </div>
+        <div class="summary-tile">
+          <span class="k" id="cmpIncomeHeader">Total Income Budget</span>
+          <div id="cmpIncomeValues" class="compare-tile-years num">$0.00 vs $0.00</div>
+          <span id="cmpIncomeDelta" class="compare-tile-delta num">$0.00 (0.0%)</span>
+        </div>
+        <div class="summary-tile">
+          <span class="k" id="cmpNetHeader">Net Cushion (Budget − Spent)</span>
+          <div id="cmpNetValues" class="compare-tile-years num">$0.00 vs $0.00</div>
+          <span id="cmpNetDelta" class="compare-tile-delta num">$0.00</span>
+        </div>
+        <div class="summary-tile">
+          <span class="k">Annual Category Allocations</span>
+          <div id="cmpAllocValues" class="compare-tile-years num">$0.00 vs $0.00</div>
+          <span id="cmpAllocDelta" class="compare-tile-delta num">$0.00 (0.0%)</span>
+        </div>
+      </div>
+
+      <!-- Category-by-Category & Sub-Item Side-by-Side List -->
+      <div id="compareCatList" class="analysis-cat-list"></div>
+
+      <div class="btn-row">
+        <button id="btnCloseYearCompare" class="btn btn-primary" type="button" style="margin-left:auto;">Done</button>
+      </div>
+    </div>
+  </div>
+
 
   <!-- Modal: Add / Edit IRA / Funding Source -->
   <div id="modalFunding" class="modal-backdrop">

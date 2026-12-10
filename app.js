@@ -1,5 +1,5 @@
 /**
- * Budget Master v12 — Main Application Controller
+ * Budget Master v13 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '12';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '13';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -42,6 +42,9 @@
   // Previous-Year Analysis ephemeral state
   let analysisRows = [];
   let analysisActivePreset = 'keep';
+
+  // Year-vs-Year Comparison ephemeral state
+  let compareScope = 'full'; // 'full' | 'ytd'
 
   // Passphrase modal callback
   let passModalCallback = null;
@@ -830,6 +833,7 @@
     $('subItemsListContainer').innerHTML = '';
     $('entriesListContainer').innerHTML = '';
     $('analysisCatList').innerHTML = '';
+    $('compareCatList').innerHTML = '';
     $('settingsIncomeSourcesList').innerHTML = '';
     $('settingsExtraIncomeList').innerHTML = '';
     $('modalIncomeSourcesList').innerHTML = '';
@@ -857,6 +861,7 @@
       'modalSubItems',
       'modalMonthEntries',
       'modalYearAnalysis',
+      'modalYearCompare',
       'modalIncomeManager',
       'modalIncomeSource',
       'modalExtraIncome',
@@ -1673,6 +1678,300 @@
     switchView('view-budget');
     showToast(`Saved adjusted ${targetYr} budget from ${srcYr} analysis`);
   }
+  // ---- Year-vs-Year Side-by-Side Comparison Engine (Read-Only) ----
+  function formatPctChange(baseCents, compCents) {
+    if (!baseCents || baseCents === 0) {
+      if (!compCents || compCents === 0) return '0.0%';
+      return 'new';
+    }
+    const pct = ((compCents - baseCents) / Math.abs(baseCents)) * 100;
+    const sign = pct > 0 ? '+' : '';
+    return `${sign}${pct.toFixed(1)}%`;
+  }
+
+  function openYearCompareModal(preferredYearA, preferredYearB) {
+    const years = Object.keys(state.years || {}).sort();
+    if (years.length === 0) {
+      showToast('No fiscal years available to compare.');
+      return;
+    }
+
+    $('compareSingleYearNotice').style.display = years.length < 2 ? 'block' : 'none';
+
+    const optsHtml = years
+      .map((y) => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`)
+      .join('');
+    $('compareYearA').innerHTML = optsHtml;
+    $('compareYearB').innerHTML = optsHtml;
+
+    let yrB = preferredYearB && years.includes(preferredYearB)
+      ? preferredYearB
+      : (years.includes(activeYear) ? activeYear : years[years.length - 1]);
+
+    let yrA = preferredYearA && years.includes(preferredYearA) ? preferredYearA : '';
+    if (!yrA) {
+      const otherYears = years.filter((y) => y !== yrB);
+      yrA = otherYears.length > 0 ? otherYears[0] : yrB;
+    }
+
+    $('compareYearA').value = yrA;
+    $('compareYearB').value = yrB;
+
+    compareScope = 'full';
+    document.querySelectorAll('[data-cmp-scope]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.cmpScope === 'full');
+    });
+    const mShort = MONTH_SHORT[MONTHS.indexOf(activeMonth)] || 'Dec';
+    $('btnCompareScopeYtd').textContent = `YTD (Jan–${mShort})`;
+
+    $('compareGroupFilter').value = '__ALL__';
+    $('compareSortSelect').value = 'default';
+
+    renderYearCompareModal();
+    $('modalYearCompare').classList.add('open');
+  }
+
+  function computeYearScopedTotals(yearObj, scopeMonthKey) {
+    const totals = getYearBudgetTotals(yearObj, scopeMonthKey);
+    const isFull = scopeMonthKey === '12';
+    const spentCents = isFull ? totals.totalYearSpentCents : totals.ytdSpentCents;
+    const incomeCents = totals.effectiveAnnualBudgetCents;
+    const allocCents = totals.allocatedCatsCents;
+    const netCents = incomeCents - spentCents;
+    return {
+      spentCents,
+      incomeCents,
+      allocCents,
+      netCents,
+      hasIncomeBudget: totals.hasIncomeBudget
+    };
+  }
+
+  function renderYearCompareModal() {
+    const yrA = $('compareYearA').value;
+    const yrB = $('compareYearB').value;
+    const objA = ensureYearObj(yrA);
+    const objB = ensureYearObj(yrB);
+
+    const scopeMonthKey = compareScope === 'ytd' ? activeMonth : '12';
+    const mShort = MONTH_SHORT[MONTHS.indexOf(activeMonth)] || 'Dec';
+    const scopeText = compareScope === 'ytd' ? `Jan–${mShort}` : 'Full Year';
+
+    $('yearCompareTitle').textContent = `⚖️ ${yrA} vs. ${yrB} Comparison (${scopeText})`;
+
+    const totA = computeYearScopedTotals(objA, scopeMonthKey);
+    const totB = computeYearScopedTotals(objB, scopeMonthKey);
+
+    // 1. Spending Summary Tile
+    $('cmpSpendHeader').textContent = `Spending (${scopeText})`;
+    $('cmpSpendValues').textContent = `${yrA}: ${formatCents(totA.spentCents)}  →  ${yrB}: ${formatCents(totB.spentCents)}`;
+    const spendDiff = totB.spentCents - totA.spentCents;
+    const spendPct = formatPctChange(totA.spentCents, totB.spentCents);
+    const spendDeltaEl = $('cmpSpendDelta');
+    spendDeltaEl.textContent = `${formatCents(spendDiff, true)} (${spendPct})`;
+    spendDeltaEl.className = `compare-tile-delta num ${spendDiff > 0 ? 'text-bad' : spendDiff < 0 ? 'text-good' : ''}`;
+
+    // 2. Income / Budget Summary Tile
+    $('cmpIncomeHeader').textContent = (totA.hasIncomeBudget || totB.hasIncomeBudget) ? 'Total Income Budget' : 'Total Annual Budget';
+    $('cmpIncomeValues').textContent = `${yrA}: ${formatCents(totA.incomeCents)}  →  ${yrB}: ${formatCents(totB.incomeCents)}`;
+    const incDiff = totB.incomeCents - totA.incomeCents;
+    const incPct = formatPctChange(totA.incomeCents, totB.incomeCents);
+    const incDeltaEl = $('cmpIncomeDelta');
+    incDeltaEl.textContent = `${formatCents(incDiff, true)} (${incPct})`;
+    incDeltaEl.className = `compare-tile-delta num ${incDiff > 0 ? 'text-good' : incDiff < 0 ? 'text-bad' : ''}`;
+
+    // 3. Net Cushion Summary Tile
+    $('cmpNetHeader').textContent = `Net Remaining (${scopeText})`;
+    $('cmpNetValues').textContent = `${yrA}: ${formatCents(totA.netCents)}  →  ${yrB}: ${formatCents(totB.netCents)}`;
+    const netDiff = totB.netCents - totA.netCents;
+    const netDeltaEl = $('cmpNetDelta');
+    netDeltaEl.textContent = `${formatCents(netDiff, true)} change`;
+    netDeltaEl.className = `compare-tile-delta num ${netDiff > 0 ? 'text-good' : netDiff < 0 ? 'text-bad' : ''}`;
+
+    // 4. Category Allocations Summary Tile
+    $('cmpAllocValues').textContent = `${yrA}: ${formatCents(totA.allocCents)}  →  ${yrB}: ${formatCents(totB.allocCents)}`;
+    const allocDiff = totB.allocCents - totA.allocCents;
+    const allocPct = formatPctChange(totA.allocCents, totB.allocCents);
+    const allocDeltaEl = $('cmpAllocDelta');
+    allocDeltaEl.textContent = `${formatCents(allocDiff, true)} (${allocPct})`;
+    allocDeltaEl.className = `compare-tile-delta num ${allocDiff > 0 ? 'text-warn' : allocDiff < 0 ? 'text-good' : ''}`;
+
+    // Match categories across Year A and Year B by normalized category name
+    const mapA = new Map();
+    for (const c of objA.categories) {
+      mapA.set((c.name || '').trim().toLowerCase(), c);
+    }
+    const mapB = new Map();
+    for (const c of objB.categories) {
+      mapB.set((c.name || '').trim().toLowerCase(), c);
+    }
+
+    const combinedKeys = [];
+    const seenKeys = new Set();
+    for (const c of objB.categories) {
+      const k = (c.name || '').trim().toLowerCase();
+      if (!seenKeys.has(k)) {
+        seenKeys.add(k);
+        combinedKeys.push(k);
+      }
+    }
+    for (const c of objA.categories) {
+      const k = (c.name || '').trim().toLowerCase();
+      if (!seenKeys.has(k)) {
+        seenKeys.add(k);
+        combinedKeys.push(k);
+      }
+    }
+
+    const groupSet = new Set();
+    let rows = combinedKeys.map((key, idx) => {
+      const catA = mapA.get(key) || null;
+      const catB = mapB.get(key) || null;
+      const displayName = (catB && catB.name) || (catA && catA.name) || 'Category';
+      const displayGroup = ((catB && catB.group) || (catA && catA.group) || 'General').trim() || 'General';
+      groupSet.add(displayGroup);
+
+      const metA = catA ? computeCategoryMetrics(catA, scopeMonthKey) : null;
+      const metB = catB ? computeCategoryMetrics(catB, scopeMonthKey) : null;
+
+      const spentA = metA ? (compareScope === 'ytd' ? metA.ytdActual : metA.totalYearActual) : 0;
+      const spentB = metB ? (compareScope === 'ytd' ? metB.ytdActual : metB.totalYearActual) : 0;
+      const budgetA = metA ? metA.annual : 0;
+      const budgetB = metB ? metB.annual : 0;
+      const diffCents = spentB - spentA;
+
+      // Match Sub-Items across Year A and Year B if present
+      const subsA = catA ? getCategorySubItems(catA) : [];
+      const subsB = catB ? getCategorySubItems(catB) : [];
+      const subMapA = new Map(subsA.map((s) => [(s.name || '').trim().toLowerCase(), s]));
+      const subMapB = new Map(subsB.map((s) => [(s.name || '').trim().toLowerCase(), s]));
+      const subKeys = [];
+      const seenSub = new Set();
+      for (const s of subsB) {
+        const sk = (s.name || '').trim().toLowerCase();
+        if (!seenSub.has(sk)) { seenSub.add(sk); subKeys.push(sk); }
+      }
+      for (const s of subsA) {
+        const sk = (s.name || '').trim().toLowerCase();
+        if (!seenSub.has(sk)) { seenSub.add(sk); subKeys.push(sk); }
+      }
+
+      const subComparisons = subKeys.map((sk) => {
+        const sA = subMapA.get(sk) || null;
+        const sB = subMapB.get(sk) || null;
+        const sName = (sB && sB.name) || (sA && sA.name) || 'Sub-Item';
+        const stA = sA ? computeSubItemYtd(sA, scopeMonthKey) : { ytd: 0, total: 0 };
+        const stB = sB ? computeSubItemYtd(sB, scopeMonthKey) : { ytd: 0, total: 0 };
+        const valA = compareScope === 'ytd' ? stA.ytd : stA.total;
+        const valB = compareScope === 'ytd' ? stB.ytd : stB.total;
+        return { name: sName, valA, valB, diff: valB - valA };
+      });
+
+      return {
+        idx,
+        catA,
+        catB,
+        name: displayName,
+        group: displayGroup,
+        spentA,
+        spentB,
+        budgetA,
+        budgetB,
+        diffCents,
+        subComparisons
+      };
+    });
+
+    // Populate Group filter dropdown while preserving current selection
+    const groupSel = $('compareGroupFilter');
+    const prevGroupVal = groupSel.value || '__ALL__';
+    const sortedGroups = Array.from(groupSet).sort();
+    groupSel.innerHTML =
+      `<option value="__ALL__">All Groups / Sections (${rows.length})</option>` +
+      sortedGroups.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+    if (prevGroupVal !== '__ALL__' && sortedGroups.includes(prevGroupVal)) {
+      groupSel.value = prevGroupVal;
+    } else {
+      groupSel.value = '__ALL__';
+    }
+
+    const activeGroupFilter = groupSel.value;
+    if (activeGroupFilter !== '__ALL__') {
+      rows = rows.filter((r) => r.group === activeGroupFilter);
+    }
+
+    const sortMode = $('compareSortSelect').value || 'default';
+    if (sortMode === 'inc_desc') {
+      rows.sort((a, b) => b.diffCents - a.diffCents);
+    } else if (sortMode === 'dec_desc') {
+      rows.sort((a, b) => a.diffCents - b.diffCents);
+    } else if (sortMode === 'spend_desc') {
+      rows.sort((a, b) => b.spentB - a.spentB);
+    }
+
+    const listEl = $('compareCatList');
+    if (rows.length === 0) {
+      listEl.innerHTML = `<div class="empty-state">No categories found to compare between ${escapeHtml(yrA)} and ${escapeHtml(yrB)}.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = rows
+      .map((r) => {
+        const pctStr = formatPctChange(r.spentA, r.spentB);
+        let deltaBadge = `<span class="v-pill v-neutral num">No change ($0.00)</span>`;
+        if (r.diffCents > 0) {
+          deltaBadge = `<span class="v-pill v-bad num">+${formatCents(r.diffCents)} (${pctStr})</span>`;
+        } else if (r.diffCents < 0) {
+          deltaBadge = `<span class="v-pill v-good num">-${formatCents(Math.abs(r.diffCents))} (${pctStr})</span>`;
+        }
+
+        const presenceBadge = !r.catA
+          ? `<span class="badge-mini">New in ${escapeHtml(yrB)}</span>`
+          : !r.catB
+            ? `<span class="badge-mini">Only in ${escapeHtml(yrA)}</span>`
+            : '';
+
+        const subHtml = r.subComparisons.length > 0
+          ? `<div class="compare-sub-list">${r.subComparisons
+              .map((sc) => {
+                const sPct = formatPctChange(sc.valA, sc.valB);
+                const sCls = sc.diff > 0 ? 'text-bad' : sc.diff < 0 ? 'text-good' : '';
+                return `<div class="compare-sub-row num">
+                  <span class="compare-sub-name">• ${escapeHtml(sc.name)}</span>
+                  <span>${escapeHtml(yrA)}: ${formatCents(sc.valA)} → ${escapeHtml(yrB)}: ${formatCents(sc.valB)} <strong class="${sCls}">(${formatCents(sc.diff, true)} / ${sPct})</strong></span>
+                </div>`;
+              })
+              .join('')}</div>`
+          : '';
+
+        return `
+          <div class="compare-cat-card">
+            <div class="compare-cat-header">
+              <div class="analysis-cat-title">
+                <span>${escapeHtml(r.name)}</span>
+                <span class="badge-mini">${escapeHtml(r.group)}</span>
+                ${presenceBadge}
+              </div>
+              ${deltaBadge}
+            </div>
+            <div class="compare-cat-cols num">
+              <div class="compare-yr-box">
+                <span class="compare-yr-label">${escapeHtml(yrA)} (${scopeText})</span>
+                <span class="compare-yr-spent">${r.catA ? formatCents(r.spentA) : '—'}</span>
+                <span class="compare-yr-budget">Budget: ${r.catA ? formatCents(r.budgetA) : '—'}</span>
+              </div>
+              <div class="compare-yr-box">
+                <span class="compare-yr-label">${escapeHtml(yrB)} (${scopeText})</span>
+                <span class="compare-yr-spent">${r.catB ? formatCents(r.spentB) : '—'}</span>
+                <span class="compare-yr-budget">Budget: ${r.catB ? formatCents(r.budgetB) : '—'}</span>
+              </div>
+            </div>
+            ${subHtml}
+          </div>`;
+      })
+      .join('');
+  }
+
 
   // ---- Item Bill Due, Paid & Receipts Log Modal ----
   function openEntriesModal(catId) {
@@ -3404,6 +3703,44 @@
     });
 
     $('btnSaveYearAnalysis').addEventListener('click', saveYearAnalysisAdjustments);
+    // ---- Year-vs-Year Comparison Events ----
+    const openCompareDefault = () => {
+      const years = Object.keys(state.years || {}).sort();
+      const otherYears = years.filter((y) => y !== activeYear);
+      const yrA = otherYears.length > 0 ? otherYears[0] : activeYear;
+      openYearCompareModal(yrA, activeYear);
+    };
+
+    $('btnOpenYearCompare').addEventListener('click', openCompareDefault);
+    $('btnOpenYearCompareCharts').addEventListener('click', openCompareDefault);
+    $('btnOpenYearCompareSettings').addEventListener('click', openCompareDefault);
+
+    $('btnCloseYearCompare').addEventListener('click', () => {
+      $('modalYearCompare').classList.remove('open');
+    });
+
+    $('btnSwapCompareYears').addEventListener('click', () => {
+      const a = $('compareYearA').value;
+      const b = $('compareYearB').value;
+      $('compareYearA').value = b;
+      $('compareYearB').value = a;
+      renderYearCompareModal();
+    });
+
+    $('compareYearA').addEventListener('change', renderYearCompareModal);
+    $('compareYearB').addEventListener('change', renderYearCompareModal);
+    $('compareGroupFilter').addEventListener('change', renderYearCompareModal);
+    $('compareSortSelect').addEventListener('change', renderYearCompareModal);
+
+    document.querySelectorAll('[data-cmp-scope]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        compareScope = btn.dataset.cmpScope;
+        document.querySelectorAll('[data-cmp-scope]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.cmpScope === compareScope);
+        });
+        renderYearCompareModal();
+      });
+    });
 
     // ---- Budget Category Events (One-Entry Quick Add / Subtract + Drawer + Entries Log) ----
     async function handleQuickEntryAction(catId, isSubtract) {

@@ -1,5 +1,5 @@
-const APP_VERSION = '12';
-const CACHE_NAME = 'budget-master-v12';
+const APP_VERSION = '13';
+const CACHE_NAME = 'budget-master-v13';
 const APP_SHELL = [
   './',
   './index.html',
