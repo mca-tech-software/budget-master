@@ -1,5 +1,5 @@
 /**
- * Budget Master v13 — Main Application Controller
+ * Budget Master v14 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '13';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '14';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -234,6 +234,118 @@
     return /^auto/.test(s) ? 'auto' : 'manual';
   }
 
+  const FREQ_LABELS = {
+    monthly: 'Monthly',
+    bimonthly: 'Bi-Monthly',
+    quarterly: 'Quarterly',
+    semiannual: 'Semi-Annual',
+    annual: 'Annual'
+  };
+
+  function normalizeFrequency(raw) {
+    const s = String(raw ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+    if (!s || s === 'monthly' || s === 'everymonth' || s === '1') return 'monthly';
+    if (s === 'bimonthly' || s === 'every2months' || s === '2' || s === 'bimonth') return 'bimonthly';
+    if (s === 'quarterly' || s === 'every3months' || s === '3' || s === 'quarter') return 'quarterly';
+    if (s === 'semiannual' || s === 'semiannually' || s === 'every6months' || s === '6' || s === 'biannual') return 'semiannual';
+    if (s === 'annual' || s === 'annually' || s === 'yearly' || s === 'onceayear' || s === '12') return 'annual';
+    return 'monthly';
+  }
+
+  function normalizeBillMonth(raw) {
+    if (raw === null || raw === undefined || raw === '') return null;
+    const s = String(raw).trim();
+    if (!s) return null;
+    const numMatch = /^(0?[1-9]|1[0-2])$/.exec(s);
+    if (numMatch) {
+      return numMatch[1].padStart(2, '0');
+    }
+    const lower = s.toLowerCase();
+    for (let i = 0; i < 12; i++) {
+      if (lower.startsWith(MONTH_SHORT[i].toLowerCase())) {
+        return MONTHS[i];
+      }
+    }
+    return null;
+  }
+
+  function getFrequencyStep(freq) {
+    switch (normalizeFrequency(freq)) {
+      case 'bimonthly': return 2;
+      case 'quarterly': return 3;
+      case 'semiannual': return 6;
+      case 'annual': return 12;
+      default: return 1;
+    }
+  }
+
+  function isBillScheduledForMonth({ frequency, billMonth }, monthKey) {
+    const freq = normalizeFrequency(frequency);
+    if (freq === 'monthly') return true;
+    const mIdx = MONTHS.indexOf(monthKey);
+    if (mIdx < 0) return true;
+    const anchorKey = normalizeBillMonth(billMonth) || '01';
+    const startIdx = Math.max(0, MONTHS.indexOf(anchorKey));
+    const step = getFrequencyStep(freq);
+    if (step === 12) return mIdx === startIdx;
+    return (((mIdx - startIdx) % step) + step) % step === 0;
+  }
+
+  function getNextScheduledMonthKey({ frequency, billMonth }, fromMonthKey) {
+    const freq = normalizeFrequency(frequency);
+    const fromIdx = Math.max(0, MONTHS.indexOf(fromMonthKey));
+    if (freq === 'monthly') return MONTHS[fromIdx];
+    for (let offset = 1; offset <= 12; offset++) {
+      const candKey = MONTHS[(fromIdx + offset) % 12];
+      if (isBillScheduledForMonth({ frequency: freq, billMonth }, candKey)) {
+        return candKey;
+      }
+    }
+    return normalizeBillMonth(billMonth) || '01';
+  }
+
+  function formatBillScheduleSummary({ frequency, billMonth, dueDay }, yearStr, activeMonthKey) {
+    const freq = normalizeFrequency(frequency);
+    const freqLbl = FREQ_LABELS[freq] || 'Monthly';
+    const scheduledHere = isBillScheduledForMonth({ frequency: freq, billMonth }, activeMonthKey);
+    if (freq === 'monthly') {
+      const dueLbl = formatDueDateForMonth(dueDay, yearStr, activeMonthKey);
+      return dueLbl ? `Due ${dueLbl}` : '';
+    }
+    if (scheduledHere) {
+      const dueLbl = formatDueDateForMonth(dueDay, yearStr, activeMonthKey);
+      return dueLbl ? `${freqLbl} • Due ${dueLbl}` : `${freqLbl} (Due this mo)`;
+    }
+    const nextKey = getNextScheduledMonthKey({ frequency: freq, billMonth }, activeMonthKey);
+    const nextIdx = MONTHS.indexOf(nextKey);
+    const nextShort = nextIdx >= 0 ? MONTH_SHORT[nextIdx] : '';
+    const d = normalizeDueDay(dueDay);
+    const nextStr = nextShort ? (d ? `${nextShort} ${d}` : nextShort) : '';
+    return nextStr ? `${freqLbl} • Next ${nextStr}` : `${freqLbl} (Off-cycle)`;
+  }
+
+  function buildFrequencyOptionsHtml(selectedFreq) {
+    const cur = normalizeFrequency(selectedFreq);
+    const opts = [
+      ['monthly', '🔄 Monthly'],
+      ['bimonthly', '🔄 Bi-Monthly (2 mo)'],
+      ['quarterly', '🔄 Quarterly (3 mo)'],
+      ['semiannual', '🔄 Semi-Annual (6 mo)'],
+      ['annual', '🔄 Annual (1/yr)']
+    ];
+    return opts
+      .map(([val, lbl]) => `<option value="${val}"${cur === val ? ' selected' : ''}>${lbl}</option>`)
+      .join('');
+  }
+
+  function buildBillMonthOptionsHtml(selectedMonthKey, frequency) {
+    const cur = normalizeBillMonth(selectedMonthKey) || '01';
+    const prefix = normalizeFrequency(frequency) === 'annual' ? 'Billed in' : 'Starts';
+    return MONTHS.map(
+      (mk, idx) => `<option value="${mk}"${cur === mk ? ' selected' : ''}>${prefix} ${MONTH_SHORT[idx]}</option>`
+    ).join('');
+  }
+
   function formatDueDateForMonth(dueDay, yearStr, monthKey) {
     const d = normalizeDueDay(dueDay);
     if (!d) return '';
@@ -258,11 +370,15 @@
     return opts;
   }
 
-  function isBillOverdue({ paymentMethod, dueDay, paidCents }, yearStr, monthKey) {
+  function isBillOverdue({ paymentMethod, frequency, billMonth, dueDay, dueCents, paidCents }, yearStr, monthKey) {
     if (normalizePaymentMethod(paymentMethod) !== 'manual') return false;
     const d = normalizeDueDay(dueDay);
     if (!d) return false;
     if (paidCents !== null && paidCents !== undefined) return false; // Paid has an entry: red clears
+
+    const hasExplicitDueAmt = dueCents !== null && dueCents !== undefined && dueCents > 0;
+    const isDueThisMonth = isBillScheduledForMonth({ frequency, billMonth }, monthKey) || hasExplicitDueAmt;
+    if (!isDueThisMonth) return false; // Off-cycle month for bi-monthly/quarterly/annual bill
 
     const yr = parseInt(yearStr, 10);
     const mIdx = MONTHS.indexOf(monthKey);
@@ -286,8 +402,16 @@
 
   function isSubItemOverdue(sub, yearStr, monthKey) {
     const paidCents = sub.monthlyActualsCents ? sub.monthlyActualsCents[monthKey] : null;
+    const dueCents = sub.monthlyDueCents ? sub.monthlyDueCents[monthKey] : null;
     return isBillOverdue(
-      { paymentMethod: sub.paymentMethod, dueDay: sub.dueDay, paidCents },
+      {
+        paymentMethod: sub.paymentMethod,
+        frequency: sub.frequency,
+        billMonth: sub.billMonth,
+        dueDay: sub.dueDay,
+        dueCents,
+        paidCents
+      },
       yearStr,
       monthKey
     );
@@ -295,8 +419,16 @@
 
   function isItemOverdue(cat, yearStr, monthKey) {
     const paidCents = cat.monthlyActualsCents ? cat.monthlyActualsCents[monthKey] : null;
+    const dueCents = cat.monthlyDueCents ? cat.monthlyDueCents[monthKey] : null;
     return isBillOverdue(
-      { paymentMethod: cat.paymentMethod, dueDay: cat.dueDay, paidCents },
+      {
+        paymentMethod: cat.paymentMethod,
+        frequency: cat.frequency,
+        billMonth: cat.billMonth,
+        dueDay: cat.dueDay,
+        dueCents,
+        paidCents
+      },
       yearStr,
       monthKey
     );
@@ -1190,7 +1322,9 @@
           ? subs.filter((s) => {
               const isManual = normalizePaymentMethod(s.paymentMethod) === 'manual';
               const val = s.monthlyActualsCents ? s.monthlyActualsCents[activeMonth] : null;
-              return isManual && (val === null || val === undefined);
+              const sDue = s.monthlyDueCents ? s.monthlyDueCents[activeMonth] : null;
+              const scheduled = isBillScheduledForMonth(s, activeMonth) || (sDue !== null && sDue !== undefined && sDue > 0);
+              return isManual && scheduled && (val === null || val === undefined);
             }).length
           : 0;
 
@@ -1208,22 +1342,30 @@
         const subChipsPreview = hasSubs
           ? subs.map((s) => {
               const modeLbl = normalizePaymentMethod(s.paymentMethod) === 'auto' ? 'Auto' : 'Manual';
+              const freq = normalizeFrequency(s.frequency);
               const dueLbl = formatDueDateForMonth(s.dueDay, activeYear, activeMonth);
               const subOverdue = isSubItemOverdue(s, activeYear, activeMonth);
               const sPaid = s.monthlyActualsCents ? s.monthlyActualsCents[activeMonth] : null;
               const sDue = s.monthlyDueCents ? s.monthlyDueCents[activeMonth] : null;
               const subIsPaid = sPaid !== null && sPaid !== undefined;
-              const chipCls = subOverdue ? ' is-overdue' : (subIsPaid ? ' is-paid' : '');
+              const scheduledHere = isBillScheduledForMonth(s, activeMonth) || (sDue !== null && sDue !== undefined && sDue > 0);
 
+              let chipCls = '';
               let tag = modeLbl;
               if (subIsPaid) {
+                chipCls = ' is-paid';
                 tag = `Paid ${formatCents(sPaid)}`;
               } else if (subOverdue) {
+                chipCls = ' is-overdue';
                 tag = `Overdue${sDue ? ` ${formatCents(sDue)}` : ''}${dueLbl ? ` • ${dueLbl}` : ''}`;
+              } else if (!scheduledHere && freq !== 'monthly') {
+                chipCls = ' is-offcycle';
+                tag = formatBillScheduleSummary(s, activeYear, activeMonth);
               } else if (sDue !== null && sDue !== undefined && sDue > 0) {
                 tag = `Due ${formatCents(sDue)}${dueLbl ? ` • ${dueLbl}` : ''}`;
-              } else if (dueLbl) {
-                tag = `${modeLbl} • Due ${dueLbl}`;
+              } else {
+                const schedTag = formatBillScheduleSummary(s, activeYear, activeMonth);
+                tag = schedTag ? `${modeLbl} • ${schedTag}` : modeLbl;
               }
               return `<span class="sub-rollup-chip${chipCls}">${escapeHtml(s.name)} (${tag})</span>`;
             }).join('')
@@ -1238,17 +1380,23 @@
         const itemPaidCents = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
         const itemIsPaid = itemPaidCents !== null && itemPaidCents !== undefined;
         const itemDueFormatted = formatDueDateForMonth(cat.dueDay, activeYear, activeMonth);
+        const itemFreq = normalizeFrequency(cat.frequency);
+        const itemScheduledHere = isBillScheduledForMonth(cat, activeMonth) || (itemDueCents !== null && itemDueCents !== undefined && itemDueCents > 0);
         let itemDueBadgeHtml = '';
         if (!hasSubs) {
           if (itemOverdue) {
             itemDueBadgeHtml = `<span class="due-pill-badge is-overdue num">Overdue${itemDueCents ? ` ${formatCents(itemDueCents)}` : ''}${itemDueFormatted ? ` • ${itemDueFormatted}` : ''}</span>`;
           } else if (itemIsPaid) {
             itemDueBadgeHtml = `<span class="due-pill-badge is-paid num">Paid ${formatCents(itemPaidCents)}${itemDueFormatted ? ` • Due ${itemDueFormatted}` : ''}</span>`;
+          } else if (!itemScheduledHere && itemFreq !== 'monthly') {
+            const schedSummary = formatBillScheduleSummary(cat, activeYear, activeMonth);
+            itemDueBadgeHtml = `<span class="due-pill-badge is-neutral">${escapeHtml(schedSummary)}</span>`;
           } else if (itemDueCents !== null && itemDueCents !== undefined && itemDueCents > 0) {
             itemDueBadgeHtml = `<span class="due-pill-badge num">Due ${formatCents(itemDueCents)}${itemDueFormatted ? ` • ${itemDueFormatted}` : ''}</span>`;
-          } else if (itemDueFormatted) {
+          } else if (itemDueFormatted || itemFreq !== 'monthly') {
             const mLbl = normalizePaymentMethod(cat.paymentMethod) === 'auto' ? 'Auto' : 'Manual';
-            itemDueBadgeHtml = `<span class="due-pill-badge is-neutral">${mLbl} • Due ${itemDueFormatted}</span>`;
+            const schedSummary = formatBillScheduleSummary(cat, activeYear, activeMonth);
+            itemDueBadgeHtml = `<span class="due-pill-badge is-neutral">${mLbl}${schedSummary ? ` • ${escapeHtml(schedSummary)}` : ''}</span>`;
           }
         }
 
@@ -1598,6 +1746,8 @@
             id: uid('sub'),
             name: sub.name,
             paymentMethod: normalizePaymentMethod(sub.paymentMethod),
+            frequency: normalizeFrequency(sub.frequency),
+            billMonth: normalizeBillMonth(sub.billMonth),
             dueDay: normalizeDueDay(sub.dueDay),
             monthlyActualsCents: createEmptyMonthMap()
           }));
@@ -1631,6 +1781,8 @@
           id: uid('sub'),
           name: sub.name,
           paymentMethod: normalizePaymentMethod(sub.paymentMethod),
+          frequency: normalizeFrequency(sub.frequency),
+          billMonth: normalizeBillMonth(sub.billMonth),
           dueDay: normalizeDueDay(sub.dueDay),
           monthlyActualsCents: createEmptyMonthMap()
         }));
@@ -2019,9 +2171,24 @@
     const dueSelect = $('itemDueDaySelect');
     dueSelect.innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
 
+    const itemFreq = normalizeFrequency(cat.frequency);
+    const itemBillMo = normalizeBillMonth(cat.billMonth) || '01';
+    $('itemFreqSelect').value = itemFreq;
+    const itemBillMoSel = $('itemBillMonthSelect');
+    const itemFreqRow = $('itemFreqRow');
+    if (itemFreq === 'monthly') {
+      itemBillMoSel.style.display = 'none';
+      itemFreqRow.classList.add('is-monthly');
+    } else {
+      itemBillMoSel.innerHTML = buildBillMonthOptionsHtml(itemBillMo, itemFreq);
+      itemBillMoSel.style.display = 'block';
+      itemFreqRow.classList.remove('is-monthly');
+    }
+
     const overdue = isItemOverdue(cat, activeYear, activeMonth);
     const isPaid = totalPaidVal !== null && totalPaidVal !== undefined;
     const dueFormatted = formatDueDateForMonth(cat.dueDay, activeYear, activeMonth);
+    const scheduledHere = isBillScheduledForMonth(cat, activeMonth) || (dueVal !== null && dueVal !== undefined && dueVal > 0);
 
     $('itemBillBox').classList.toggle('is-overdue', overdue);
     dueSelect.classList.toggle('is-overdue', overdue);
@@ -2033,12 +2200,16 @@
     } else if (isPaid) {
       badgeEl.className = 'due-pill-badge is-paid num';
       badgeEl.textContent = `Paid ${formatCents(totalPaidVal)}${dueFormatted ? ` • Due ${dueFormatted}` : ''}`;
+    } else if (!scheduledHere && itemFreq !== 'monthly') {
+      badgeEl.className = 'due-pill-badge is-neutral';
+      badgeEl.textContent = formatBillScheduleSummary(cat, activeYear, activeMonth);
     } else if (dueVal !== null && dueVal !== undefined && dueVal > 0) {
       badgeEl.className = 'due-pill-badge num';
       badgeEl.textContent = `Due ${formatCents(dueVal)}${dueFormatted ? ` on ${dueFormatted}` : ''}`;
-    } else if (dueFormatted) {
+    } else if (dueFormatted || itemFreq !== 'monthly') {
       badgeEl.className = 'due-pill-badge is-neutral';
-      badgeEl.textContent = `${isAuto ? 'Auto' : 'Manual'} • Due ${dueFormatted}`;
+      const schedSummary = formatBillScheduleSummary(cat, activeYear, activeMonth);
+      badgeEl.textContent = `${isAuto ? 'Auto' : 'Manual'}${schedSummary ? ` • ${schedSummary}` : ''}`;
     } else {
       badgeEl.className = 'due-pill-badge is-neutral';
       badgeEl.textContent = 'No bill due';
@@ -2089,6 +2260,9 @@
     $('newSubItemAmount').value = '';
     $('newSubItemPayMethod').value = 'manual';
     $('newSubItemDueDay').innerHTML = buildDueDayOptionsHtml(null, activeYear, activeMonth);
+    $('newSubItemFreq').value = 'monthly';
+    $('newSubItemBillMonth').innerHTML = buildBillMonthOptionsHtml(activeMonth, 'bimonthly');
+    $('newSubItemBillMonth').style.display = 'none';
     renderSubItemsModal(cat);
     $('modalSubItems').classList.add('open');
   }
@@ -2123,16 +2297,24 @@
         const stats = computeSubItemYtd(sub, activeMonth);
         const payMode = normalizePaymentMethod(sub.paymentMethod);
         const isAuto = payMode === 'auto';
+        const subFreq = normalizeFrequency(sub.frequency);
+        const subBillMo = normalizeBillMonth(sub.billMonth) || '01';
+        const freqOptions = buildFrequencyOptionsHtml(subFreq);
+        const billMoOptions = buildBillMonthOptionsHtml(subBillMo, subFreq);
         const dueDayOptions = buildDueDayOptionsHtml(sub.dueDay, activeYear, activeMonth);
         const dueFormatted = formatDueDateForMonth(sub.dueDay, activeYear, activeMonth);
         const isPaid = curPaid !== null && curPaid !== undefined;
         const isOverdue = isSubItemOverdue(sub, activeYear, activeMonth);
+        const scheduledHere = isBillScheduledForMonth(sub, activeMonth) || (curDue !== null && curDue !== undefined && curDue > 0);
 
         let statusBadgeHtml = '';
         if (isOverdue) {
           statusBadgeHtml = `<span class="subitem-status-pill is-overdue">Overdue${curDue ? ` • ${formatCents(curDue)}` : ''}${dueFormatted ? ` due ${escapeHtml(dueFormatted)}` : ''}</span>`;
         } else if (isPaid) {
           statusBadgeHtml = `<span class="subitem-status-pill is-paid">Paid ${formatCents(curPaid)}${dueFormatted ? ` • Due ${escapeHtml(dueFormatted)}` : ''}</span>`;
+        } else if (!scheduledHere && subFreq !== 'monthly') {
+          const offCycleLabel = formatBillScheduleSummary(sub, activeYear, activeMonth);
+          statusBadgeHtml = `<span class="due-pill-badge is-neutral">${escapeHtml(offCycleLabel)}</span>`;
         } else if (curDue !== null && curDue !== undefined && curDue > 0) {
           statusBadgeHtml = `<span class="due-pill-badge num">Due ${formatCents(curDue)}${dueFormatted ? ` on ${escapeHtml(dueFormatted)}` : ''}</span>`;
         } else {
@@ -2173,6 +2355,12 @@
               <select class="subitem-dueday-select${isOverdue ? ' is-overdue' : ''}" data-sub-dueday="${sub.id}" aria-label="${escapeHtml(sub.name)} due date">
                 ${dueDayOptions}
               </select>
+            </div>
+            <div class="subitem-freq-row${subFreq === 'monthly' ? ' is-monthly' : ''}">
+              <select class="subitem-freq-select" data-sub-freq="${sub.id}" aria-label="${escapeHtml(sub.name)} billing frequency">
+                ${freqOptions}
+              </select>
+              ${subFreq !== 'monthly' ? `<select class="subitem-freq-select" data-sub-billmo="${sub.id}" aria-label="${escapeHtml(sub.name)} starting or billing month">${billMoOptions}</select>` : ''}
             </div>
             <div class="subitem-meta num" style="align-items:center;">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
@@ -2452,17 +2640,18 @@
   // ---- 3-Stage Smart Offline Excel / CSV Import Wizard ----
   function generateCsvTemplateBlob() {
     const lines = [
-      'Group,Category,Sub-Item,Payment,Due Day,Rollover,Row Type,Annual Budget,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec',
-      'Essential Living,Utilities,,,,No,Category,3600.00,,,,,,,,,,,,',
-      'Essential Living,Utilities,Power,Auto,15,No,Sub-Item,,145.00,130.00,115.00,100.00,105.00,150.00,180.00,195.00,130.00,110.00,125.00,',
-      'Essential Living,Utilities,Natural Gas,Manual,22,No,Sub-Item,,115.00,105.00,75.00,55.00,45.00,45.00,45.00,45.00,45.00,50.00,80.00,',
-      'Essential Living,Utilities,Phone & Internet,Auto,28,No,Sub-Item,,85.00,85.00,85.00,85.00,85.00,85.00,85.00,85.00,85.00,85.00,85.00,',
-      'Essential Living,Groceries & Household,,,,No,Category,7800.00,610.00,595.00,640.00,620.00,665.00,630.00,650.00,642.00,618.00,655.00,710.00,',
-      'Health & Insurance,Healthcare & Medicare,,,,No,Category,6600.00,540.00,540.00,585.00,540.00,540.00,612.00,540.00,540.00,560.00,540.00,540.00,',
-      'Housing,Home Maintenance Fund,,,,Yes,Category,4800.00,0,185.00,0,420.00,850.00,0,250.00,0,640.00,150.00,0,',
-      'Annual Income,Social Security,,,,No,Income,24000.00,,,,,,,,,,,,',
-      'Annual Income,IRA Annual Draw,,,,No,Income,12000.00,,,,,,,,,,,,',
-      'Additional Income,Tax Refund,,,,No,Extra Income,1200.00,,,,1200.00,,,,,,,,'
+      'Group,Category,Sub-Item,Payment,Frequency,Bill Month,Due Day,Rollover,Row Type,Annual Budget,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec',
+      'Essential Living,Utilities,,,,,,No,Category,4200.00,,,,,,,,,,,,',
+      'Essential Living,Utilities,Power,Auto,Monthly,,15,No,Sub-Item,,145.00,130.00,115.00,100.00,105.00,150.00,180.00,195.00,130.00,110.00,125.00,',
+      'Essential Living,Utilities,Natural Gas,Manual,Monthly,,22,No,Sub-Item,,115.00,105.00,75.00,55.00,45.00,45.00,45.00,45.00,45.00,50.00,80.00,',
+      'Essential Living,Utilities,Water & Sewer,Manual,Bi-Monthly,Jan,18,No,Sub-Item,,92.00,,88.00,,95.00,,110.00,,98.00,,90.00,',
+      'Essential Living,Utilities,Trash & Recycling,Auto,Quarterly,Jan,10,No,Sub-Item,,75.00,,,75.00,,,75.00,,,75.00,,',
+      'Essential Living,Utilities,Backflow Inspection,Manual,Annual,Oct,15,No,Sub-Item,,,,,,,,,,65.00,,',
+      'Essential Living,Groceries & Household,,,,,,No,Category,7800.00,610.00,595.00,640.00,620.00,665.00,630.00,650.00,642.00,618.00,655.00,710.00,',
+      'Housing,Home Maintenance Fund,,,,,,Yes,Category,4800.00,0,185.00,0,420.00,850.00,0,250.00,0,640.00,150.00,0,',
+      'Annual Income,Social Security,,,,,,No,Income,24000.00,,,,,,,,,,,,',
+      'Annual Income,IRA Annual Draw,,,,,,No,Income,12000.00,,,,,,,,,,,,',
+      'Additional Income,Tax Refund,,,,,,No,Extra Income,1200.00,,,,1200.00,,,,,,,,'
     ];
     return new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8;' });
   }
@@ -2526,6 +2715,8 @@
     let rolloverGuess = -1;
     let rowTypeGuess = -1;
     let payMethodGuess = -1;
+    let freqGuess = -1;
+    let billMonthGuess = -1;
     let dueDayGuess = -1;
 
     const colOptions = [];
@@ -2540,6 +2731,10 @@
         subGuess = c;
       } else if (/^(payment(\s*(mode|method|type))?|auto[\s_-]?pay)\b/i.test(lbl)) {
         payMethodGuess = c;
+      } else if (/^(freq(uency)?|cycle|billing\s*cycle|interval|schedule)\b/i.test(lbl)) {
+        freqGuess = c;
+      } else if (/^(bill(\s*ing)?\s*month|start(\s*ing)?\s*month|anchor\s*month)\b/i.test(lbl)) {
+        billMonthGuess = c;
       } else if (/^(due(\s*(date|day))?|bill\s*day)\b/i.test(lbl)) {
         dueDayGuess = c;
       } else if (/^(rollover|sinking(\s*fund)?|carry[\s_-]?over)\b/i.test(lbl)) {
@@ -2569,6 +2764,8 @@
     $('wizColRollover').innerHTML = `<option value="-1">None</option>` + baseOptsStr;
     $('wizColRowType').innerHTML = `<option value="-1">Auto (Category / Section)</option>` + baseOptsStr;
     $('wizColPayMethod').innerHTML = `<option value="-1">None (default Manual)</option>` + baseOptsStr;
+    $('wizColFrequency').innerHTML = `<option value="-1">None (default Monthly)</option>` + baseOptsStr;
+    $('wizColBillMonth').innerHTML = `<option value="-1">Auto (from first paid month)</option>` + baseOptsStr;
     $('wizColDueDay').innerHTML = `<option value="-1">None</option>` + baseOptsStr;
 
     $('wizColGroup').value = String(groupGuess);
@@ -2579,6 +2776,8 @@
     $('wizColRollover').value = String(rolloverGuess);
     $('wizColRowType').value = String(rowTypeGuess);
     $('wizColPayMethod').value = String(payMethodGuess);
+    $('wizColFrequency').value = String(freqGuess);
+    $('wizColBillMonth').value = String(billMonthGuess);
     $('wizColDueDay').value = String(dueDayGuess);
 
     $('wizardStage2').style.display = 'block';
@@ -2613,6 +2812,8 @@
     const colRollover = parseInt($('wizColRollover').value, 10);
     const colRowType = parseInt($('wizColRowType').value, 10);
     const colPayMethod = parseInt($('wizColPayMethod').value, 10);
+    const colFrequency = parseInt($('wizColFrequency').value, 10);
+    const colBillMonth = parseInt($('wizColBillMonth').value, 10);
     const colDueDay = parseInt($('wizColDueDay').value, 10);
 
     wizParsedRows = [];
@@ -2641,6 +2842,12 @@
 
       const payCell = colPayMethod >= 0 ? (row[colPayMethod] || { v: null, f: null }) : { v: null, f: null };
       const subPayMethod = normalizePaymentMethod(payCell.v);
+
+      const freqCell = colFrequency >= 0 ? (row[colFrequency] || { v: null, f: null }) : { v: null, f: null };
+      const subFrequency = normalizeFrequency(freqCell.v);
+
+      const billMoCell = colBillMonth >= 0 ? (row[colBillMonth] || { v: null, f: null }) : { v: null, f: null };
+      const explicitBillMonth = normalizeBillMonth(billMoCell.v);
 
       const dueCell = colDueDay >= 0 ? (row[colDueDay] || { v: null, f: null }) : { v: null, f: null };
       const subDueDay = normalizeDueDay(dueCell.v);
@@ -2823,9 +3030,15 @@
         }
         if (isRollover) parentEntry.rollover = true;
 
+        const resolvedBillMonth = subFrequency === 'monthly'
+          ? null
+          : (explicitBillMonth || firstMonthWithVal || '01');
+
         parentEntry.subItems.push({
           name: subItemName,
           paymentMethod: subPayMethod,
+          frequency: subFrequency,
+          billMonth: resolvedBillMonth,
           dueDay: subDueDay,
           monthlyActualsCents,
           ytdCents
@@ -2852,6 +3065,12 @@
         // Parent category row
         if (annualCents !== null) parentEntry.annualBudgetCents = annualCents;
         if (isRollover) parentEntry.rollover = true;
+        if (subDueDay || subFrequency !== 'monthly') {
+          parentEntry.paymentMethod = subPayMethod;
+          parentEntry.frequency = subFrequency;
+          parentEntry.billMonth = subFrequency === 'monthly' ? null : (explicitBillMonth || firstMonthWithVal || '01');
+          parentEntry.dueDay = subDueDay;
+        }
         Object.assign(parentEntry.notes, notes);
 
         // Only apply parent row's monthly values if it doesn't already have sub-items and isn't a =SUM() roll-up row
@@ -2884,8 +3103,10 @@
           ? `<div class="wiz-subitems-preview">${item.subItems
               .map((s) => {
                 const modeLbl = normalizePaymentMethod(s.paymentMethod) === 'auto' ? 'Auto' : 'Manual';
+                const freq = normalizeFrequency(s.frequency);
+                const freqTag = freq !== 'monthly' ? ` • ${FREQ_LABELS[freq]}` : '';
                 const dueLbl = s.dueDay ? ` • ${getOrdinalSuffix(s.dueDay)}` : '';
-                return `<span class="wiz-sub-chip num">${escapeHtml(s.name)} (${modeLbl}${dueLbl}): ${formatCents(s.ytdCents)}</span>`;
+                return `<span class="wiz-sub-chip num">${escapeHtml(s.name)} (${modeLbl}${freqTag}${dueLbl}): ${formatCents(s.ytdCents)}</span>`;
               })
               .join('')}</div>`
           : '';
@@ -2955,6 +3176,8 @@
         id: uid('sub'),
         name: s.name,
         paymentMethod: normalizePaymentMethod(s.paymentMethod),
+        frequency: normalizeFrequency(s.frequency),
+        billMonth: normalizeBillMonth(s.billMonth),
         dueDay: normalizeDueDay(s.dueDay),
         monthlyActualsCents: { ...s.monthlyActualsCents }
       }));
@@ -2963,6 +3186,10 @@
         name: r.name,
         group: r.group,
         annualBudgetCents: r.annualBudgetCents,
+        paymentMethod: normalizePaymentMethod(r.paymentMethod),
+        frequency: normalizeFrequency(r.frequency),
+        billMonth: normalizeBillMonth(r.billMonth),
+        dueDay: normalizeDueDay(r.dueDay),
         rollover: Boolean(r.rollover),
         monthlyActualsCents: { ...r.monthlyActualsCents },
         subItems: builtSubs,
@@ -3000,12 +3227,16 @@
                 if (matchSub) {
                   matchSub.monthlyActualsCents = { ...impSub.monthlyActualsCents };
                   if (impSub.paymentMethod) matchSub.paymentMethod = normalizePaymentMethod(impSub.paymentMethod);
+                  if (impSub.frequency) matchSub.frequency = normalizeFrequency(impSub.frequency);
+                  if (impSub.billMonth !== undefined) matchSub.billMonth = normalizeBillMonth(impSub.billMonth);
                   if (impSub.dueDay !== null && impSub.dueDay !== undefined) matchSub.dueDay = normalizeDueDay(impSub.dueDay);
                 } else {
                   const newSub = {
                     id: uid('sub'),
                     name: impSub.name,
                     paymentMethod: normalizePaymentMethod(impSub.paymentMethod),
+                    frequency: normalizeFrequency(impSub.frequency),
+                    billMonth: normalizeBillMonth(impSub.billMonth),
                     dueDay: normalizeDueDay(impSub.dueDay),
                     monthlyActualsCents: { ...impSub.monthlyActualsCents }
                   };
@@ -3843,8 +4074,16 @@
         $('catGroupInput').value = cat.group || '';
         $('catNameInput').value = cat.name;
         $('catAnnualInput').value = ((cat.annualBudgetCents || 0) / 100).toFixed(2);
+        const cFreq = normalizeFrequency(cat.frequency);
         $('catPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
         $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
+        $('catFreqInput').value = cFreq;
+        if (cFreq === 'monthly') {
+          $('catBillMonthWrap').style.display = 'none';
+        } else {
+          $('catBillMonthInput').innerHTML = buildBillMonthOptionsHtml(cat.billMonth || activeMonth, cFreq);
+          $('catBillMonthWrap').style.display = 'block';
+        }
         $('catRolloverInput').checked = Boolean(cat.rollover);
         $('btnDeleteCategory').style.display = 'inline-flex';
         $('modalCategory').classList.add('open');
@@ -4087,6 +4326,56 @@
       showToast(dueLbl ? `${cat.name} due date set to ${dueLbl}` : `Cleared due date for ${cat.name}`);
     });
 
+    $('itemFreqSelect').addEventListener('change', async () => {
+      const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
+      if (!cat) return;
+      const nextFreq = normalizeFrequency($('itemFreqSelect').value);
+      cat.frequency = nextFreq;
+      if (nextFreq === 'monthly') {
+        cat.billMonth = null;
+      } else if (!cat.billMonth) {
+        cat.billMonth = activeMonth;
+      }
+      await persistState();
+      renderEntriesModal(cat);
+      renderBudgetView();
+      showToast(`${cat.name}: ${FREQ_LABELS[nextFreq] || 'Monthly'} billing`);
+    });
+
+    $('itemBillMonthSelect').addEventListener('change', async () => {
+      const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
+      if (!cat) return;
+      cat.billMonth = normalizeBillMonth($('itemBillMonthSelect').value) || activeMonth;
+      await persistState();
+      renderEntriesModal(cat);
+      renderBudgetView();
+      const mIdxB = MONTHS.indexOf(cat.billMonth);
+      showToast(`${cat.name}: Billing month set to ${mIdxB >= 0 ? MONTH_NAMES[mIdxB] : cat.billMonth}`);
+    });
+
+    $('newSubItemFreq').addEventListener('change', () => {
+      const freq = normalizeFrequency($('newSubItemFreq').value);
+      const bmSel = $('newSubItemBillMonth');
+      if (freq === 'monthly') {
+        bmSel.style.display = 'none';
+      } else {
+        bmSel.innerHTML = buildBillMonthOptionsHtml(bmSel.value || activeMonth, freq);
+        bmSel.style.display = 'block';
+      }
+    });
+
+    $('catFreqInput').addEventListener('change', () => {
+      const freq = normalizeFrequency($('catFreqInput').value);
+      const wrap = $('catBillMonthWrap');
+      const bmSel = $('catBillMonthInput');
+      if (freq === 'monthly') {
+        wrap.style.display = 'none';
+      } else {
+        bmSel.innerHTML = buildBillMonthOptionsHtml(bmSel.value || activeMonth, freq);
+        wrap.style.display = 'block';
+      }
+    });
+
     // ---- Sub-Items Modal Events ----
     $('btnCloseSubItems').addEventListener('click', () => {
       $('modalSubItems').classList.remove('open');
@@ -4126,6 +4415,10 @@
 
       const payMethod = normalizePaymentMethod($('newSubItemPayMethod').value);
       const dueDay = normalizeDueDay($('newSubItemDueDay').value);
+      const frequency = normalizeFrequency($('newSubItemFreq').value);
+      const billMonth = frequency === 'monthly'
+        ? null
+        : (normalizeBillMonth($('newSubItemBillMonth').value) || activeMonth);
 
       const subs = getCategorySubItems(cat);
       const dueMap = createEmptyMonthMap();
@@ -4137,6 +4430,8 @@
         id: uid('sub'),
         name,
         paymentMethod: payMethod,
+        frequency,
+        billMonth,
         dueDay,
         monthlyDueCents: dueMap,
         monthlyActualsCents: monthMap
@@ -4148,6 +4443,8 @@
       $('newSubItemAmount').value = '';
       $('newSubItemPayMethod').value = 'manual';
       $('newSubItemDueDay').value = '';
+      $('newSubItemFreq').value = 'monthly';
+      $('newSubItemBillMonth').style.display = 'none';
       await persistState();
       renderSubItemsModal(cat);
       renderBudgetView();
@@ -4180,6 +4477,37 @@
         await persistState();
         renderBudgetView();
         showToast(`Renamed to "${trimmed}"`);
+        return;
+      }
+
+      const freqSel = e.target.closest('select[data-sub-freq]');
+      if (freqSel) {
+        const sub = subs.find((s) => s.id === freqSel.dataset.subFreq);
+        if (!sub) return;
+        const nextFreq = normalizeFrequency(freqSel.value);
+        sub.frequency = nextFreq;
+        if (nextFreq === 'monthly') {
+          sub.billMonth = null;
+        } else if (!sub.billMonth) {
+          sub.billMonth = activeMonth;
+        }
+        await persistState();
+        renderSubItemsModal(cat);
+        renderBudgetView();
+        showToast(`${sub.name}: ${FREQ_LABELS[nextFreq] || 'Monthly'} billing`);
+        return;
+      }
+
+      const billMoSel = e.target.closest('select[data-sub-billmo]');
+      if (billMoSel) {
+        const sub = subs.find((s) => s.id === billMoSel.dataset.subBillmo);
+        if (!sub) return;
+        sub.billMonth = normalizeBillMonth(billMoSel.value) || activeMonth;
+        await persistState();
+        renderSubItemsModal(cat);
+        renderBudgetView();
+        const mIdxB = MONTHS.indexOf(sub.billMonth);
+        showToast(`${sub.name}: Billing month set to ${mIdxB >= 0 ? MONTH_NAMES[mIdxB] : sub.billMonth}`);
         return;
       }
 
@@ -4315,6 +4643,8 @@
       $('catAnnualInput').value = '';
       $('catPayMethodInput').value = 'manual';
       $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(null, activeYear, activeMonth);
+      $('catFreqInput').value = 'monthly';
+      $('catBillMonthWrap').style.display = 'none';
       $('catRolloverInput').checked = false;
       $('btnDeleteCategory').style.display = 'none';
       $('modalCategory').classList.add('open');
@@ -4330,6 +4660,10 @@
       const annualCents = XlsxEngine.parseCurrencyToCents($('catAnnualInput').value);
       const payMethod = normalizePaymentMethod($('catPayMethodInput').value);
       const dueDay = normalizeDueDay($('catDueDayInput').value);
+      const frequency = normalizeFrequency($('catFreqInput').value);
+      const billMonth = frequency === 'monthly'
+        ? null
+        : (normalizeBillMonth($('catBillMonthInput').value) || activeMonth);
       const rollover = $('catRolloverInput').checked;
       if (!name || annualCents === null || annualCents < 0) {
         showToast('Enter a category name and valid annual budget.');
@@ -4344,6 +4678,8 @@
           cat.name = name;
           cat.annualBudgetCents = annualCents;
           cat.paymentMethod = payMethod;
+          cat.frequency = frequency;
+          cat.billMonth = billMonth;
           cat.dueDay = dueDay;
           cat.rollover = rollover;
         }
@@ -4354,6 +4690,8 @@
           group,
           annualBudgetCents: annualCents,
           paymentMethod: payMethod,
+          frequency,
+          billMonth,
           dueDay,
           rollover,
           monthlyDueCents: createEmptyMonthMap(),
@@ -4677,6 +5015,8 @@
           id: uid('sub'),
           name: sub.name,
           paymentMethod: normalizePaymentMethod(sub.paymentMethod),
+          frequency: normalizeFrequency(sub.frequency),
+          billMonth: normalizeBillMonth(sub.billMonth),
           dueDay: normalizeDueDay(sub.dueDay),
           monthlyActualsCents: createEmptyMonthMap()
         }));
@@ -4686,6 +5026,8 @@
           group: c.group,
           annualBudgetCents: baseNewBudget + rolloverCarry,
           paymentMethod: normalizePaymentMethod(c.paymentMethod),
+          frequency: normalizeFrequency(c.frequency),
+          billMonth: normalizeBillMonth(c.billMonth),
           dueDay: normalizeDueDay(c.dueDay),
           rollover: Boolean(c.rollover),
           monthlyDueCents: createEmptyMonthMap(),

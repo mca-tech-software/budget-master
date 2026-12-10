@@ -1,5 +1,5 @@
 /**
- * Budget Master v13 — Zero-Knowledge Key-Wrapped Vault
+ * Budget Master v14 — Zero-Knowledge Key-Wrapped Vault
  *
  * Cryptographic Design ("Two Ways In, Never Zero"):
  * - Every financial record in IndexedDB is ALWAYS encrypted with a random 256-bit
