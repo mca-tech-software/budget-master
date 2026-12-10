@@ -1,4 +1,4 @@
-/* Budget Master v3 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v4 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -1049,4 +1049,223 @@ table.audit-table tr.excluded-row {
   #fundingSourcesContainer .empty-state {
     grid-column: 1 / -1;
   }
+}
+
+
+/* Password Input with Seeing-Eye Toggle */
+.password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-input-wrap input {
+  padding-right: 46px !important;
+}
+
+.pass-eye-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38px;
+  height: 38px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.pass-eye-btn:hover,
+.pass-eye-btn:focus-visible {
+  color: var(--accent);
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.pass-eye-btn svg {
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Fiscal Bar Prior-Year Action Strip */
+.fiscal-review-bar {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fiscal-review-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Previous-Year Analysis & New-Year Adjustment Modal */
+.modal-card.modal-xl {
+  max-width: 680px;
+}
+
+.analysis-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+@media (min-width: 600px) {
+  .analysis-summary-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.analysis-presets-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px;
+  margin-bottom: 12px;
+}
+
+.analysis-presets-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  display: block;
+  margin-bottom: 8px;
+}
+
+.preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preset-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.preset-chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.pct-adjust-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.pct-adjust-row input[type="number"] {
+  width: 96px;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 14px;
+  background: var(--surface);
+}
+
+.analysis-cat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-bottom: 14px;
+}
+
+.analysis-cat-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 12px;
+}
+
+.analysis-cat-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.analysis-cat-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.analysis-cat-stats {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.analysis-cat-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px;
+  flex-wrap: wrap;
+}
+
+.analysis-amt-wrap {
+  position: relative;
+  width: 145px;
+  flex-shrink: 0;
+}
+
+.analysis-amt-wrap input {
+  min-height: 40px !important;
+  padding: 7px 10px 7px 22px !important;
+  font-size: 15px !important;
+  font-weight: 700;
+  background: var(--surface) !important;
+}
+
+.mini-chip-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 34px;
+}
+
+.mini-chip-btn:active {
+  transform: scale(0.97);
 }

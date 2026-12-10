@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="3">
+<html lang="en" data-app-version="4">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="3">
+  <meta id="appBuildId" name="app-build-id" content="4">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v3 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v4 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -44,11 +44,17 @@
         <div id="gateSetupError" class="gate-error"></div>
         <div class="form-field">
           <label for="setupPass1">Create Master Password (min 8 characters)</label>
-          <input id="setupPass1" type="password" autocomplete="new-password" placeholder="Enter master password">
+          <div class="password-input-wrap">
+            <input id="setupPass1" type="password" autocomplete="new-password" placeholder="Enter master password">
+            <button type="button" class="pass-eye-btn" data-toggle-pass="setupPass1" aria-label="Show password" aria-pressed="false" title="Show password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          </div>
         </div>
         <div class="form-field">
           <label for="setupPass2">Confirm Master Password</label>
-          <input id="setupPass2" type="password" autocomplete="new-password" placeholder="Re-enter master password">
+          <div class="password-input-wrap">
+            <input id="setupPass2" type="password" autocomplete="new-password" placeholder="Re-enter master password">
+            <button type="button" class="pass-eye-btn" data-toggle-pass="setupPass2" aria-label="Show password" aria-pressed="false" title="Show password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          </div>
         </div>
         <label class="checkbox-row">
           <input id="setupSeedSample" type="checkbox" checked>
@@ -75,7 +81,10 @@
         </div>
         <div class="form-field">
           <label for="unlockPassInput">Master Password</label>
-          <input id="unlockPassInput" type="password" autocomplete="current-password" placeholder="Enter master password">
+          <div class="password-input-wrap">
+            <input id="unlockPassInput" type="password" autocomplete="current-password" placeholder="Enter master password">
+            <button type="button" class="pass-eye-btn" data-toggle-pass="unlockPassInput" aria-label="Show password" aria-pressed="false" title="Show password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          </div>
         </div>
         <button id="btnGatePassUnlock" class="btn btn-primary btn-block" type="button">🔓 Unlock Vault</button>
         <button id="btnGateForgotReset" class="gate-footer-link" type="button">Forgot password? Wipe local vault &amp; start fresh</button>
@@ -133,6 +142,11 @@
             <span id="sumRemaining" class="v num">$0.00</span>
             <span id="sumYtdPace" class="sub num">YTD pace: $0</span>
           </div>
+        </div>
+
+        <div id="fiscalReviewBar" class="fiscal-review-bar">
+          <span id="fiscalReviewHint" class="fiscal-review-hint">Review full-year spending &amp; adjust budgets for the next year</span>
+          <button id="btnOpenYearAnalysis" class="btn btn-outline btn-sm" type="button">📊 Prior-Year Review &amp; Adjust</button>
         </div>
       </div>
 
@@ -222,8 +236,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v3</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">3</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v4</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">4</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -377,7 +391,7 @@
       <!-- 5. Fiscal Year Management -->
       <div class="panel">
         <h2>Fiscal Year Management</h2>
-        <p class="muted">Clone your current year's categories (and sub-item lists) into a new fiscal year, optionally applying an inflation adjustment and carrying over rollover sinking-fund balances.</p>
+        <p class="muted">Analyze the entire previous year's over/under budget performance and customize next year's category budgets, or quick-clone directly.</p>
         <div class="wizard-grid">
           <div class="form-field">
             <label for="cloneTargetYear">New Fiscal Year</label>
@@ -388,7 +402,10 @@
             <input id="cloneInflationPct" type="number" step="0.1" value="3.0">
           </div>
         </div>
-        <button id="btnCloneYear" class="btn btn-outline" type="button">📅 Clone Current Year to New Year</button>
+        <div class="btn-row">
+          <button id="btnOpenYearAnalysisSettings" class="btn btn-primary" type="button">📊 Analyze Prior Year &amp; Adjust New Year</button>
+          <button id="btnCloneYear" class="btn btn-outline" type="button">📅 Quick Clone Without Review</button>
+        </div>
       </div>
 
       <!-- 6. Testing & Reset -->
@@ -418,18 +435,19 @@
     </button>
   </nav>
 
-  <!-- Modal: Add / Edit Budget Category -->
+  <!-- Modal: Add / Edit Budget Category (Group/Section first, then Category, then Annual Budget) -->
   <div id="modalCategory" class="modal-backdrop">
     <div class="modal-card">
       <h3 id="modalCatTitle">Add Budget Category</h3>
       <input id="catEditId" type="hidden">
       <div class="form-field">
-        <label for="catNameInput">Category Name</label>
-        <input id="catNameInput" type="text" placeholder="e.g., Utilities">
+        <label for="catGroupInput">Group / Section</label>
+        <input id="catGroupInput" type="text" list="existingGroupsList" placeholder="e.g., Essential Living">
+        <datalist id="existingGroupsList"></datalist>
       </div>
       <div class="form-field">
-        <label for="catGroupInput">Group / Section</label>
-        <input id="catGroupInput" type="text" placeholder="e.g., Essential Living">
+        <label for="catNameInput">Category Name</label>
+        <input id="catNameInput" type="text" placeholder="e.g., Utilities">
       </div>
       <div class="form-field">
         <label for="catAnnualInput">Annual Allocation ($)</label>
@@ -485,6 +503,79 @@
     </div>
   </div>
 
+  <!-- Modal: Previous-Year Full-Year Analysis & New-Year Adjustment Window -->
+  <div id="modalYearAnalysis" class="modal-backdrop">
+    <div class="modal-card modal-xl">
+      <h3 id="yearAnalysisTitle">📊 Prior-Year Budget Analysis &amp; New-Year Adjustments</h3>
+      <p class="muted" style="margin-top:0; font-size:13px;">
+        Review full-year over/under budget totals from the previous year and adjust each category for the new year.
+      </p>
+
+      <div class="wizard-grid">
+        <div class="form-field" style="margin-bottom:6px;">
+          <label for="analysisSourceYear">Analyze Previous Year</label>
+          <select id="analysisSourceYear"></select>
+        </div>
+        <div class="form-field" style="margin-bottom:6px;">
+          <label for="analysisTargetYear">Apply Adjustments To (New Year)</label>
+          <input id="analysisTargetYear" type="text" inputmode="numeric" maxlength="4" placeholder="2027">
+        </div>
+      </div>
+
+      <!-- Full-Year Summary Tiles -->
+      <div class="analysis-summary-grid">
+        <div class="summary-tile">
+          <span class="k" id="anPrevBudgetLabel">Prior Year Budget</span>
+          <span id="anPrevBudget" class="v num">$0.00</span>
+          <span id="anMonthsEntered" class="sub">12 of 12 mos</span>
+        </div>
+        <div class="summary-tile">
+          <span class="k" id="anPrevSpentLabel">Prior Year Spent</span>
+          <span id="anPrevSpent" class="v num">$0.00</span>
+          <span id="anPrevPctUsed" class="sub num">0% used</span>
+        </div>
+        <div class="summary-tile">
+          <span class="k">Full-Year Variance</span>
+          <span id="anPrevVariance" class="v num">$0.00</span>
+          <span id="anPrevStatus" class="sub">On budget</span>
+        </div>
+        <div class="summary-tile">
+          <span class="k" id="anNewTotalLabel">New Year Budget</span>
+          <span id="anNewTotal" class="v num">$0.00</span>
+          <span id="anNewDelta" class="sub num">+$0.00 vs prior</span>
+        </div>
+      </div>
+
+      <!-- One-Tap Adjustment Strategy Presets -->
+      <div class="analysis-presets-box">
+        <span class="analysis-presets-label">Quick Adjustment Strategy</span>
+        <div class="preset-chips">
+          <button type="button" class="preset-chip active" data-an-preset="keep">Keep Prior Budget (0%)</button>
+          <button type="button" class="preset-chip" data-an-preset="actuals">Match Prior Actuals</button>
+          <button type="button" class="preset-chip" data-an-preset="over_only">Raise Over-Budget Only</button>
+          <button type="button" class="preset-chip" data-an-preset="pct">Apply % Across All</button>
+        </div>
+        <div class="pct-adjust-row">
+          <label for="analysisPctInput" style="font-size:12px; font-weight:600; color:var(--text-muted);">% Change:</label>
+          <input id="analysisPctInput" type="number" step="0.1" value="3.0">
+          <button id="btnApplyAnalysisPct" class="btn btn-outline btn-sm" type="button">Apply %</button>
+          <label class="checkbox-row" style="margin:0 0 0 auto; font-size:12.5px;">
+            <input id="analysisIncludeRollover" type="checkbox" checked>
+            <span>Include Sinking-Fund Rollover</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Per-Category Full-Year Breakdown & New-Year Budget Inputs -->
+      <div id="analysisCatList" class="analysis-cat-list"></div>
+
+      <div class="btn-row">
+        <button id="btnSaveYearAnalysis" class="btn btn-primary" type="button">✅ Save New-Year Budget</button>
+        <button id="btnCloseYearAnalysis" class="btn btn-outline" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: Add / Edit IRA / Funding Source -->
   <div id="modalFunding" class="modal-backdrop">
     <div class="modal-card">
@@ -527,11 +618,17 @@
       <div id="passErrorMsg" class="gate-error"></div>
       <div class="form-field">
         <label id="passLabel1" for="passphraseInput">Passphrase</label>
-        <input id="passphraseInput" type="password" autocomplete="off">
+        <div class="password-input-wrap">
+          <input id="passphraseInput" type="password" autocomplete="off">
+          <button type="button" class="pass-eye-btn" data-toggle-pass="passphraseInput" aria-label="Show password" aria-pressed="false" title="Show password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </div>
       </div>
       <div id="passField2Wrap" class="form-field" style="display:none;">
         <label id="passLabel2" for="passphraseInput2">New Passphrase (min 8 characters)</label>
-        <input id="passphraseInput2" type="password" autocomplete="new-password">
+        <div class="password-input-wrap">
+          <input id="passphraseInput2" type="password" autocomplete="new-password">
+          <button type="button" class="pass-eye-btn" data-toggle-pass="passphraseInput2" aria-label="Show password" aria-pressed="false" title="Show password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </div>
       </div>
       <div class="btn-row" style="margin-top:14px;">
         <button id="btnConfirmPass" class="btn btn-primary" type="button">Confirm</button>

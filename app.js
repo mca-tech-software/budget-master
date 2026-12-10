@@ -1,13 +1,17 @@
 /**
- * Budget Master v3 — Main Application Controller
+ * Budget Master v4 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
+ * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
  */
 (() => {
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '3';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '4';
+
+  const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
 
   const MONTHS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'];
   const MONTH_NAMES = [
@@ -33,6 +37,10 @@
   // Import wizard ephemeral state
   let wizWorkbook = null;
   let wizParsedRows = [];
+
+  // Previous-Year Analysis ephemeral state
+  let analysisRows = [];
+  let analysisActivePreset = 'keep';
 
   // Passphrase modal callback
   let passModalCallback = null;
@@ -105,6 +113,32 @@
     return m;
   }
 
+  // ---- Password Seeing-Eye Visibility Helpers ----
+  function resetAllPasswordVisibility() {
+    document.querySelectorAll('[data-toggle-pass]').forEach((btn) => {
+      const targetId = btn.dataset.togglePass;
+      const inp = $(targetId);
+      if (inp) inp.type = 'password';
+      btn.innerHTML = EYE_OPEN_SVG;
+      btn.setAttribute('aria-pressed', 'false');
+      btn.setAttribute('aria-label', 'Show password');
+      btn.title = 'Show password';
+    });
+  }
+
+  function togglePasswordVisibility(btn) {
+    const targetId = btn.dataset.togglePass;
+    const inp = $(targetId);
+    if (!inp) return;
+    const isHidden = inp.type === 'password';
+    inp.type = isHidden ? 'text' : 'password';
+    btn.innerHTML = isHidden ? EYE_OFF_SVG : EYE_OPEN_SVG;
+    btn.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+    btn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+    btn.title = isHidden ? 'Hide password' : 'Show password';
+    inp.focus();
+  }
+
   // ---- Sub-Items Roll-Up Engine ----
   function getCategorySubItems(cat) {
     if (!Array.isArray(cat.subItems)) cat.subItems = [];
@@ -159,7 +193,7 @@
   }
 
   function createSampleState() {
-    const sample = {
+    return {
       schemaVersion: APP_VERSION,
       exportedAt: new Date().toISOString(),
       currency: 'USD',
@@ -298,7 +332,6 @@
         }
       }
     };
-    return sample;
   }
 
   function ensureYearObj(yr) {
@@ -309,6 +342,20 @@
     if (!Array.isArray(state.years[yr].categories)) state.years[yr].categories = [];
     if (!Array.isArray(state.years[yr].fundingSources)) state.years[yr].fundingSources = [];
     return state.years[yr];
+  }
+
+  function populateExistingGroupsDatalist() {
+    const dl = $('existingGroupsList');
+    if (!dl || !state) return;
+    const yearObj = ensureYearObj(activeYear);
+    const seen = new Set(['Essential Living', 'Housing', 'Health & Insurance', 'Discretionary']);
+    for (const c of yearObj.categories) {
+      const g = (c.group || '').trim();
+      if (g) seen.add(g);
+    }
+    dl.innerHTML = Array.from(seen)
+      .map((g) => `<option value="${escapeHtml(g)}"></option>`)
+      .join('');
   }
 
   // ---- Core Financial Math Engine (Integer Cents) ----
@@ -322,10 +369,12 @@
 
     let ytdActual = 0;
     let totalYearActual = 0;
+    let enteredMonthsCount = 0;
     for (let i = 0; i < 12; i++) {
       const v = actuals[MONTHS[i]];
       if (v !== null && v !== undefined) {
         totalYearActual += v;
+        enteredMonthsCount++;
         if (i <= mIdx) ytdActual += v;
       }
     }
@@ -345,6 +394,7 @@
       monthActual,
       ytdActual,
       totalYearActual,
+      enteredMonthsCount,
       ytdTarget,
       monthlyVariance,
       ytdVariance,
@@ -394,7 +444,6 @@
       })
       .catch((err) => console.warn('SW register:', err));
 
-    // Re-check for updates whenever returning to the app on mobile
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && swRegistration) {
         swRegistration.update().catch(() => {});
@@ -434,6 +483,7 @@
   }
 
   function showGateSetup() {
+    resetAllPasswordVisibility();
     $('vaultGateScreen').classList.remove('hidden');
     $('gateSetupPanel').style.display = 'block';
     $('gateUnlockPanel').style.display = 'none';
@@ -443,6 +493,7 @@
   }
 
   function showGateUnlock(hasBio) {
+    resetAllPasswordVisibility();
     $('vaultGateScreen').classList.remove('hidden');
     $('gateSetupPanel').style.display = 'none';
     $('gateUnlockPanel').style.display = 'block';
@@ -455,6 +506,7 @@
   }
 
   function hideGateAndEnterApp(loadedData) {
+    resetAllPasswordVisibility();
     state = loadedData;
     const yrs = Object.keys(state.years || {}).sort();
     const curYr = String(new Date().getFullYear());
@@ -492,11 +544,14 @@
     clearTimeout(inactivityTimer);
     state = null;
     expandedCards.clear();
+    analysisRows = [];
+    resetAllPasswordVisibility();
 
     $('categoryListContainer').innerHTML = '';
     $('fundingSourcesContainer').innerHTML = '';
     $('categoryBarsContainer').innerHTML = '';
     $('subItemsListContainer').innerHTML = '';
+    $('analysisCatList').innerHTML = '';
     clearCanvas($('canvasMonthlyBars'));
     clearCanvas($('canvasYtdCurve'));
 
@@ -515,7 +570,7 @@
 
     resetImportWizardUI();
 
-    ['modalCategory', 'modalSubItems', 'modalFunding', 'modalPassphrase'].forEach((id) => {
+    ['modalCategory', 'modalSubItems', 'modalYearAnalysis', 'modalFunding', 'modalPassphrase'].forEach((id) => {
       const m = $(id);
       if (m) m.classList.remove('open');
     });
@@ -561,11 +616,48 @@
     $('cloneTargetYear').value = String((parseInt(activeYear, 10) || new Date().getFullYear()) + 1);
   }
 
+  function updateFiscalReviewBar() {
+    const curYrNum = parseInt(activeYear, 10) || new Date().getFullYear();
+    const prevYr = String(curYrNum - 1);
+    const nextYr = String(curYrNum + 1);
+    const prevObj = state.years && state.years[prevYr];
+    const hintEl = $('fiscalReviewHint');
+    const btnEl = $('btnOpenYearAnalysis');
+
+    if (prevObj && Array.isArray(prevObj.categories) && prevObj.categories.length > 0) {
+      let prevBudget = 0;
+      let prevSpent = 0;
+      for (const c of prevObj.categories) {
+        const m = computeCategoryMetrics(c, '12');
+        prevBudget += m.annual;
+        prevSpent += m.totalYearActual;
+      }
+      const diff = prevBudget - prevSpent;
+      if (diff > 0) {
+        hintEl.innerHTML = `<strong>${escapeHtml(prevYr)} Full Year:</strong> <span class="text-good num">Under budget by ${formatCents(diff)}</span>`;
+      } else if (diff < 0) {
+        hintEl.innerHTML = `<strong>${escapeHtml(prevYr)} Full Year:</strong> <span class="text-bad num">Over budget by ${formatCents(Math.abs(diff))}</span>`;
+      } else {
+        hintEl.innerHTML = `<strong>${escapeHtml(prevYr)} Full Year:</strong> On budget (${formatCents(prevBudget)})`;
+      }
+      btnEl.textContent = `📊 Analyze ${prevYr} & Adjust ${activeYear}`;
+      btnEl.dataset.sourceYear = prevYr;
+      btnEl.dataset.targetYear = activeYear;
+    } else {
+      hintEl.textContent = `Analyze full-year ${activeYear} totals & adjust budgets for ${nextYr}`;
+      btnEl.textContent = `📊 Review ${activeYear} & Plan ${nextYr}`;
+      btnEl.dataset.sourceYear = activeYear;
+      btnEl.dataset.targetYear = nextYr;
+    }
+  }
+
   function renderBudgetView() {
     const yearObj = ensureYearObj(activeYear);
     const cats = yearObj.categories;
     const mIdx = MONTHS.indexOf(activeMonth);
     const mLabel = MONTH_NAMES[mIdx];
+
+    updateFiscalReviewBar();
 
     let sumAnnual = 0, sumYtd = 0, sumTotalYear = 0, sumMonthActual = 0, sumYtdTarget = 0;
     for (const cat of cats) {
@@ -595,7 +687,12 @@
 
     const container = $('categoryListContainer');
     if (cats.length === 0) {
-      container.innerHTML = `<div class="panel empty-state"><p>No budget categories for ${escapeHtml(activeYear)} yet.</p><p>Tap <strong>+ Category</strong> above, import your Excel file or load the sample budget in <strong>Settings (⚙️)</strong>.</p></div>`;
+      const prevYr = String((parseInt(activeYear, 10) || new Date().getFullYear()) - 1);
+      const hasPrev = Boolean(state.years && state.years[prevYr] && state.years[prevYr].categories.length > 0);
+      const prevPrompt = hasPrev
+        ? `<div style="margin-bottom:14px;"><button type="button" class="btn btn-primary" data-quick-analyze="${escapeHtml(prevYr)}" data-quick-target="${escapeHtml(activeYear)}">📊 Analyze ${escapeHtml(prevYr)} Budget &amp; Set Up ${escapeHtml(activeYear)}</button></div>`
+        : '';
+      container.innerHTML = `<div class="panel empty-state">${prevPrompt}<p>No budget categories for ${escapeHtml(activeYear)} yet.</p><p>Tap <strong>+ Category</strong> above, import your Excel file, or load the sample budget in <strong>Settings (⚙️)</strong>.</p></div>`;
       return;
     }
 
@@ -695,6 +792,337 @@
       html += `</div>`;
     }
     container.innerHTML = html;
+  }
+
+  // ---- Previous-Year Full-Year Analysis & New-Year Adjustment Engine ----
+  function openYearAnalysisModal(preferredSourceYear, preferredTargetYear) {
+    const years = Object.keys(state.years || {}).sort();
+    if (years.length === 0) {
+      showToast('No fiscal years available to analyze.');
+      return;
+    }
+
+    const selSrc = $('analysisSourceYear');
+    selSrc.innerHTML = years
+      .map((y) => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`)
+      .join('');
+
+    let srcYr = preferredSourceYear && years.includes(preferredSourceYear)
+      ? preferredSourceYear
+      : years[years.length - 1];
+    selSrc.value = srcYr;
+
+    const defaultTarget = preferredTargetYear && /^\d{4}$/.test(preferredTargetYear)
+      ? preferredTargetYear
+      : String((parseInt(srcYr, 10) || new Date().getFullYear()) + 1);
+    $('analysisTargetYear').value = defaultTarget;
+
+    analysisActivePreset = 'keep';
+    document.querySelectorAll('[data-an-preset]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.anPreset === 'keep');
+    });
+
+    buildYearAnalysisData(srcYr, defaultTarget);
+    $('modalYearAnalysis').classList.add('open');
+  }
+
+  function buildYearAnalysisData(srcYr, targetYr) {
+    const srcObj = ensureYearObj(srcYr);
+    const targetObj = state.years && state.years[targetYr];
+    const existingTargetByName = new Map();
+    if (targetObj && Array.isArray(targetObj.categories)) {
+      for (const tc of targetObj.categories) {
+        existingTargetByName.set((tc.name || '').trim().toLowerCase(), tc);
+      }
+    }
+
+    const includeRollover = $('analysisIncludeRollover').checked;
+
+    analysisRows = srcObj.categories.map((cat) => {
+      const met = computeCategoryMetrics(cat, '12');
+      const priorBudgetCents = met.annual;
+      const priorSpentCents = met.totalYearActual;
+      const varianceCents = priorBudgetCents - priorSpentCents; // >0 under budget, <0 over budget
+      const rolloverCarryCents = (cat.rollover && varianceCents > 0) ? varianceCents : 0;
+
+      // If target year already exists with this category, prefill its current budget; otherwise use prior budget
+      const existingTarget = existingTargetByName.get((cat.name || '').trim().toLowerCase());
+      const baseCents = existingTarget
+        ? (existingTarget.annualBudgetCents || 0)
+        : priorBudgetCents;
+      const proposedCents = existingTarget
+        ? baseCents
+        : baseCents + (includeRollover ? rolloverCarryCents : 0);
+
+      return {
+        sourceCat: cat,
+        name: cat.name,
+        group: cat.group || 'General',
+        rollover: Boolean(cat.rollover),
+        priorBudgetCents,
+        priorSpentCents,
+        enteredMonthsCount: met.enteredMonthsCount,
+        varianceCents,
+        rolloverCarryCents,
+        proposedCents
+      };
+    });
+
+    renderYearAnalysisModal();
+  }
+
+  function applyPresetToAnalysisRows(preset) {
+    analysisActivePreset = preset;
+    document.querySelectorAll('[data-an-preset]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.anPreset === preset);
+    });
+
+    const pct = Number($('analysisPctInput').value) || 0;
+    const mult = 1 + pct / 100;
+    const includeRollover = $('analysisIncludeRollover').checked;
+
+    for (const row of analysisRows) {
+      let baseCents = row.priorBudgetCents;
+      if (preset === 'actuals') {
+        baseCents = row.priorSpentCents;
+      } else if (preset === 'over_only') {
+        baseCents = row.priorSpentCents > row.priorBudgetCents ? row.priorSpentCents : row.priorBudgetCents;
+      } else if (preset === 'pct') {
+        baseCents = Math.round(row.priorBudgetCents * mult);
+      }
+      row.proposedCents = baseCents + (includeRollover ? row.rolloverCarryCents : 0);
+    }
+
+    renderYearAnalysisModal();
+  }
+
+  function updateYearAnalysisSummaryTiles() {
+    const srcYr = $('analysisSourceYear').value;
+    const targetYr = ($('analysisTargetYear').value || '').trim() || String((parseInt(srcYr, 10) || 2026) + 1);
+
+    let totalPrevBudget = 0;
+    let totalPrevSpent = 0;
+    let totalNewBudget = 0;
+    let maxMonthsEntered = 0;
+
+    for (const r of analysisRows) {
+      totalPrevBudget += r.priorBudgetCents;
+      totalPrevSpent += r.priorSpentCents;
+      totalNewBudget += r.proposedCents;
+      if (r.enteredMonthsCount > maxMonthsEntered) maxMonthsEntered = r.enteredMonthsCount;
+    }
+
+    const variance = totalPrevBudget - totalPrevSpent;
+    const pctUsed = totalPrevBudget > 0 ? (totalPrevSpent / totalPrevBudget) * 100 : 0;
+    const newDelta = totalNewBudget - totalPrevBudget;
+
+    $('yearAnalysisTitle').textContent = `📊 ${srcYr} Full-Year Analysis & ${targetYr} Adjustments`;
+    $('anPrevBudgetLabel').textContent = `${srcYr} Budget`;
+    $('anPrevBudget').textContent = formatCents(totalPrevBudget);
+    $('anMonthsEntered').textContent = `${maxMonthsEntered} of 12 mos entered`;
+
+    $('anPrevSpentLabel').textContent = `${srcYr} Full-Year Spent`;
+    $('anPrevSpent').textContent = formatCents(totalPrevSpent);
+    $('anPrevPctUsed').textContent = `${pctUsed.toFixed(1)}% of budget used`;
+
+    const varEl = $('anPrevVariance');
+    const statusEl = $('anPrevStatus');
+    if (variance > 0) {
+      varEl.textContent = formatCents(variance);
+      varEl.className = 'v num text-good';
+      statusEl.textContent = 'Under budget for year';
+      statusEl.className = 'sub text-good';
+    } else if (variance < 0) {
+      varEl.textContent = formatCents(Math.abs(variance));
+      varEl.className = 'v num text-bad';
+      statusEl.textContent = 'Over budget for year';
+      statusEl.className = 'sub text-bad';
+    } else {
+      varEl.textContent = '$0.00';
+      varEl.className = 'v num';
+      statusEl.textContent = 'Exact on budget';
+      statusEl.className = 'sub';
+    }
+
+    $('anNewTotalLabel').textContent = `${targetYr} Adjusted Budget`;
+    $('anNewTotal').textContent = formatCents(totalNewBudget);
+    const deltaEl = $('anNewDelta');
+    deltaEl.textContent = `${formatCents(newDelta, true)} vs ${srcYr}`;
+    deltaEl.className = `sub num ${newDelta > 0 ? 'text-warn' : newDelta < 0 ? 'text-good' : ''}`;
+
+    const targetExists = Boolean(state.years && state.years[targetYr] && state.years[targetYr].categories.length > 0);
+    $('btnSaveYearAnalysis').textContent = targetExists
+      ? `✅ Update ${targetYr} Annual Budgets`
+      : `✅ Create & Save ${targetYr} Budget`;
+  }
+
+  function renderYearAnalysisModal() {
+    const srcYr = $('analysisSourceYear').value;
+    const targetYr = ($('analysisTargetYear').value || '').trim() || String((parseInt(srcYr, 10) || 2026) + 1);
+    const includeRollover = $('analysisIncludeRollover').checked;
+
+    updateYearAnalysisSummaryTiles();
+
+    const listEl = $('analysisCatList');
+    if (analysisRows.length === 0) {
+      listEl.innerHTML = `<div class="empty-state">No categories found in ${escapeHtml(srcYr)} to analyze.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = analysisRows
+      .map((r, idx) => {
+        const diff = r.varianceCents;
+        const pctDiff = r.priorBudgetCents > 0
+          ? Math.abs(((r.priorSpentCents - r.priorBudgetCents) / r.priorBudgetCents) * 100)
+          : 0;
+
+        let badgeHtml = `<span class="v-pill v-neutral num">On budget ($0.00)</span>`;
+        if (diff < 0) {
+          badgeHtml = `<span class="v-pill v-bad num">Over by ${formatCents(Math.abs(diff))} (+${pctDiff.toFixed(0)}%)</span>`;
+        } else if (diff > 0) {
+          badgeHtml = `<span class="v-pill v-good num">Under by ${formatCents(diff)} (-${pctDiff.toFixed(0)}%)</span>`;
+        }
+
+        const rolloverNote = (includeRollover && r.rolloverCarryCents > 0)
+          ? ` • Includes +${formatCents(r.rolloverCarryCents)} rollover`
+          : '';
+        const inputVal = (r.proposedCents / 100).toFixed(2);
+
+        return `
+          <div class="analysis-cat-card">
+            <div class="analysis-cat-top">
+              <div>
+                <div class="analysis-cat-title">
+                  <span>${escapeHtml(r.name)}</span>
+                  <span class="badge-mini">${escapeHtml(r.group)}</span>
+                  ${r.rollover ? '<span class="badge-mini">Rollover</span>' : ''}
+                </div>
+                <div class="analysis-cat-stats num">
+                  ${escapeHtml(srcYr)} Budget: ${formatCents(r.priorBudgetCents)} • Full-Year Spent: ${formatCents(r.priorSpentCents)}${rolloverNote}
+                </div>
+              </div>
+              ${badgeHtml}
+            </div>
+            <div class="analysis-cat-edit-row">
+              <span style="font-size:12px; font-weight:700; color:var(--text-muted);">${escapeHtml(targetYr)} Budget:</span>
+              <div class="analysis-amt-wrap">
+                <span class="entry-prefix">$</span>
+                <input type="text" class="num" inputmode="decimal" data-an-idx="${idx}" value="${escapeHtml(inputVal)}" aria-label="${escapeHtml(r.name)} ${escapeHtml(targetYr)} budget">
+              </div>
+              <button type="button" class="mini-chip-btn num" data-an-set-actual="${idx}">Use Actual (${formatCents(r.priorSpentCents)})</button>
+              <button type="button" class="mini-chip-btn num" data-an-set-prior="${idx}">Use Prior (${formatCents(r.priorBudgetCents)})</button>
+            </div>
+          </div>`;
+      })
+      .join('');
+  }
+
+  async function saveYearAnalysisAdjustments() {
+    const srcYr = $('analysisSourceYear').value;
+    const targetYr = ($('analysisTargetYear').value || '').trim();
+    if (!targetYr || !/^\d{4}$/.test(targetYr)) {
+      showToast('Enter a valid 4-digit target fiscal year.');
+      return;
+    }
+    if (targetYr === srcYr) {
+      showToast('Target year must be different from the source year being analyzed.');
+      return;
+    }
+    if (analysisRows.length === 0) {
+      showToast('No categories to save.');
+      return;
+    }
+
+    const includeRollover = $('analysisIncludeRollover').checked;
+    const existingTarget = state.years && state.years[targetYr];
+    const hasExistingCats = Boolean(existingTarget && Array.isArray(existingTarget.categories) && existingTarget.categories.length > 0);
+
+    if (hasExistingCats) {
+      const existingByName = new Map();
+      for (const c of existingTarget.categories) {
+        existingByName.set((c.name || '').trim().toLowerCase(), c);
+      }
+
+      for (const r of analysisRows) {
+        const key = r.name.trim().toLowerCase();
+        const match = existingByName.get(key);
+        if (match) {
+          match.group = r.group;
+          match.annualBudgetCents = r.proposedCents;
+          match.rollover = r.rollover;
+        } else {
+          const notes = {};
+          if (includeRollover && r.rolloverCarryCents > 0) {
+            notes['01'] = `Includes ${formatCents(r.rolloverCarryCents)} sinking-fund rollover from ${srcYr}`;
+          }
+          const clonedSubs = getCategorySubItems(r.sourceCat).map((sub) => ({
+            id: uid('sub'),
+            name: sub.name,
+            monthlyActualsCents: createEmptyMonthMap()
+          }));
+          existingTarget.categories.push({
+            id: uid('cat'),
+            name: r.name,
+            group: r.group,
+            annualBudgetCents: r.proposedCents,
+            rollover: r.rollover,
+            monthlyActualsCents: createEmptyMonthMap(),
+            subItems: clonedSubs,
+            notes
+          });
+        }
+      }
+    } else {
+      const srcObj = ensureYearObj(srcYr);
+      const totalPrev = analysisRows.reduce((s, r) => s + r.priorBudgetCents, 0);
+      const totalNew = analysisRows.reduce((s, r) => s + r.proposedCents, 0);
+      const ratio = totalPrev > 0 ? totalNew / totalPrev : 1;
+
+      const newCats = analysisRows.map((r) => {
+        const notes = {};
+        if (includeRollover && r.rolloverCarryCents > 0) {
+          notes['01'] = `Includes ${formatCents(r.rolloverCarryCents)} sinking-fund rollover from ${srcYr}`;
+        }
+        const clonedSubs = getCategorySubItems(r.sourceCat).map((sub) => ({
+          id: uid('sub'),
+          name: sub.name,
+          monthlyActualsCents: createEmptyMonthMap()
+        }));
+        return {
+          id: uid('cat'),
+          name: r.name,
+          group: r.group,
+          annualBudgetCents: r.proposedCents,
+          rollover: r.rollover,
+          monthlyActualsCents: createEmptyMonthMap(),
+          subItems: clonedSubs,
+          notes
+        };
+      });
+
+      const clonedSources = srcObj.fundingSources.map((s) => ({
+        id: uid('src'),
+        name: s.name,
+        type: s.type,
+        annualTargetCents: Math.round((s.annualTargetCents || 0) * ratio),
+        defaultTaxWithholdingRate: s.defaultTaxWithholdingRate,
+        monthlyDistributions: createEmptyMonthMap()
+      }));
+
+      state.years[targetYr] = {
+        label: `${targetYr} Budget`,
+        categories: newCats,
+        fundingSources: clonedSources
+      };
+    }
+
+    activeYear = targetYr;
+    activeMonth = '01';
+    $('modalYearAnalysis').classList.remove('open');
+    await persistState();
+    renderAll();
+    switchView('view-budget');
+    showToast(`Saved adjusted ${targetYr} budget from ${srcYr} analysis`);
   }
 
   // ---- Sub-Items Breakdown Window (Modal) ----
@@ -1269,6 +1697,7 @@
     buttonText = 'Confirm',
     onConfirm
   }) {
+    resetAllPasswordVisibility();
     $('passModalTitle').textContent = title;
     $('passModalDesc').textContent = desc;
     $('passLabel1').textContent = label1;
@@ -1284,6 +1713,7 @@
   }
 
   function closePassphraseModal() {
+    resetAllPasswordVisibility();
     $('modalPassphrase').classList.remove('open');
     passModalCallback = null;
   }
@@ -1335,6 +1765,15 @@
     ['click', 'keydown', 'touchstart'].forEach((ev) =>
       document.addEventListener(ev, resetInactivityTimer, { passive: true })
     );
+
+    // ---- Password Seeing-Eye Toggle (delegated for all password fields) ----
+    document.addEventListener('click', (e) => {
+      const eyeBtn = e.target.closest('[data-toggle-pass]');
+      if (eyeBtn) {
+        e.preventDefault();
+        togglePasswordVisibility(eyeBtn);
+      }
+    });
 
     // ---- Update Banner Actions ----
     $('btnApplyUpdate').addEventListener('click', () => {
@@ -1508,15 +1947,111 @@
       showToast('Vault locked');
     });
 
-    // ---- Year & Month Selectors ----
+    // ---- Year & Month Selectors (auto-opens Prior-Year Analysis when switching to an empty new year) ----
     $('selectYear').addEventListener('change', (e) => {
       activeYear = e.target.value;
       renderAll();
+      const yrObj = ensureYearObj(activeYear);
+      const prevYr = String((parseInt(activeYear, 10) || new Date().getFullYear()) - 1);
+      if (
+        yrObj.categories.length === 0 &&
+        state.years &&
+        state.years[prevYr] &&
+        state.years[prevYr].categories.length > 0
+      ) {
+        openYearAnalysisModal(prevYr, activeYear);
+      }
     });
+
     $('selectMonth').addEventListener('change', (e) => {
       activeMonth = e.target.value;
       renderAll();
     });
+
+    // ---- Previous-Year Analysis & New-Year Adjustment Events ----
+    $('btnOpenYearAnalysis').addEventListener('click', () => {
+      const btn = $('btnOpenYearAnalysis');
+      openYearAnalysisModal(btn.dataset.sourceYear, btn.dataset.targetYear);
+    });
+
+    $('btnOpenYearAnalysisSettings').addEventListener('click', () => {
+      const targetYr = String($('cloneTargetYear').value || '').trim();
+      openYearAnalysisModal(activeYear, targetYr);
+    });
+
+    $('btnCloseYearAnalysis').addEventListener('click', () => {
+      $('modalYearAnalysis').classList.remove('open');
+    });
+
+    $('analysisSourceYear').addEventListener('change', () => {
+      const srcYr = $('analysisSourceYear').value;
+      const nextYr = String((parseInt(srcYr, 10) || new Date().getFullYear()) + 1);
+      $('analysisTargetYear').value = nextYr;
+      analysisActivePreset = 'keep';
+      document.querySelectorAll('[data-an-preset]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.anPreset === 'keep');
+      });
+      buildYearAnalysisData(srcYr, nextYr);
+    });
+
+    $('analysisTargetYear').addEventListener('input', () => {
+      updateYearAnalysisSummaryTiles();
+    });
+
+    document.querySelectorAll('[data-an-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyPresetToAnalysisRows(btn.dataset.anPreset);
+      });
+    });
+
+    $('btnApplyAnalysisPct').addEventListener('click', () => {
+      applyPresetToAnalysisRows('pct');
+    });
+
+    $('analysisIncludeRollover').addEventListener('change', () => {
+      applyPresetToAnalysisRows(analysisActivePreset);
+    });
+
+    $('analysisCatList').addEventListener('change', (e) => {
+      const inp = e.target.closest('input[data-an-idx]');
+      if (!inp) return;
+      const idx = parseInt(inp.dataset.anIdx, 10);
+      const row = analysisRows[idx];
+      if (!row) return;
+      const parsed = parseMathExpressionToCents(inp.value);
+      if (parsed.error || parsed.cents === null || parsed.cents < 0) {
+        showToast(parsed.error || 'Enter a valid non-negative dollar amount.');
+        inp.value = (row.proposedCents / 100).toFixed(2);
+        return;
+      }
+      row.proposedCents = parsed.cents;
+      inp.value = (row.proposedCents / 100).toFixed(2);
+      updateYearAnalysisSummaryTiles();
+    });
+
+    $('analysisCatList').addEventListener('click', (e) => {
+      const actBtn = e.target.closest('[data-an-set-actual]');
+      if (actBtn) {
+        const idx = parseInt(actBtn.dataset.anSetActual, 10);
+        const row = analysisRows[idx];
+        if (!row) return;
+        const carry = $('analysisIncludeRollover').checked ? row.rolloverCarryCents : 0;
+        row.proposedCents = row.priorSpentCents + carry;
+        renderYearAnalysisModal();
+        return;
+      }
+      const priorBtn = e.target.closest('[data-an-set-prior]');
+      if (priorBtn) {
+        const idx = parseInt(priorBtn.dataset.anSetPrior, 10);
+        const row = analysisRows[idx];
+        if (!row) return;
+        const carry = $('analysisIncludeRollover').checked ? row.rolloverCarryCents : 0;
+        row.proposedCents = row.priorBudgetCents + carry;
+        renderYearAnalysisModal();
+      }
+    });
+
+    $('btnSaveYearAnalysis').addEventListener('click', saveYearAnalysisAdjustments);
 
     // ---- Budget Category Events ----
     $('categoryListContainer').addEventListener('change', async (e) => {
@@ -1541,6 +2076,12 @@
     });
 
     $('categoryListContainer').addEventListener('click', async (e) => {
+      const quickAnalyzeBtn = e.target.closest('[data-quick-analyze]');
+      if (quickAnalyzeBtn) {
+        openYearAnalysisModal(quickAnalyzeBtn.dataset.quickAnalyze, quickAnalyzeBtn.dataset.quickTarget);
+        return;
+      }
+
       const subBtn = e.target.closest('[data-open-subitems]');
       if (subBtn) {
         openSubItemsModal(subBtn.dataset.openSubitems);
@@ -1567,14 +2108,16 @@
       if (editBtn) {
         const cat = ensureYearObj(activeYear).categories.find((c) => c.id === editBtn.dataset.editCat);
         if (!cat) return;
+        populateExistingGroupsDatalist();
         $('modalCatTitle').textContent = 'Edit Category';
         $('catEditId').value = cat.id;
-        $('catNameInput').value = cat.name;
         $('catGroupInput').value = cat.group || '';
+        $('catNameInput').value = cat.name;
         $('catAnnualInput').value = ((cat.annualBudgetCents || 0) / 100).toFixed(2);
         $('catRolloverInput').checked = Boolean(cat.rollover);
         $('btnDeleteCategory').style.display = 'inline-flex';
         $('modalCategory').classList.add('open');
+        setTimeout(() => $('catGroupInput').focus(), 60);
         return;
       }
 
@@ -1716,22 +2259,26 @@
       showToast(`Deleted "${sub.name}"`);
     });
 
-    // ---- Add / Edit Category Modal ----
+    // ---- Add / Edit Category Modal (Group/Section first, then Category, then Annual Budget) ----
     $('btnAddCategory').addEventListener('click', () => {
+      populateExistingGroupsDatalist();
       $('modalCatTitle').textContent = 'Add Budget Category';
       $('catEditId').value = '';
-      $('catNameInput').value = '';
       $('catGroupInput').value = 'Essential Living';
+      $('catNameInput').value = '';
       $('catAnnualInput').value = '';
       $('catRolloverInput').checked = false;
       $('btnDeleteCategory').style.display = 'none';
       $('modalCategory').classList.add('open');
-      setTimeout(() => $('catNameInput').focus(), 60);
+      setTimeout(() => {
+        $('catGroupInput').focus();
+        $('catGroupInput').select();
+      }, 60);
     });
     $('btnCloseCatModal').addEventListener('click', () => $('modalCategory').classList.remove('open'));
     $('btnSaveCategory').addEventListener('click', async () => {
-      const name = $('catNameInput').value.trim();
       const group = $('catGroupInput').value.trim() || 'General';
+      const name = $('catNameInput').value.trim();
       const annualCents = XlsxEngine.parseCurrencyToCents($('catAnnualInput').value);
       const rollover = $('catRolloverInput').checked;
       if (!name || annualCents === null || annualCents < 0) {
@@ -1743,8 +2290,8 @@
       if (editId) {
         const cat = yearObj.categories.find((c) => c.id === editId);
         if (cat) {
-          cat.name = name;
           cat.group = group;
+          cat.name = name;
           cat.annualBudgetCents = annualCents;
           cat.rollover = rollover;
         }
@@ -2036,7 +2583,7 @@
       if (e.key === 'Enter') $('btnConfirmPass').click();
     });
 
-    // ---- Year Cloning (preserves sub-item names cleanly) ----
+    // ---- Quick Year Cloning (preserves sub-item names cleanly) ----
     $('btnCloneYear').addEventListener('click', async () => {
       const newYr = String($('cloneTargetYear').value || '').trim();
       const infl = Number($('cloneInflationPct').value) || 0;
