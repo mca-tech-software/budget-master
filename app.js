@@ -1,5 +1,5 @@
 /**
- * Budget Master v10 — Main Application Controller
+ * Budget Master v12 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '10';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '12';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -255,6 +255,50 @@
     return opts;
   }
 
+  function isBillOverdue({ paymentMethod, dueDay, paidCents }, yearStr, monthKey) {
+    if (normalizePaymentMethod(paymentMethod) !== 'manual') return false;
+    const d = normalizeDueDay(dueDay);
+    if (!d) return false;
+    if (paidCents !== null && paidCents !== undefined) return false; // Paid has an entry: red clears
+
+    const yr = parseInt(yearStr, 10);
+    const mIdx = MONTHS.indexOf(monthKey);
+    if (!Number.isFinite(yr) || mIdx < 0) return false;
+    const mNum = mIdx + 1;
+
+    const maxDays = new Date(yr, mNum, 0).getDate();
+    const clampedDueDay = Math.min(d, maxDays);
+
+    const now = new Date();
+    const nowYr = now.getFullYear();
+    const nowMo = now.getMonth() + 1;
+    const nowDay = now.getDate();
+
+    if (yr < nowYr) return true;
+    if (yr > nowYr) return false;
+    if (mNum < nowMo) return true;
+    if (mNum > nowMo) return false;
+    return nowDay > clampedDueDay;
+  }
+
+  function isSubItemOverdue(sub, yearStr, monthKey) {
+    const paidCents = sub.monthlyActualsCents ? sub.monthlyActualsCents[monthKey] : null;
+    return isBillOverdue(
+      { paymentMethod: sub.paymentMethod, dueDay: sub.dueDay, paidCents },
+      yearStr,
+      monthKey
+    );
+  }
+
+  function isItemOverdue(cat, yearStr, monthKey) {
+    const paidCents = cat.monthlyActualsCents ? cat.monthlyActualsCents[monthKey] : null;
+    return isBillOverdue(
+      { paymentMethod: cat.paymentMethod, dueDay: cat.dueDay, paidCents },
+      yearStr,
+      monthKey
+    );
+  }
+
   function getCategorySubItems(cat) {
     if (!Array.isArray(cat.subItems)) cat.subItems = [];
     return cat.subItems;
@@ -264,17 +308,26 @@
     const subs = getCategorySubItems(cat);
     if (subs.length === 0) return;
     if (!cat.monthlyActualsCents) cat.monthlyActualsCents = createEmptyMonthMap();
+    if (!cat.monthlyDueCents) cat.monthlyDueCents = createEmptyMonthMap();
     for (const mk of MONTHS) {
-      let sum = 0;
-      let hasAny = false;
+      let sumPaid = 0;
+      let hasAnyPaid = false;
+      let sumDue = 0;
+      let hasAnyDue = false;
       for (const sub of subs) {
-        const v = sub.monthlyActualsCents ? sub.monthlyActualsCents[mk] : null;
-        if (v !== null && v !== undefined) {
-          sum += v;
-          hasAny = true;
+        const vPaid = sub.monthlyActualsCents ? sub.monthlyActualsCents[mk] : null;
+        if (vPaid !== null && vPaid !== undefined) {
+          sumPaid += vPaid;
+          hasAnyPaid = true;
+        }
+        const vDue = sub.monthlyDueCents ? sub.monthlyDueCents[mk] : null;
+        if (vDue !== null && vDue !== undefined) {
+          sumDue += vDue;
+          hasAnyDue = true;
         }
       }
-      cat.monthlyActualsCents[mk] = hasAny ? sum : null;
+      cat.monthlyActualsCents[mk] = hasAnyPaid ? sumPaid : null;
+      cat.monthlyDueCents[mk] = hasAnyDue ? sumDue : null;
     }
   }
 
@@ -336,6 +389,12 @@
               group: 'Essential Living',
               annualBudgetCents: 360000,
               rollover: false,
+              paymentMethod: 'manual',
+              dueDay: null,
+              monthlyDueCents: {
+                '01': null, '02': null, '03': null, '04': null, '05': null, '06': null,
+                '07': null, '08': null, '09': null, '10': null, '11': null, '12': 31250
+              },
               monthlyActualsCents: {
                 '01': 34500, '02': 32000, '03': 27500, '04': 24000, '05': 23500, '06': 28000,
                 '07': 31000, '08': 32500, '09': 26000, '10': 24500, '11': 29000, '12': null
@@ -346,6 +405,10 @@
                   name: 'Power',
                   paymentMethod: 'auto',
                   dueDay: 15,
+                  monthlyDueCents: {
+                    '01': null, '02': null, '03': null, '04': null, '05': null, '06': null,
+                    '07': null, '08': null, '09': null, '10': null, '11': null, '12': 14500
+                  },
                   monthlyActualsCents: {
                     '01': 14500, '02': 13000, '03': 11500, '04': 10000, '05': 10500, '06': 15000,
                     '07': 18000, '08': 19500, '09': 13000, '10': 11000, '11': 12500, '12': null
@@ -356,6 +419,10 @@
                   name: 'Natural Gas',
                   paymentMethod: 'manual',
                   dueDay: 22,
+                  monthlyDueCents: {
+                    '01': null, '02': null, '03': null, '04': null, '05': null, '06': null,
+                    '07': null, '08': null, '09': null, '10': null, '11': null, '12': 8250
+                  },
                   monthlyActualsCents: {
                     '01': 11500, '02': 10500, '03': 7500, '04': 5500, '05': 4500, '06': 4500,
                     '07': 4500, '08': 4500, '09': 4500, '10': 5000, '11': 8000, '12': null
@@ -366,13 +433,17 @@
                   name: 'Phone & Internet',
                   paymentMethod: 'auto',
                   dueDay: 28,
+                  monthlyDueCents: {
+                    '01': null, '02': null, '03': null, '04': null, '05': null, '06': null,
+                    '07': null, '08': null, '09': null, '10': null, '11': null, '12': 8500
+                  },
                   monthlyActualsCents: {
                     '01': 8500, '02': 8500, '03': 8500, '04': 8500, '05': 8500, '06': 8500,
                     '07': 8500, '08': 8500, '09': 8500, '10': 8500, '11': 8500, '12': null
                   }
                 }
               ],
-              notes: { '12': 'Tap Sub-Items to enter December Power, Natural Gas, and Phone & Internet' }
+              notes: { '12': 'December bills entered under Amount Due; tap Sub-Items to enter Paid when paid' }
             },
             {
               id: 'cat_groceries',
@@ -380,6 +451,9 @@
               group: 'Essential Living',
               annualBudgetCents: 780000,
               rollover: false,
+              paymentMethod: 'manual',
+              dueDay: null,
+              monthlyDueCents: createEmptyMonthMap(),
               monthlyActualsCents: {
                 '01': 61000, '02': 59500, '03': 64000, '04': 62000, '05': 66500, '06': 63000,
                 '07': 65000, '08': 64200, '09': 61800, '10': 65500, '11': 71000, '12': null
@@ -393,6 +467,12 @@
               group: 'Health & Insurance',
               annualBudgetCents: 660000,
               rollover: false,
+              paymentMethod: 'manual',
+              dueDay: 18,
+              monthlyDueCents: {
+                '01': null, '02': null, '03': null, '04': null, '05': null, '06': null,
+                '07': null, '08': null, '09': null, '10': null, '11': null, '12': 54000
+              },
               monthlyActualsCents: {
                 '01': 54000, '02': 54000, '03': 58500, '04': 54000, '05': 54000, '06': 61200,
                 '07': 54000, '08': 54000, '09': 56000, '10': 54000, '11': 54000, '12': null
@@ -1096,6 +1176,11 @@
         const monthEntries = getMonthEntries(cat, activeMonth);
         const entriesCount = monthEntries.length;
         const subBtnLabel = hasSubs ? `Sub-Items (${subs.length})` : 'Sub-Items';
+        const overdueSubCount = hasSubs
+          ? subs.filter((s) => isSubItemOverdue(s, activeYear, activeMonth)).length
+          : 0;
+        const hasOverdueSub = overdueSubCount > 0;
+        const itemOverdue = !hasSubs && isItemOverdue(cat, activeYear, activeMonth);
         const unpaidManualCount = hasSubs
           ? subs.filter((s) => {
               const isManual = normalizePaymentMethod(s.paymentMethod) === 'manual';
@@ -1103,17 +1188,64 @@
               return isManual && (val === null || val === undefined);
             }).length
           : 0;
-        const subNamesPreview = hasSubs
-          ? subs.slice(0, 3).map((s) => {
+
+        const unpaidSubsDueCents = hasSubs
+          ? subs.reduce((acc, s) => {
+              const sPaid = s.monthlyActualsCents ? s.monthlyActualsCents[activeMonth] : null;
+              const sDue = s.monthlyDueCents ? s.monthlyDueCents[activeMonth] : null;
+              if ((sPaid === null || sPaid === undefined) && sDue !== null && sDue !== undefined && sDue > 0) {
+                return acc + sDue;
+              }
+              return acc;
+            }, 0)
+          : 0;
+
+        const subChipsPreview = hasSubs
+          ? subs.map((s) => {
               const modeLbl = normalizePaymentMethod(s.paymentMethod) === 'auto' ? 'Auto' : 'Manual';
               const dueLbl = formatDueDateForMonth(s.dueDay, activeYear, activeMonth);
-              const tag = dueLbl ? `${modeLbl} • ${dueLbl}` : modeLbl;
-              return `${escapeHtml(s.name)} (${tag})`;
-            }).join(', ') + (subs.length > 3 ? ` +${subs.length - 3}` : '')
+              const subOverdue = isSubItemOverdue(s, activeYear, activeMonth);
+              const sPaid = s.monthlyActualsCents ? s.monthlyActualsCents[activeMonth] : null;
+              const sDue = s.monthlyDueCents ? s.monthlyDueCents[activeMonth] : null;
+              const subIsPaid = sPaid !== null && sPaid !== undefined;
+              const chipCls = subOverdue ? ' is-overdue' : (subIsPaid ? ' is-paid' : '');
+
+              let tag = modeLbl;
+              if (subIsPaid) {
+                tag = `Paid ${formatCents(sPaid)}`;
+              } else if (subOverdue) {
+                tag = `Overdue${sDue ? ` ${formatCents(sDue)}` : ''}${dueLbl ? ` • ${dueLbl}` : ''}`;
+              } else if (sDue !== null && sDue !== undefined && sDue > 0) {
+                tag = `Due ${formatCents(sDue)}${dueLbl ? ` • ${dueLbl}` : ''}`;
+              } else if (dueLbl) {
+                tag = `${modeLbl} • Due ${dueLbl}`;
+              }
+              return `<span class="sub-rollup-chip${chipCls}">${escapeHtml(s.name)} (${tag})</span>`;
+            }).join('')
           : '';
+
         const currentMonthDisplay = met.monthActual !== null && met.monthActual !== undefined
           ? formatCents(met.monthActual)
           : '$0.00';
+
+        // Standalone Item Amount Due & Due Date status pill for instant scanning
+        const itemDueCents = cat.monthlyDueCents ? cat.monthlyDueCents[activeMonth] : null;
+        const itemPaidCents = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
+        const itemIsPaid = itemPaidCents !== null && itemPaidCents !== undefined;
+        const itemDueFormatted = formatDueDateForMonth(cat.dueDay, activeYear, activeMonth);
+        let itemDueBadgeHtml = '';
+        if (!hasSubs) {
+          if (itemOverdue) {
+            itemDueBadgeHtml = `<span class="due-pill-badge is-overdue num">Overdue${itemDueCents ? ` ${formatCents(itemDueCents)}` : ''}${itemDueFormatted ? ` • ${itemDueFormatted}` : ''}</span>`;
+          } else if (itemIsPaid) {
+            itemDueBadgeHtml = `<span class="due-pill-badge is-paid num">Paid ${formatCents(itemPaidCents)}${itemDueFormatted ? ` • Due ${itemDueFormatted}` : ''}</span>`;
+          } else if (itemDueCents !== null && itemDueCents !== undefined && itemDueCents > 0) {
+            itemDueBadgeHtml = `<span class="due-pill-badge num">Due ${formatCents(itemDueCents)}${itemDueFormatted ? ` • ${itemDueFormatted}` : ''}</span>`;
+          } else if (itemDueFormatted) {
+            const mLbl = normalizePaymentMethod(cat.paymentMethod) === 'auto' ? 'Auto' : 'Manual';
+            itemDueBadgeHtml = `<span class="due-pill-badge is-neutral">${mLbl} • Due ${itemDueFormatted}</span>`;
+          }
+        }
 
         let drawerHtml = '';
         if (isOpen) {
@@ -1132,7 +1264,7 @@
               <div class="month-grid-12">${cells}</div>
               ${currentNote ? `<div class="drawer-note">📝 ${mLabel} note: ${escapeHtml(currentNote)}</div>` : ''}
               <div class="drawer-actions">
-                ${!hasSubs ? `<button type="button" class="btn btn-outline btn-sm" data-open-entries="${cat.id}">🧾 Receipts (${entriesCount})</button>` : ''}
+                ${!hasSubs ? `<button type="button" class="btn btn-outline btn-sm" data-open-entries="${cat.id}">📅 Bill / Receipts (${entriesCount})</button>` : ''}
                 <button type="button" class="btn btn-outline btn-sm" data-open-subitems="${cat.id}">📂 Manage Sub-Items</button>
                 <button type="button" class="btn btn-outline btn-sm" data-edit-cat="${cat.id}">✏ Edit Category</button>
                 <button type="button" class="btn btn-outline btn-sm" data-clear-month="${cat.id}">Clear ${MONTH_SHORT[mIdx]}</button>
@@ -1145,28 +1277,32 @@
             <div class="month-entry-row">
               <div class="entry-input-wrap">
                 <span class="entry-prefix">$</span>
-                <input type="text" class="month-input num rollup-readonly" inputmode="decimal" value="${escapeHtml(inputVal)}" placeholder="Tap Sub-Items for ${MONTH_SHORT[mIdx]}" readonly data-open-subitems="${cat.id}">
+                <input type="text" class="month-input num rollup-readonly" inputmode="decimal" value="${escapeHtml(inputVal)}" placeholder="${unpaidSubsDueCents > 0 ? `Due: ${formatCents(unpaidSubsDueCents)} (Tap Sub-Items)` : `Tap Sub-Items for ${MONTH_SHORT[mIdx]}`}" readonly data-open-subitems="${cat.id}">
               </div>
-              <button type="button" class="icon-btn" data-open-subitems="${cat.id}" title="Open sub-items breakdown">${subBtnLabel}</button>
+              <button type="button" class="icon-btn${hasOverdueSub ? ' is-overdue' : ''}" data-open-subitems="${cat.id}" title="Open sub-items breakdown">${subBtnLabel}</button>
             </div>
-            <div class="subitem-hint"><span>Rolled up from: ${subNamesPreview}</span></div>`
+            ${unpaidSubsDueCents > 0 ? `<div class="subitem-hint"><span>Unpaid Amount Due across sub-items: <strong class="num">${formatCents(unpaidSubsDueCents)}</strong></span></div>` : ''}
+            <div class="subitem-chips-wrap">${subChipsPreview}</div>`
           : `
             <div class="cat-current-total-row">
-              <div>
-                <span class="cat-current-total-label">${MONTH_SHORT[mIdx]} Total: </span>
-                <span class="cat-current-total-val num">${currentMonthDisplay}</span>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span>
+                  <span class="cat-current-total-label">${MONTH_SHORT[mIdx]} Paid: </span>
+                  <span class="cat-current-total-val num">${currentMonthDisplay}</span>
+                </span>
+                ${itemDueBadgeHtml}
               </div>
-              <button type="button" class="entries-pill-btn num" data-open-entries="${cat.id}" title="View, edit, or delete individual receipts">
-                ${entriesCount > 0 ? `🧾 Receipts (${entriesCount})` : '🧾 Receipts'}
+              <button type="button" class="entries-pill-btn${itemOverdue ? ' is-overdue' : ''} num" data-open-entries="${cat.id}" title="Set Amount Due, Due Date, Paid, or Receipts">
+                ${entriesCount > 0 ? `📅 Bill / Paid (${entriesCount})` : '📅 Bill / Paid'}
               </button>
             </div>
             <div class="quick-entry-row">
               <div class="entry-input-wrap">
                 <span class="entry-prefix">$</span>
-                <input type="text" class="month-input num" inputmode="decimal" data-quick-entry-input="${cat.id}" placeholder="Receipt amount...">
+                <input type="text" class="month-input num" inputmode="decimal" data-quick-entry-input="${cat.id}" placeholder="Paid / receipt...">
               </div>
-              <button type="button" class="btn-quick-add" data-quick-add="${cat.id}" title="Add to ${MONTH_SHORT[mIdx]} total">+ Add</button>
-              <button type="button" class="btn-quick-sub" data-quick-sub="${cat.id}" title="Subtract from ${MONTH_SHORT[mIdx]} total">− Sub</button>
+              <button type="button" class="btn-quick-add" data-quick-add="${cat.id}" title="Add to ${MONTH_SHORT[mIdx]} Paid total">+ Add</button>
+              <button type="button" class="btn-quick-sub" data-quick-sub="${cat.id}" title="Subtract from ${MONTH_SHORT[mIdx]} Paid total">− Sub</button>
               <button type="button" class="icon-btn" data-open-subitems="${cat.id}" title="Split into named sub-items">${subBtnLabel}</button>
             </div>`;
 
@@ -1174,8 +1310,8 @@
           <div class="cat-card">
             <div class="cat-top">
               <div class="cat-title-wrap">
-                <h3 class="cat-name">${escapeHtml(cat.name)}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${hasSubs ? ` <span class="badge-mini">${subs.length} sub-items</span>` : ''}${unpaidManualCount > 0 ? ` <span class="badge-manual-due">${unpaidManualCount} manual due</span>` : ''}</h3>
-                <div class="cat-meta num">Annual: ${formatCents(met.annual)} • Mo target: ${formatCents(met.monthlyTarget)} • YTD: ${formatCents(met.ytdActual)}</div>
+                <h3 class="cat-name">${escapeHtml(cat.name)}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${hasSubs ? ` <span class="badge-mini${hasOverdueSub ? ' is-overdue' : ''}">${subs.length} sub-items</span>` : ''}${hasOverdueSub ? ` <span class="badge-manual-overdue">${overdueSubCount} overdue</span>` : (itemOverdue ? ` <span class="badge-manual-overdue">Overdue</span>` : (unpaidManualCount > 0 ? ` <span class="badge-manual-due">${unpaidManualCount} manual due</span>` : ''))}</h3>
+                <div class="cat-meta num">Annual: ${formatCents(met.annual)} • Mo target: ${formatCents(met.monthlyTarget)} • YTD Paid: ${formatCents(met.ytdActual)}</div>
               </div>
               <button type="button" class="icon-btn" data-toggle-drawer="${cat.id}" aria-label="Toggle 12-month audit">${isOpen ? '▲' : '▼'}</button>
             </div>
@@ -1465,7 +1601,10 @@
             name: r.name,
             group: r.group,
             annualBudgetCents: r.proposedCents,
+            paymentMethod: normalizePaymentMethod(r.sourceCat.paymentMethod),
+            dueDay: normalizeDueDay(r.sourceCat.dueDay),
             rollover: r.rollover,
+            monthlyDueCents: createEmptyMonthMap(),
             monthlyActualsCents: createEmptyMonthMap(),
             subItems: clonedSubs,
             notes
@@ -1535,7 +1674,7 @@
     showToast(`Saved adjusted ${targetYr} budget from ${srcYr} analysis`);
   }
 
-  // ---- Month Entries / Receipts Log Modal ----
+  // ---- Item Bill Due, Paid & Receipts Log Modal ----
   function openEntriesModal(catId) {
     const cat = ensureYearObj(activeYear).categories.find((c) => c.id === catId);
     if (!cat) return;
@@ -1544,33 +1683,79 @@
     $('newEntryAmount').value = '';
     renderEntriesModal(cat);
     $('modalMonthEntries').classList.add('open');
-    setTimeout(() => $('newEntryAmount').focus(), 60);
   }
 
   function renderEntriesModal(cat) {
     const mIdx = MONTHS.indexOf(activeMonth);
     const mLabel = MONTH_NAMES[mIdx];
     const entries = getMonthEntries(cat, activeMonth);
-    const existingVal = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
+    const existingPaidVal = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
+    const dueVal = cat.monthlyDueCents ? cat.monthlyDueCents[activeMonth] : null;
 
-    // If a balance exists from import/legacy without entry objects yet, materialize it so all rows sum accurately
-    if (entries.length === 0 && existingVal !== null && existingVal !== undefined && existingVal !== 0) {
+    // If a paid balance exists from import/legacy without entry objects yet, materialize it so all rows sum accurately
+    if (entries.length === 0 && existingPaidVal !== null && existingPaidVal !== undefined && existingPaidVal !== 0) {
       entries.push({
         id: uid('ent'),
-        amountCents: existingVal,
-        label: 'Prior Balance'
+        amountCents: existingPaidVal,
+        label: 'Payment'
       });
     }
 
-    $('entriesModalTitle').textContent = `🧾 ${cat.name} — ${mLabel} ${activeYear}`;
-    $('entriesMonthLabel').textContent = `${mLabel} Total`;
-    const totalVal = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
-    $('entriesMonthTotal').textContent = totalVal !== null && totalVal !== undefined ? formatCents(totalVal) : '$0.00';
+    $('entriesModalTitle').textContent = `📅 ${cat.name} — ${mLabel} ${activeYear}`;
+    $('entriesDueSummary').textContent = dueVal !== null && dueVal !== undefined ? formatCents(dueVal) : '$0.00';
+    $('entriesMonthLabel').textContent = `${mLabel} Paid`;
+    const totalPaidVal = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
+    $('entriesMonthTotal').textContent = totalPaidVal !== null && totalPaidVal !== undefined ? formatCents(totalPaidVal) : '$0.00';
     $('entriesCountBadge').textContent = String(entries.length);
+
+    // Populate Item Bill Schedule & Payment inputs
+    $('itemDueAmountInput').value = dueVal !== null && dueVal !== undefined ? (dueVal / 100).toFixed(2) : '';
+    $('itemPaidAmountInput').value = totalPaidVal !== null && totalPaidVal !== undefined ? (totalPaidVal / 100).toFixed(2) : '';
+
+    const payMode = normalizePaymentMethod(cat.paymentMethod);
+    const isAuto = payMode === 'auto';
+    $('btnItemPayAuto').classList.toggle('active-auto', isAuto);
+    $('btnItemPayManual').classList.toggle('active-manual', !isAuto);
+
+    const dueSelect = $('itemDueDaySelect');
+    dueSelect.innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
+
+    const overdue = isItemOverdue(cat, activeYear, activeMonth);
+    const isPaid = totalPaidVal !== null && totalPaidVal !== undefined;
+    const dueFormatted = formatDueDateForMonth(cat.dueDay, activeYear, activeMonth);
+
+    $('itemBillBox').classList.toggle('is-overdue', overdue);
+    dueSelect.classList.toggle('is-overdue', overdue);
+
+    const badgeEl = $('itemBillStatusBadge');
+    if (overdue) {
+      badgeEl.className = 'due-pill-badge is-overdue num';
+      badgeEl.textContent = `Overdue${dueVal ? ` • ${formatCents(dueVal)}` : ''}${dueFormatted ? ` due ${dueFormatted}` : ''}`;
+    } else if (isPaid) {
+      badgeEl.className = 'due-pill-badge is-paid num';
+      badgeEl.textContent = `Paid ${formatCents(totalPaidVal)}${dueFormatted ? ` • Due ${dueFormatted}` : ''}`;
+    } else if (dueVal !== null && dueVal !== undefined && dueVal > 0) {
+      badgeEl.className = 'due-pill-badge num';
+      badgeEl.textContent = `Due ${formatCents(dueVal)}${dueFormatted ? ` on ${dueFormatted}` : ''}`;
+    } else if (dueFormatted) {
+      badgeEl.className = 'due-pill-badge is-neutral';
+      badgeEl.textContent = `${isAuto ? 'Auto' : 'Manual'} • Due ${dueFormatted}`;
+    } else {
+      badgeEl.className = 'due-pill-badge is-neutral';
+      badgeEl.textContent = 'No bill due';
+    }
+
+    const payDueRow = $('itemPayDueActionRow');
+    if (!isPaid && dueVal !== null && dueVal !== undefined && dueVal > 0) {
+      payDueRow.style.display = 'block';
+      $('btnItemPayDue').textContent = `✓ Mark Paid (${formatCents(dueVal)})`;
+    } else {
+      payDueRow.style.display = 'none';
+    }
 
     const listEl = $('entriesListContainer');
     if (entries.length === 0) {
-      listEl.innerHTML = `<div class="empty-state" style="padding:16px 8px;">No receipts or entries logged for <strong>${escapeHtml(cat.name)}</strong> in ${mLabel}.<br>Add an amount below (or right from the category card) and it will automatically add to the month total.</div>`;
+      listEl.innerHTML = `<div class="empty-state" style="padding:12px 8px;">No individual receipts logged for ${mLabel} yet.</div>`;
       return;
     }
 
@@ -1601,6 +1786,7 @@
     if (!cat) return;
     $('subItemsCatId').value = cat.id;
     $('newSubItemName').value = '';
+    $('newSubItemDueAmount').value = '';
     $('newSubItemAmount').value = '';
     $('newSubItemPayMethod').value = 'manual';
     $('newSubItemDueDay').innerHTML = buildDueDayOptionsHtml(null, activeYear, activeMonth);
@@ -1614,51 +1800,87 @@
     const subs = getCategorySubItems(cat);
 
     $('subItemsModalTitle').textContent = `${cat.name} — ${mLabel} ${activeYear}`;
-    $('subItemsMonthLabel').textContent = `${mLabel} Total (Rolled Up)`;
+    const dueVal = cat.monthlyDueCents ? cat.monthlyDueCents[activeMonth] : null;
+    $('subItemsMonthDue').textContent = dueVal !== null && dueVal !== undefined ? formatCents(dueVal) : '$0.00';
 
+    $('subItemsMonthLabel').textContent = `${mLabel} Paid (Rolled Up)`;
     const monthVal = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
     $('subItemsMonthTotal').textContent = monthVal !== null && monthVal !== undefined ? formatCents(monthVal) : '$0.00';
     $('subItemsCountBadge').textContent = String(subs.length);
 
     const listEl = $('subItemsListContainer');
     if (subs.length === 0) {
-      listEl.innerHTML = `<div class="empty-state" style="padding:16px 8px;">No sub-items yet for <strong>${escapeHtml(cat.name)}</strong>.<br>Add individual items below (e.g., Power, Phone, Water) with Auto-Pay/Manual and due dates—they will automatically fold up into the ${escapeHtml(cat.name)} total.</div>`;
+      listEl.innerHTML = `<div class="empty-state" style="padding:16px 8px;">No sub-items yet for <strong>${escapeHtml(cat.name)}</strong>.<br>Add individual items below (e.g., Power, Gas, Phone) with Amount Due, Due Date, and Paid—Paid amounts fold up automatically into the ${escapeHtml(cat.name)} total.</div>`;
       return;
     }
 
     listEl.innerHTML = subs
       .map((sub) => {
-        const curVal = sub.monthlyActualsCents ? sub.monthlyActualsCents[activeMonth] : null;
-        const valStr = curVal !== null && curVal !== undefined ? (curVal / 100).toFixed(2) : '';
+        const curPaid = sub.monthlyActualsCents ? sub.monthlyActualsCents[activeMonth] : null;
+        const paidStr = curPaid !== null && curPaid !== undefined ? (curPaid / 100).toFixed(2) : '';
+        const curDue = sub.monthlyDueCents ? sub.monthlyDueCents[activeMonth] : null;
+        const dueStr = curDue !== null && curDue !== undefined ? (curDue / 100).toFixed(2) : '';
+
         const stats = computeSubItemYtd(sub, activeMonth);
         const payMode = normalizePaymentMethod(sub.paymentMethod);
         const isAuto = payMode === 'auto';
         const dueDayOptions = buildDueDayOptionsHtml(sub.dueDay, activeYear, activeMonth);
         const dueFormatted = formatDueDateForMonth(sub.dueDay, activeYear, activeMonth);
-        const statusSummary = `${MONTH_SHORT[mIdx]}: ${curVal !== null && curVal !== undefined ? formatCents(curVal) : 'Not entered'}${dueFormatted ? ` • Due ${dueFormatted}` : ''}`;
+        const isPaid = curPaid !== null && curPaid !== undefined;
+        const isOverdue = isSubItemOverdue(sub, activeYear, activeMonth);
+
+        let statusBadgeHtml = '';
+        if (isOverdue) {
+          statusBadgeHtml = `<span class="subitem-status-pill is-overdue">Overdue${curDue ? ` • ${formatCents(curDue)}` : ''}${dueFormatted ? ` due ${escapeHtml(dueFormatted)}` : ''}</span>`;
+        } else if (isPaid) {
+          statusBadgeHtml = `<span class="subitem-status-pill is-paid">Paid ${formatCents(curPaid)}${dueFormatted ? ` • Due ${escapeHtml(dueFormatted)}` : ''}</span>`;
+        } else if (curDue !== null && curDue !== undefined && curDue > 0) {
+          statusBadgeHtml = `<span class="due-pill-badge num">Due ${formatCents(curDue)}${dueFormatted ? ` on ${escapeHtml(dueFormatted)}` : ''}</span>`;
+        } else {
+          statusBadgeHtml = `<span>${MONTH_SHORT[mIdx]}: Not paid${dueFormatted ? ` • Due ${escapeHtml(dueFormatted)}` : ''}</span>`;
+        }
+
+        const payDueBtnHtml = (!isPaid && curDue !== null && curDue !== undefined && curDue > 0)
+          ? `<button type="button" class="btn-pay-due" data-sub-pay-due="${sub.id}" title="Copy Amount Due into Paid">✓ Pay Due</button>`
+          : '';
 
         return `
-          <div class="subitem-row">
-            <div class="subitem-row-top">
+          <div class="subitem-row${isOverdue ? ' is-overdue' : ''}">
+            <div class="subitem-header-top">
               <input type="text" class="subitem-name-input" data-sub-name="${sub.id}" value="${escapeHtml(sub.name)}" aria-label="Sub-item name" placeholder="Sub-item name">
-              <div class="subitem-amt-wrap">
-                <span class="entry-prefix" style="left:8px;">$</span>
-                <input type="text" class="subitem-amt-input num" inputmode="decimal" data-sub-amt="${sub.id}" value="${escapeHtml(valStr)}" aria-label="${escapeHtml(sub.name)} ${mLabel} amount" placeholder="0.00">
-              </div>
               <button type="button" class="subitem-del-btn" data-sub-del="${sub.id}" title="Delete sub-item">🗑</button>
+            </div>
+            <div class="subitem-amounts-grid">
+              <div class="mini-field-box">
+                <label class="mini-field-label${isOverdue ? ' is-overdue' : ''}">Amount Due ($)</label>
+                <div class="subitem-amt-wrap">
+                  <span class="entry-prefix" style="left:8px;">$</span>
+                  <input type="text" class="subitem-amt-input num" inputmode="decimal" data-sub-due-amt="${sub.id}" value="${escapeHtml(dueStr)}" aria-label="${escapeHtml(sub.name)} ${mLabel} amount due" placeholder="0.00">
+                </div>
+              </div>
+              <div class="mini-field-box">
+                <label class="mini-field-label">Paid ($)</label>
+                <div class="subitem-amt-wrap">
+                  <span class="entry-prefix" style="left:8px;">$</span>
+                  <input type="text" class="subitem-amt-input num" inputmode="decimal" data-sub-amt="${sub.id}" value="${escapeHtml(paidStr)}" aria-label="${escapeHtml(sub.name)} ${mLabel} paid" placeholder="Not paid">
+                </div>
+              </div>
             </div>
             <div class="subitem-schedule-row">
               <div class="pay-mode-switch" role="group" aria-label="${escapeHtml(sub.name)} payment method">
                 <button type="button" class="pay-mode-opt${isAuto ? ' active-auto' : ''}" data-sub-pay="${sub.id}" data-pay-val="auto" aria-pressed="${isAuto}">⚡ Auto-Pay</button>
                 <button type="button" class="pay-mode-opt${!isAuto ? ' active-manual' : ''}" data-sub-pay="${sub.id}" data-pay-val="manual" aria-pressed="${!isAuto}">✋ Manual</button>
               </div>
-              <select class="subitem-dueday-select" data-sub-dueday="${sub.id}" aria-label="${escapeHtml(sub.name)} due date">
+              <select class="subitem-dueday-select${isOverdue ? ' is-overdue' : ''}" data-sub-dueday="${sub.id}" aria-label="${escapeHtml(sub.name)} due date">
                 ${dueDayOptions}
               </select>
             </div>
-            <div class="subitem-meta num">
-              <span>${escapeHtml(statusSummary)}</span>
-              <span>YTD (${MONTH_SHORT[mIdx]}): ${formatCents(stats.ytd)}</span>
+            <div class="subitem-meta num" style="align-items:center;">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                ${statusBadgeHtml}
+                ${payDueBtnHtml}
+              </div>
+              <span>YTD Paid (${MONTH_SHORT[mIdx]}): ${formatCents(stats.ytd)}</span>
             </div>
           </div>`;
       })
@@ -3284,6 +3506,8 @@
         $('catGroupInput').value = cat.group || '';
         $('catNameInput').value = cat.name;
         $('catAnnualInput').value = ((cat.annualBudgetCents || 0) / 100).toFixed(2);
+        $('catPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
+        $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
         $('catRolloverInput').checked = Boolean(cat.rollover);
         $('btnDeleteCategory').style.display = 'inline-flex';
         $('modalCategory').classList.add('open');
@@ -3299,10 +3523,12 @@
         if (subs.length > 0) {
           for (const sub of subs) {
             if (sub.monthlyActualsCents) sub.monthlyActualsCents[activeMonth] = null;
+            if (sub.monthlyDueCents) sub.monthlyDueCents[activeMonth] = null;
           }
           syncCategoryFromSubItems(cat);
         } else {
           cat.monthlyActualsCents[activeMonth] = null;
+          if (cat.monthlyDueCents) cat.monthlyDueCents[activeMonth] = null;
           if (cat.monthlyEntries) delete cat.monthlyEntries[activeMonth];
         }
         if (cat.notes) delete cat.notes[activeMonth];
@@ -3413,6 +3639,117 @@
       showToast(`Removed ${formatCents(ent.amountCents)} entry`);
     });
 
+    // Item Bill Schedule & Payment controls inside modalMonthEntries
+    $('itemDueAmountInput').addEventListener('change', async () => {
+      const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
+      if (!cat) return;
+      const raw = $('itemDueAmountInput').value.trim();
+      if (!cat.monthlyDueCents) cat.monthlyDueCents = createEmptyMonthMap();
+      if (raw === '') {
+        cat.monthlyDueCents[activeMonth] = null;
+      } else {
+        const parsed = parseMathExpressionToCents(raw);
+        if (parsed.error || parsed.cents === null || parsed.cents < 0) {
+          showToast(parsed.error || 'Enter a valid non-negative amount due.');
+          renderEntriesModal(cat);
+          return;
+        }
+        cat.monthlyDueCents[activeMonth] = parsed.cents;
+      }
+      await persistState();
+      renderEntriesModal(cat);
+      renderBudgetView();
+      showToast('Amount Due updated');
+    });
+
+    async function setItemDirectPaidCents(cat, paidCents) {
+      if (!cat.monthlyActualsCents) cat.monthlyActualsCents = createEmptyMonthMap();
+      if (paidCents === null) {
+        cat.monthlyActualsCents[activeMonth] = null;
+        cat.monthlyEntries[activeMonth] = [];
+      } else {
+        const entries = getMonthEntries(cat, activeMonth);
+        if (entries.length <= 1) {
+          cat.monthlyEntries[activeMonth] = [
+            {
+              id: entries[0] ? entries[0].id : uid('ent'),
+              amountCents: paidCents,
+              label: (entries[0] && entries[0].label) || 'Payment'
+            }
+          ];
+        } else {
+          const curSum = entries.reduce((s, x) => s + (x.amountCents || 0), 0);
+          const diff = paidCents - curSum;
+          if (diff !== 0) {
+            entries.push({
+              id: uid('ent'),
+              amountCents: diff,
+              label: 'Payment Adjustment'
+            });
+          }
+        }
+        cat.monthlyActualsCents[activeMonth] = paidCents;
+      }
+      await persistState();
+      renderEntriesModal(cat);
+      renderBudgetView();
+      renderIraView();
+      if ($('view-charts').classList.contains('active')) renderChartsView();
+    }
+
+    $('itemPaidAmountInput').addEventListener('change', async () => {
+      const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
+      if (!cat) return;
+      const raw = $('itemPaidAmountInput').value.trim();
+      if (raw === '') {
+        await setItemDirectPaidCents(cat, null);
+        showToast('Paid cleared');
+        return;
+      }
+      const parsed = parseMathExpressionToCents(raw);
+      if (parsed.error || parsed.cents === null || parsed.cents < 0) {
+        showToast(parsed.error || 'Enter a valid non-negative paid amount.');
+        renderEntriesModal(cat);
+        return;
+      }
+      await setItemDirectPaidCents(cat, parsed.cents);
+      showToast(`Paid ${formatCents(parsed.cents)} recorded`);
+    });
+
+    $('btnItemPayDue').addEventListener('click', async () => {
+      const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
+      if (!cat) return;
+      const dueVal = cat.monthlyDueCents ? cat.monthlyDueCents[activeMonth] : null;
+      if (dueVal === null || dueVal === undefined || dueVal <= 0) return;
+      await setItemDirectPaidCents(cat, dueVal);
+      showToast(`Marked ${formatCents(dueVal)} paid`);
+    });
+
+    [$('btnItemPayAuto'), $('btnItemPayManual')].forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
+        if (!cat) return;
+        const nextMode = normalizePaymentMethod(btn.dataset.itemPay);
+        if (normalizePaymentMethod(cat.paymentMethod) === nextMode) return;
+        cat.paymentMethod = nextMode;
+        await persistState();
+        renderEntriesModal(cat);
+        renderBudgetView();
+        showToast(`${cat.name}: ${nextMode === 'auto' ? 'Auto-Payment' : 'Manual Payment'}`);
+      });
+    });
+
+    $('itemDueDaySelect').addEventListener('change', async () => {
+      const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
+      if (!cat) return;
+      cat.dueDay = normalizeDueDay($('itemDueDaySelect').value);
+      await persistState();
+      renderEntriesModal(cat);
+      renderBudgetView();
+      const dueLbl = formatDueDateForMonth(cat.dueDay, activeYear, activeMonth);
+      showToast(dueLbl ? `${cat.name} due date set to ${dueLbl}` : `Cleared due date for ${cat.name}`);
+    });
+
     // ---- Sub-Items Modal Events ----
     $('btnCloseSubItems').addEventListener('click', () => {
       $('modalSubItems').classList.remove('open');
@@ -3427,12 +3764,24 @@
         $('newSubItemName').focus();
         return;
       }
+
+      const rawDue = $('newSubItemDueAmount').value.trim();
+      let dueCents = null;
+      if (rawDue !== '') {
+        const parsedDue = parseMathExpressionToCents(rawDue);
+        if (parsedDue.error || parsedDue.cents < 0) {
+          showToast(parsedDue.error || 'Enter a valid non-negative Amount Due.');
+          return;
+        }
+        dueCents = parsedDue.cents;
+      }
+
       const rawAmt = $('newSubItemAmount').value.trim();
       let amtCents = null;
       if (rawAmt !== '') {
         const parsed = parseMathExpressionToCents(rawAmt);
-        if (parsed.error) {
-          showToast(parsed.error);
+        if (parsed.error || parsed.cents < 0) {
+          showToast(parsed.error || 'Enter a valid non-negative Paid amount.');
           return;
         }
         amtCents = parsed.cents;
@@ -3442,6 +3791,8 @@
       const dueDay = normalizeDueDay($('newSubItemDueDay').value);
 
       const subs = getCategorySubItems(cat);
+      const dueMap = createEmptyMonthMap();
+      if (dueCents !== null) dueMap[activeMonth] = dueCents;
       const monthMap = createEmptyMonthMap();
       if (amtCents !== null) monthMap[activeMonth] = amtCents;
 
@@ -3450,11 +3801,13 @@
         name,
         paymentMethod: payMethod,
         dueDay,
+        monthlyDueCents: dueMap,
         monthlyActualsCents: monthMap
       });
 
       syncCategoryFromSubItems(cat);
       $('newSubItemName').value = '';
+      $('newSubItemDueAmount').value = '';
       $('newSubItemAmount').value = '';
       $('newSubItemPayMethod').value = 'manual';
       $('newSubItemDueDay').value = '';
@@ -3506,6 +3859,31 @@
         return;
       }
 
+      const dueAmtInp = e.target.closest('input[data-sub-due-amt]');
+      if (dueAmtInp) {
+        const sub = subs.find((s) => s.id === dueAmtInp.dataset.subDueAmt);
+        if (!sub) return;
+        const raw = dueAmtInp.value.trim();
+        if (!sub.monthlyDueCents) sub.monthlyDueCents = createEmptyMonthMap();
+        if (raw === '') {
+          sub.monthlyDueCents[activeMonth] = null;
+        } else {
+          const parsed = parseMathExpressionToCents(raw);
+          if (parsed.error || parsed.cents === null || parsed.cents < 0) {
+            showToast(parsed.error || 'Enter a valid non-negative Amount Due.');
+            renderSubItemsModal(cat);
+            return;
+          }
+          sub.monthlyDueCents[activeMonth] = parsed.cents;
+        }
+        syncCategoryFromSubItems(cat);
+        await persistState();
+        renderSubItemsModal(cat);
+        renderBudgetView();
+        showToast(`${sub.name} Amount Due updated`);
+        return;
+      }
+
       const amtInp = e.target.closest('input[data-sub-amt]');
       if (amtInp) {
         const sub = subs.find((s) => s.id === amtInp.dataset.subAmt);
@@ -3513,6 +3891,7 @@
         const parsed = parseMathExpressionToCents(amtInp.value);
         if (parsed.error) {
           showToast(parsed.error);
+          renderSubItemsModal(cat);
           return;
         }
         if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
@@ -3523,10 +3902,32 @@
         renderBudgetView();
         renderIraView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
+        showToast(parsed.cents !== null ? `${sub.name}: Paid ${formatCents(parsed.cents)}` : `${sub.name}: Paid cleared`);
       }
     });
 
     $('subItemsListContainer').addEventListener('click', async (e) => {
+      const payDueBtn = e.target.closest('[data-sub-pay-due]');
+      if (payDueBtn) {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
+        if (!cat) return;
+        const subs = getCategorySubItems(cat);
+        const sub = subs.find((s) => s.id === payDueBtn.dataset.subPayDue);
+        if (!sub) return;
+        const dueVal = sub.monthlyDueCents ? sub.monthlyDueCents[activeMonth] : null;
+        if (dueVal === null || dueVal === undefined || dueVal <= 0) return;
+        if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
+        sub.monthlyActualsCents[activeMonth] = dueVal;
+        syncCategoryFromSubItems(cat);
+        await persistState();
+        renderSubItemsModal(cat);
+        renderBudgetView();
+        renderIraView();
+        if ($('view-charts').classList.contains('active')) renderChartsView();
+        showToast(`${sub.name}: Marked ${formatCents(dueVal)} paid`);
+        return;
+      }
+
       const payBtn = e.target.closest('[data-sub-pay]');
       if (payBtn) {
         const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
@@ -3575,6 +3976,8 @@
       $('catGroupInput').value = 'Essential Living';
       $('catNameInput').value = '';
       $('catAnnualInput').value = '';
+      $('catPayMethodInput').value = 'manual';
+      $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(null, activeYear, activeMonth);
       $('catRolloverInput').checked = false;
       $('btnDeleteCategory').style.display = 'none';
       $('modalCategory').classList.add('open');
@@ -3588,6 +3991,8 @@
       const group = $('catGroupInput').value.trim() || 'General';
       const name = $('catNameInput').value.trim();
       const annualCents = XlsxEngine.parseCurrencyToCents($('catAnnualInput').value);
+      const payMethod = normalizePaymentMethod($('catPayMethodInput').value);
+      const dueDay = normalizeDueDay($('catDueDayInput').value);
       const rollover = $('catRolloverInput').checked;
       if (!name || annualCents === null || annualCents < 0) {
         showToast('Enter a category name and valid annual budget.');
@@ -3601,6 +4006,8 @@
           cat.group = group;
           cat.name = name;
           cat.annualBudgetCents = annualCents;
+          cat.paymentMethod = payMethod;
+          cat.dueDay = dueDay;
           cat.rollover = rollover;
         }
       } else {
@@ -3609,7 +4016,10 @@
           name,
           group,
           annualBudgetCents: annualCents,
+          paymentMethod: payMethod,
+          dueDay,
           rollover,
+          monthlyDueCents: createEmptyMonthMap(),
           monthlyActualsCents: createEmptyMonthMap(),
           subItems: [],
           notes: {}
@@ -3938,7 +4348,10 @@
           name: c.name,
           group: c.group,
           annualBudgetCents: baseNewBudget + rolloverCarry,
+          paymentMethod: normalizePaymentMethod(c.paymentMethod),
+          dueDay: normalizeDueDay(c.dueDay),
           rollover: Boolean(c.rollover),
+          monthlyDueCents: createEmptyMonthMap(),
           monthlyActualsCents: createEmptyMonthMap(),
           subItems: clonedSubs,
           notes

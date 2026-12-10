@@ -1,4 +1,4 @@
-/* Budget Master v10 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v12 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -1679,4 +1679,214 @@ table.audit-table tr.excluded-row {
   border-radius: 999px;
   background: var(--warn-bg);
   color: var(--warn);
+}
+
+
+/* Overdue Manual Sub-Item Pill & Rollup Highlighting */
+.subitem-dueday-select.is-overdue {
+  background: var(--bad-bg) !important;
+  color: var(--bad) !important;
+  border-color: rgba(220, 38, 38, 0.45) !important;
+  font-weight: 700;
+}
+
+.subitem-row.is-overdue {
+  border-color: rgba(220, 38, 38, 0.38);
+}
+
+.subitem-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.subitem-status-pill.is-overdue {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.subitem-status-pill.is-paid {
+  background: var(--good-bg);
+  color: var(--good);
+}
+
+.icon-btn.is-overdue {
+  background: var(--bad-bg);
+  color: var(--bad);
+  border-color: rgba(220, 38, 38, 0.45);
+  font-weight: 700;
+}
+
+.badge-mini.is-overdue,
+.badge-manual-overdue {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.subitem-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.sub-rollup-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.sub-rollup-chip.is-overdue {
+  background: var(--bad-bg);
+  color: var(--bad);
+  font-weight: 700;
+}
+
+.sub-rollup-chip.is-paid {
+  background: var(--good-bg);
+  color: var(--good);
+}
+
+
+/* Dual Amount Due & Paid Inputs for Sub-Items and Items Windows */
+.subitem-amounts-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mini-field-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mini-field-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.mini-field-label.is-overdue {
+  color: var(--bad);
+}
+
+.subitem-header-top {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 7px;
+  align-items: center;
+}
+
+.btn-pay-due {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(5, 150, 105, 0.35);
+  background: var(--good-bg);
+  color: var(--good);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.btn-pay-due:active {
+  transform: scale(0.97);
+}
+
+.item-bill-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.item-bill-box.is-overdue {
+  border-color: rgba(220, 38, 38, 0.45);
+}
+
+.item-bill-box-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.item-bill-box-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.due-pill-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.due-pill-badge.is-overdue {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.due-pill-badge.is-paid {
+  background: var(--good-bg);
+  color: var(--good);
+}
+
+.due-pill-badge.is-neutral {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.entries-pill-btn.is-overdue {
+  background: var(--bad-bg);
+  border-color: rgba(220, 38, 38, 0.45);
+  color: var(--bad);
+}
+
+.add-subitem-dual-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.add-subitem-dual-grid input {
+  min-height: 40px;
+  padding: 7px 10px 7px 22px;
+  font-size: 14px;
+  font-weight: 700;
 }

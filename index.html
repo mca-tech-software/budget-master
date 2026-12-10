@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="10">
+<html lang="en" data-app-version="12">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="10">
+  <meta id="appBuildId" name="app-build-id" content="12">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v10 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v12 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -282,8 +282,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v10</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">10</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v12</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">12</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -627,6 +627,19 @@
         <label for="catAnnualInput">Annual Allocation ($)</label>
         <input id="catAnnualInput" type="text" inputmode="decimal" placeholder="3600.00">
       </div>
+      <div class="add-subitem-schedule-grid" style="margin-bottom:10px;">
+        <div class="form-field" style="margin-bottom:0;">
+          <label for="catPayMethodInput">Payment Mode (Item)</label>
+          <select id="catPayMethodInput">
+            <option value="manual">✋ Manual Payment</option>
+            <option value="auto">⚡ Auto-Payment</option>
+          </select>
+        </div>
+        <div class="form-field" style="margin-bottom:0;">
+          <label for="catDueDayInput">Monthly Due Date</label>
+          <select id="catDueDayInput"></select>
+        </div>
+      </div>
       <label class="checkbox-row">
         <input id="catRolloverInput" type="checkbox">
         <span>Sinking-Fund Rollover (carry unspent balance to next year)</span>
@@ -639,31 +652,72 @@
     </div>
   </div>
 
-  <!-- Modal: Month Entries / Receipts Log (Add, Subtract, Edit, or Remove Individual Receipts) -->
+  <!-- Modal: Item Bill Due, Paid & Receipts Window -->
   <div id="modalMonthEntries" class="modal-backdrop">
     <div class="modal-card modal-wide">
-      <h3 id="entriesModalTitle">Receipts &amp; Entries</h3>
+      <h3 id="entriesModalTitle">Bill Due, Paid &amp; Receipts</h3>
       <p id="entriesModalSubtitle" class="muted" style="margin-top:0; font-size:13px;">
-        View, edit, label, or delete individual amounts added to this month. Any change automatically updates the month total.
+        Enter <strong>Amount Due</strong> and <strong>Due Date</strong> when a bill arrives, then enter <strong>Paid</strong> (or add individual receipts below) once paid.
       </p>
       <input id="entriesCatId" type="hidden">
 
       <div class="subitems-summary-bar">
         <div>
-          <span class="k" id="entriesMonthLabel">Current Month Total</span>
+          <span class="k">Amount Due</span>
+          <span id="entriesDueSummary" class="v num">$0.00</span>
+        </div>
+        <div>
+          <span class="k" id="entriesMonthLabel">Paid Total</span>
           <span id="entriesMonthTotal" class="v num">$0.00</span>
         </div>
         <div style="text-align:right;">
-          <span class="k">Entries</span>
+          <span class="k">Receipts</span>
           <span id="entriesCountBadge" class="v num">0</span>
         </div>
       </div>
 
+      <!-- Item Bill Schedule & Payment Box -->
+      <div id="itemBillBox" class="item-bill-box">
+        <div class="item-bill-box-header">
+          <span class="item-bill-box-title">Bill Schedule &amp; Payment</span>
+          <span id="itemBillStatusBadge" class="due-pill-badge is-neutral">No bill due</span>
+        </div>
+        <div class="subitem-amounts-grid">
+          <div class="mini-field-box">
+            <label class="mini-field-label" for="itemDueAmountInput">Amount Due ($)</label>
+            <div class="subitem-amt-wrap">
+              <span class="entry-prefix" style="left:8px;">$</span>
+              <input id="itemDueAmountInput" type="text" class="subitem-amt-input num" inputmode="decimal" placeholder="0.00">
+            </div>
+          </div>
+          <div class="mini-field-box">
+            <label class="mini-field-label" for="itemPaidAmountInput">Paid ($)</label>
+            <div class="subitem-amt-wrap">
+              <span class="entry-prefix" style="left:8px;">$</span>
+              <input id="itemPaidAmountInput" type="text" class="subitem-amt-input num" inputmode="decimal" placeholder="Not paid">
+            </div>
+          </div>
+        </div>
+        <div class="subitem-schedule-row">
+          <div class="pay-mode-switch" role="group" aria-label="Item payment method">
+            <button type="button" id="btnItemPayAuto" class="pay-mode-opt" data-item-pay="auto">⚡ Auto-Pay</button>
+            <button type="button" id="btnItemPayManual" class="pay-mode-opt active-manual" data-item-pay="manual">✋ Manual</button>
+          </div>
+          <select id="itemDueDaySelect" class="subitem-dueday-select" aria-label="Item monthly due date"></select>
+        </div>
+        <div id="itemPayDueActionRow" style="display:none;">
+          <button id="btnItemPayDue" class="btn-pay-due" type="button">✓ Mark Paid ($0.00)</button>
+        </div>
+      </div>
+
+      <div class="income-sub-heading" style="margin-top:4px;">
+        <span>Individual Receipts / Entries</span>
+      </div>
       <div id="entriesListContainer" class="subitems-list"></div>
 
       <div class="add-subitem-box">
         <div class="form-field" style="margin-bottom:6px;">
-          <label>Add or Subtract an Entry (Store / Note Optional)</label>
+          <label>Add or Subtract a Receipt (Store / Note Optional)</label>
         </div>
         <div class="add-subitem-grid">
           <input id="newEntryLabel" type="text" placeholder="Optional note (e.g., Trader Joe's, Walmart)">
@@ -683,13 +737,17 @@
     <div class="modal-card modal-wide">
       <h3 id="subItemsModalTitle">Sub-Items</h3>
       <p id="subItemsModalSubtitle" class="muted" style="margin-top:0; font-size:13px;">
-        Add, rename, edit, or delete individual items. Amounts automatically roll up to this category's monthly total.
+        Enter <strong>Amount Due</strong> and <strong>Due Date</strong> when a bill arrives, then enter <strong>Paid</strong> once paid. Paid amounts roll up automatically to the category total.
       </p>
       <input id="subItemsCatId" type="hidden">
 
       <div class="subitems-summary-bar">
         <div>
-          <span class="k" id="subItemsMonthLabel">Month Total (Rolled Up)</span>
+          <span class="k">Month Due</span>
+          <span id="subItemsMonthDue" class="v num">$0.00</span>
+        </div>
+        <div>
+          <span class="k" id="subItemsMonthLabel">Month Paid (Rolled Up)</span>
           <span id="subItemsMonthTotal" class="v num">$0.00</span>
         </div>
         <div style="text-align:right;">
@@ -704,9 +762,18 @@
         <div class="form-field" style="margin-bottom:6px;">
           <label>Add New Sub-Item (persists across all 12 months)</label>
         </div>
-        <div class="add-subitem-grid">
-          <input id="newSubItemName" type="text" placeholder="e.g., Power, Phone, Water">
-          <input id="newSubItemAmount" type="text" inputmode="decimal" placeholder="Amount ($)">
+        <div class="form-field" style="margin-bottom:8px;">
+          <input id="newSubItemName" type="text" placeholder="Sub-item name (e.g., Power, Gas, Phone)">
+        </div>
+        <div class="add-subitem-dual-grid">
+          <div class="entry-input-wrap">
+            <span class="entry-prefix">$</span>
+            <input id="newSubItemDueAmount" type="text" inputmode="decimal" placeholder="Amount Due">
+          </div>
+          <div class="entry-input-wrap">
+            <span class="entry-prefix">$</span>
+            <input id="newSubItemAmount" type="text" inputmode="decimal" placeholder="Paid (optional)">
+          </div>
         </div>
         <div class="add-subitem-schedule-grid">
           <select id="newSubItemPayMethod" aria-label="Payment method">

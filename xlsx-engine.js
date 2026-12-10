@@ -1,5 +1,5 @@
 /**
- * Budget Master v10 — Zero-Dependency Offline Excel (.xlsx), CSV & TSV Engine
+ * Budget Master v12 — Zero-Dependency Offline Excel (.xlsx), CSV & TSV Engine
  * Parses real .xlsx workbooks (preserving both cached values and raw formulas)
  * and writes formatted 12-column .xlsx workbooks with live =SUM() formulas,
  * 100% client-side with zero external CDN dependencies.
@@ -442,9 +442,14 @@ const XlsxEngine = (() => {
         let pCells = '';
         pCells += `<c r="A${parentRowNum}" t="inlineStr"${hasSubs ? ' s="1"' : ''}><is><t>${xmlEscape(cat.name)}</t></is></c>`;
         pCells += `<c r="B${parentRowNum}" t="inlineStr"><is><t>${xmlEscape(cat.group || 'General')}</t></is></c>`;
+        const catPayLabel = !hasSubs && cat.dueDay ? (cat.paymentMethod === 'auto' ? 'Auto' : 'Manual') : '';
         pCells += `<c r="C${parentRowNum}" t="inlineStr"><is><t></t></is></c>`;
-        pCells += `<c r="D${parentRowNum}" t="inlineStr"><is><t></t></is></c>`;
-        pCells += `<c r="E${parentRowNum}" t="inlineStr"><is><t></t></is></c>`;
+        pCells += `<c r="D${parentRowNum}" t="inlineStr"><is><t>${catPayLabel}</t></is></c>`;
+        if (!hasSubs && cat.dueDay !== null && cat.dueDay !== undefined && cat.dueDay !== '') {
+          pCells += `<c r="E${parentRowNum}"><v>${Number(cat.dueDay)}</v></c>`;
+        } else {
+          pCells += `<c r="E${parentRowNum}" t="inlineStr"><is><t></t></is></c>`;
+        }
         pCells += `<c r="F${parentRowNum}" t="inlineStr"><is><t>${cat.rollover ? 'Yes' : 'No'}</t></is></c>`;
         pCells += `<c r="G${parentRowNum}" s="2"><v>${((cat.annualBudgetCents || 0) / 100).toFixed(2)}</v></c>`;
 
