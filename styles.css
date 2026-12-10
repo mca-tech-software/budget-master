@@ -1,4 +1,4 @@
-/* Budget Master v9 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v10 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -1601,3 +1601,82 @@ table.audit-table tr.excluded-row {
 .wiz-type-inc { background: var(--accent-soft); color: var(--accent); }
 .wiz-type-ext { background: var(--good-bg); color: var(--good); }
 .wiz-type-ira { background: var(--warn-bg); color: var(--warn); }
+
+
+/* Sub-Item Auto-Pay / Manual Toggle & Due Date Controls */
+.subitem-schedule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pay-mode-switch {
+  display: inline-flex;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.pay-mode-opt {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.pay-mode-opt.active-auto {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.pay-mode-opt.active-manual {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.subitem-dueday-select {
+  width: auto !important;
+  min-width: 138px;
+  min-height: 36px !important;
+  padding: 5px 10px !important;
+  font-size: 12.5px !important;
+  font-weight: 600;
+  background: var(--surface) !important;
+  border-radius: 9px !important;
+}
+
+.add-subitem-schedule-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.add-subitem-schedule-grid select {
+  min-height: 40px;
+  padding: 7px 10px;
+  font-size: 13.5px;
+}
+
+.badge-manual-due {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn);
+}

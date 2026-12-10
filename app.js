@@ -1,5 +1,5 @@
 /**
- * Budget Master v9 — Main Application Controller
+ * Budget Master v10 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '9';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '10';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -186,7 +186,75 @@
     return true;
   }
 
-  // ---- Sub-Items Roll-Up Engine ----
+  // ---- Sub-Items Roll-Up & Bill Schedule Engine ----
+  function getOrdinalSuffix(n) {
+    const num = Number(n);
+    if (!Number.isFinite(num)) return '';
+    const v = num % 100;
+    if (v >= 11 && v <= 13) return `${num}th`;
+    switch (num % 10) {
+      case 1: return `${num}st`;
+      case 2: return `${num}nd`;
+      case 3: return `${num}rd`;
+      default: return `${num}th`;
+    }
+  }
+
+  function normalizeDueDay(raw) {
+    if (raw === null || raw === undefined || raw === '') return null;
+    if (typeof raw === 'number') {
+      const d = Math.trunc(raw);
+      return d >= 1 && d <= 31 ? d : null;
+    }
+    const s = String(raw).trim();
+    if (!s) return null;
+    const isoMatch = /^\d{4}-\d{2}-(\d{1,2})$/.exec(s);
+    if (isoMatch) {
+      const d = parseInt(isoMatch[1], 10);
+      return d >= 1 && d <= 31 ? d : null;
+    }
+    const slashMatch = /^\d{1,2}\/(\d{1,2})(?:\/\d{2,4})?$/.exec(s);
+    if (slashMatch) {
+      const d = parseInt(slashMatch[1], 10);
+      return d >= 1 && d <= 31 ? d : null;
+    }
+    const numMatch = /(\d{1,2})/.exec(s);
+    if (numMatch) {
+      const d = parseInt(numMatch[1], 10);
+      return d >= 1 && d <= 31 ? d : null;
+    }
+    return null;
+  }
+
+  function normalizePaymentMethod(raw) {
+    const s = String(raw ?? '').trim().toLowerCase();
+    return /^auto/.test(s) ? 'auto' : 'manual';
+  }
+
+  function formatDueDateForMonth(dueDay, yearStr, monthKey) {
+    const d = normalizeDueDay(dueDay);
+    if (!d) return '';
+    const yr = parseInt(yearStr, 10) || new Date().getFullYear();
+    const mIdx = MONTHS.indexOf(monthKey);
+    const mNum = mIdx >= 0 ? mIdx + 1 : 1;
+    const maxDays = new Date(yr, mNum, 0).getDate();
+    const clampedDay = Math.min(d, maxDays);
+    const mShort = mIdx >= 0 ? MONTH_SHORT[mIdx] : '';
+    return mShort ? `${mShort} ${clampedDay}` : getOrdinalSuffix(d);
+  }
+
+  function buildDueDayOptionsHtml(selectedDueDay, yearStr, monthKey) {
+    const cur = normalizeDueDay(selectedDueDay);
+    let opts = `<option value=""${cur === null ? ' selected' : ''}>No due date</option>`;
+    for (let d = 1; d <= 31; d++) {
+      const ord = getOrdinalSuffix(d);
+      const datePreview = formatDueDateForMonth(d, yearStr, monthKey);
+      const label = datePreview ? `Due ${ord} (${datePreview})` : `Due ${ord}`;
+      opts += `<option value="${d}"${cur === d ? ' selected' : ''}>${label}</option>`;
+    }
+    return opts;
+  }
+
   function getCategorySubItems(cat) {
     if (!Array.isArray(cat.subItems)) cat.subItems = [];
     return cat.subItems;
@@ -276,6 +344,8 @@
                 {
                   id: 'sub_power',
                   name: 'Power',
+                  paymentMethod: 'auto',
+                  dueDay: 15,
                   monthlyActualsCents: {
                     '01': 14500, '02': 13000, '03': 11500, '04': 10000, '05': 10500, '06': 15000,
                     '07': 18000, '08': 19500, '09': 13000, '10': 11000, '11': 12500, '12': null
@@ -284,6 +354,8 @@
                 {
                   id: 'sub_gas',
                   name: 'Natural Gas',
+                  paymentMethod: 'manual',
+                  dueDay: 22,
                   monthlyActualsCents: {
                     '01': 11500, '02': 10500, '03': 7500, '04': 5500, '05': 4500, '06': 4500,
                     '07': 4500, '08': 4500, '09': 4500, '10': 5000, '11': 8000, '12': null
@@ -292,6 +364,8 @@
                 {
                   id: 'sub_phone',
                   name: 'Phone & Internet',
+                  paymentMethod: 'auto',
+                  dueDay: 28,
                   monthlyActualsCents: {
                     '01': 8500, '02': 8500, '03': 8500, '04': 8500, '05': 8500, '06': 8500,
                     '07': 8500, '08': 8500, '09': 8500, '10': 8500, '11': 8500, '12': null
@@ -1022,8 +1096,20 @@
         const monthEntries = getMonthEntries(cat, activeMonth);
         const entriesCount = monthEntries.length;
         const subBtnLabel = hasSubs ? `Sub-Items (${subs.length})` : 'Sub-Items';
+        const unpaidManualCount = hasSubs
+          ? subs.filter((s) => {
+              const isManual = normalizePaymentMethod(s.paymentMethod) === 'manual';
+              const val = s.monthlyActualsCents ? s.monthlyActualsCents[activeMonth] : null;
+              return isManual && (val === null || val === undefined);
+            }).length
+          : 0;
         const subNamesPreview = hasSubs
-          ? subs.slice(0, 3).map((s) => escapeHtml(s.name)).join(', ') + (subs.length > 3 ? ` +${subs.length - 3}` : '')
+          ? subs.slice(0, 3).map((s) => {
+              const modeLbl = normalizePaymentMethod(s.paymentMethod) === 'auto' ? 'Auto' : 'Manual';
+              const dueLbl = formatDueDateForMonth(s.dueDay, activeYear, activeMonth);
+              const tag = dueLbl ? `${modeLbl} • ${dueLbl}` : modeLbl;
+              return `${escapeHtml(s.name)} (${tag})`;
+            }).join(', ') + (subs.length > 3 ? ` +${subs.length - 3}` : '')
           : '';
         const currentMonthDisplay = met.monthActual !== null && met.monthActual !== undefined
           ? formatCents(met.monthActual)
@@ -1088,7 +1174,7 @@
           <div class="cat-card">
             <div class="cat-top">
               <div class="cat-title-wrap">
-                <h3 class="cat-name">${escapeHtml(cat.name)}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${hasSubs ? ` <span class="badge-mini">${subs.length} sub-items</span>` : ''}</h3>
+                <h3 class="cat-name">${escapeHtml(cat.name)}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${hasSubs ? ` <span class="badge-mini">${subs.length} sub-items</span>` : ''}${unpaidManualCount > 0 ? ` <span class="badge-manual-due">${unpaidManualCount} manual due</span>` : ''}</h3>
                 <div class="cat-meta num">Annual: ${formatCents(met.annual)} • Mo target: ${formatCents(met.monthlyTarget)} • YTD: ${formatCents(met.ytdActual)}</div>
               </div>
               <button type="button" class="icon-btn" data-toggle-drawer="${cat.id}" aria-label="Toggle 12-month audit">${isOpen ? '▲' : '▼'}</button>
@@ -1370,6 +1456,8 @@
           const clonedSubs = getCategorySubItems(r.sourceCat).map((sub) => ({
             id: uid('sub'),
             name: sub.name,
+            paymentMethod: normalizePaymentMethod(sub.paymentMethod),
+            dueDay: normalizeDueDay(sub.dueDay),
             monthlyActualsCents: createEmptyMonthMap()
           }));
           existingTarget.categories.push({
@@ -1398,6 +1486,8 @@
         const clonedSubs = getCategorySubItems(r.sourceCat).map((sub) => ({
           id: uid('sub'),
           name: sub.name,
+          paymentMethod: normalizePaymentMethod(sub.paymentMethod),
+          dueDay: normalizeDueDay(sub.dueDay),
           monthlyActualsCents: createEmptyMonthMap()
         }));
         return {
@@ -1512,6 +1602,8 @@
     $('subItemsCatId').value = cat.id;
     $('newSubItemName').value = '';
     $('newSubItemAmount').value = '';
+    $('newSubItemPayMethod').value = 'manual';
+    $('newSubItemDueDay').innerHTML = buildDueDayOptionsHtml(null, activeYear, activeMonth);
     renderSubItemsModal(cat);
     $('modalSubItems').classList.add('open');
   }
@@ -1530,7 +1622,7 @@
 
     const listEl = $('subItemsListContainer');
     if (subs.length === 0) {
-      listEl.innerHTML = `<div class="empty-state" style="padding:16px 8px;">No sub-items yet for <strong>${escapeHtml(cat.name)}</strong>.<br>Add individual items below (e.g., Power, Phone, Water) and they will automatically fold up into the ${escapeHtml(cat.name)} total.</div>`;
+      listEl.innerHTML = `<div class="empty-state" style="padding:16px 8px;">No sub-items yet for <strong>${escapeHtml(cat.name)}</strong>.<br>Add individual items below (e.g., Power, Phone, Water) with Auto-Pay/Manual and due dates—they will automatically fold up into the ${escapeHtml(cat.name)} total.</div>`;
       return;
     }
 
@@ -1539,6 +1631,12 @@
         const curVal = sub.monthlyActualsCents ? sub.monthlyActualsCents[activeMonth] : null;
         const valStr = curVal !== null && curVal !== undefined ? (curVal / 100).toFixed(2) : '';
         const stats = computeSubItemYtd(sub, activeMonth);
+        const payMode = normalizePaymentMethod(sub.paymentMethod);
+        const isAuto = payMode === 'auto';
+        const dueDayOptions = buildDueDayOptionsHtml(sub.dueDay, activeYear, activeMonth);
+        const dueFormatted = formatDueDateForMonth(sub.dueDay, activeYear, activeMonth);
+        const statusSummary = `${MONTH_SHORT[mIdx]}: ${curVal !== null && curVal !== undefined ? formatCents(curVal) : 'Not entered'}${dueFormatted ? ` • Due ${dueFormatted}` : ''}`;
+
         return `
           <div class="subitem-row">
             <div class="subitem-row-top">
@@ -1549,8 +1647,17 @@
               </div>
               <button type="button" class="subitem-del-btn" data-sub-del="${sub.id}" title="Delete sub-item">🗑</button>
             </div>
+            <div class="subitem-schedule-row">
+              <div class="pay-mode-switch" role="group" aria-label="${escapeHtml(sub.name)} payment method">
+                <button type="button" class="pay-mode-opt${isAuto ? ' active-auto' : ''}" data-sub-pay="${sub.id}" data-pay-val="auto" aria-pressed="${isAuto}">⚡ Auto-Pay</button>
+                <button type="button" class="pay-mode-opt${!isAuto ? ' active-manual' : ''}" data-sub-pay="${sub.id}" data-pay-val="manual" aria-pressed="${!isAuto}">✋ Manual</button>
+              </div>
+              <select class="subitem-dueday-select" data-sub-dueday="${sub.id}" aria-label="${escapeHtml(sub.name)} due date">
+                ${dueDayOptions}
+              </select>
+            </div>
             <div class="subitem-meta num">
-              <span>${MONTH_SHORT[mIdx]}: ${curVal !== null && curVal !== undefined ? formatCents(curVal) : 'Not entered'}</span>
+              <span>${escapeHtml(statusSummary)}</span>
               <span>YTD (${MONTH_SHORT[mIdx]}): ${formatCents(stats.ytd)}</span>
             </div>
           </div>`;
@@ -1824,17 +1931,17 @@
   // ---- 3-Stage Smart Offline Excel / CSV Import Wizard ----
   function generateCsvTemplateBlob() {
     const lines = [
-      'Group,Category,Sub-Item,Rollover,Row Type,Annual Budget,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec',
-      'Essential Living,Utilities,,No,Category,3600.00,,,,,,,,,,,,',
-      'Essential Living,Utilities,Power,No,Sub-Item,,145.00,130.00,115.00,100.00,105.00,150.00,180.00,195.00,130.00,110.00,125.00,',
-      'Essential Living,Utilities,Natural Gas,No,Sub-Item,,115.00,105.00,75.00,55.00,45.00,45.00,45.00,45.00,45.00,50.00,80.00,',
-      'Essential Living,Utilities,Phone & Internet,No,Sub-Item,,85.00,85.00,85.00,85.00,85.00,85.00,85.00,85.00,85.00,85.00,85.00,',
-      'Essential Living,Groceries & Household,,No,Category,7800.00,610.00,595.00,640.00,620.00,665.00,630.00,650.00,642.00,618.00,655.00,710.00,',
-      'Health & Insurance,Healthcare & Medicare,,No,Category,6600.00,540.00,540.00,585.00,540.00,540.00,612.00,540.00,540.00,560.00,540.00,540.00,',
-      'Housing,Home Maintenance Fund,,Yes,Category,4800.00,0,185.00,0,420.00,850.00,0,250.00,0,640.00,150.00,0,',
-      'Annual Income,Social Security,,No,Income,24000.00,,,,,,,,,,,,',
-      'Annual Income,IRA Annual Draw,,No,Income,12000.00,,,,,,,,,,,,',
-      'Additional Income,Tax Refund,,No,Extra Income,1200.00,,,,1200.00,,,,,,,,'
+      'Group,Category,Sub-Item,Payment,Due Day,Rollover,Row Type,Annual Budget,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec',
+      'Essential Living,Utilities,,,,No,Category,3600.00,,,,,,,,,,,,',
+      'Essential Living,Utilities,Power,Auto,15,No,Sub-Item,,145.00,130.00,115.00,100.00,105.00,150.00,180.00,195.00,130.00,110.00,125.00,',
+      'Essential Living,Utilities,Natural Gas,Manual,22,No,Sub-Item,,115.00,105.00,75.00,55.00,45.00,45.00,45.00,45.00,45.00,50.00,80.00,',
+      'Essential Living,Utilities,Phone & Internet,Auto,28,No,Sub-Item,,85.00,85.00,85.00,85.00,85.00,85.00,85.00,85.00,85.00,85.00,85.00,',
+      'Essential Living,Groceries & Household,,,,No,Category,7800.00,610.00,595.00,640.00,620.00,665.00,630.00,650.00,642.00,618.00,655.00,710.00,',
+      'Health & Insurance,Healthcare & Medicare,,,,No,Category,6600.00,540.00,540.00,585.00,540.00,540.00,612.00,540.00,540.00,560.00,540.00,540.00,',
+      'Housing,Home Maintenance Fund,,,,Yes,Category,4800.00,0,185.00,0,420.00,850.00,0,250.00,0,640.00,150.00,0,',
+      'Annual Income,Social Security,,,,No,Income,24000.00,,,,,,,,,,,,',
+      'Annual Income,IRA Annual Draw,,,,No,Income,12000.00,,,,,,,,,,,,',
+      'Additional Income,Tax Refund,,,,No,Extra Income,1200.00,,,,1200.00,,,,,,,,'
     ];
     return new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8;' });
   }
@@ -1897,6 +2004,8 @@
     let janGuess = -1;
     let rolloverGuess = -1;
     let rowTypeGuess = -1;
+    let payMethodGuess = -1;
+    let dueDayGuess = -1;
 
     const colOptions = [];
     for (let c = 0; c < colCount; c++) {
@@ -1908,6 +2017,10 @@
         groupGuess = c;
       } else if (/^(sub[\s_-]?item|sub[\s_-]?section|sub[\s_-]?cat(egory)?|line[\s_-]?item|detail)s?\b/i.test(lbl)) {
         subGuess = c;
+      } else if (/^(payment(\s*(mode|method|type))?|auto[\s_-]?pay)\b/i.test(lbl)) {
+        payMethodGuess = c;
+      } else if (/^(due(\s*(date|day))?|bill\s*day)\b/i.test(lbl)) {
+        dueDayGuess = c;
       } else if (/^(rollover|sinking(\s*fund)?|carry[\s_-]?over)\b/i.test(lbl)) {
         rolloverGuess = c;
       } else if (/^(row[\s_-]?type|record[\s_-]?type|entry[\s_-]?type|kind)\b/i.test(lbl)) {
@@ -1934,6 +2047,8 @@
     $('wizColJan').innerHTML = baseOptsStr;
     $('wizColRollover').innerHTML = `<option value="-1">None</option>` + baseOptsStr;
     $('wizColRowType').innerHTML = `<option value="-1">Auto (Category / Section)</option>` + baseOptsStr;
+    $('wizColPayMethod').innerHTML = `<option value="-1">None (default Manual)</option>` + baseOptsStr;
+    $('wizColDueDay').innerHTML = `<option value="-1">None</option>` + baseOptsStr;
 
     $('wizColGroup').value = String(groupGuess);
     $('wizColCat').value = String(catGuess);
@@ -1942,6 +2057,8 @@
     $('wizColJan').value = String(janGuess);
     $('wizColRollover').value = String(rolloverGuess);
     $('wizColRowType').value = String(rowTypeGuess);
+    $('wizColPayMethod').value = String(payMethodGuess);
+    $('wizColDueDay').value = String(dueDayGuess);
 
     $('wizardStage2').style.display = 'block';
     buildWizardPreview();
@@ -1974,6 +2091,8 @@
     const colJan = parseInt($('wizColJan').value, 10);
     const colRollover = parseInt($('wizColRollover').value, 10);
     const colRowType = parseInt($('wizColRowType').value, 10);
+    const colPayMethod = parseInt($('wizColPayMethod').value, 10);
+    const colDueDay = parseInt($('wizColDueDay').value, 10);
 
     wizParsedRows = [];
     const categoryMap = new Map(); // key: group.toLowerCase() + '||' + catName.toLowerCase()
@@ -1998,6 +2117,12 @@
 
       const rolloverCell = colRollover >= 0 ? (row[colRollover] || { v: null, f: null }) : { v: null, f: null };
       const isRollover = parseBooleanFlag(rolloverCell.v);
+
+      const payCell = colPayMethod >= 0 ? (row[colPayMethod] || { v: null, f: null }) : { v: null, f: null };
+      const subPayMethod = normalizePaymentMethod(payCell.v);
+
+      const dueCell = colDueDay >= 0 ? (row[colDueDay] || { v: null, f: null }) : { v: null, f: null };
+      const subDueDay = normalizeDueDay(dueCell.v);
 
       if (!trimmedCat && !explicitSub) continue;
 
@@ -2179,6 +2304,8 @@
 
         parentEntry.subItems.push({
           name: subItemName,
+          paymentMethod: subPayMethod,
+          dueDay: subDueDay,
           monthlyActualsCents,
           ytdCents
         });
@@ -2234,7 +2361,11 @@
       .map((item, idx) => {
         const subChipsHtml = item.subItems && item.subItems.length > 0
           ? `<div class="wiz-subitems-preview">${item.subItems
-              .map((s) => `<span class="wiz-sub-chip num">${escapeHtml(s.name)}: ${formatCents(s.ytdCents)}</span>`)
+              .map((s) => {
+                const modeLbl = normalizePaymentMethod(s.paymentMethod) === 'auto' ? 'Auto' : 'Manual';
+                const dueLbl = s.dueDay ? ` • ${getOrdinalSuffix(s.dueDay)}` : '';
+                return `<span class="wiz-sub-chip num">${escapeHtml(s.name)} (${modeLbl}${dueLbl}): ${formatCents(s.ytdCents)}</span>`;
+              })
               .join('')}</div>`
           : '';
         const rolloverTag = item.rollover ? ' <span class="badge-mini">Rollover</span>' : '';
@@ -2302,6 +2433,8 @@
       const builtSubs = (r.subItems || []).map((s) => ({
         id: uid('sub'),
         name: s.name,
+        paymentMethod: normalizePaymentMethod(s.paymentMethod),
+        dueDay: normalizeDueDay(s.dueDay),
         monthlyActualsCents: { ...s.monthlyActualsCents }
       }));
       const catObj = {
@@ -2345,10 +2478,14 @@
                 const matchSub = subByName.get(sKey);
                 if (matchSub) {
                   matchSub.monthlyActualsCents = { ...impSub.monthlyActualsCents };
+                  if (impSub.paymentMethod) matchSub.paymentMethod = normalizePaymentMethod(impSub.paymentMethod);
+                  if (impSub.dueDay !== null && impSub.dueDay !== undefined) matchSub.dueDay = normalizeDueDay(impSub.dueDay);
                 } else {
                   const newSub = {
                     id: uid('sub'),
                     name: impSub.name,
+                    paymentMethod: normalizePaymentMethod(impSub.paymentMethod),
+                    dueDay: normalizeDueDay(impSub.dueDay),
                     monthlyActualsCents: { ...impSub.monthlyActualsCents }
                   };
                   existingSubs.push(newSub);
@@ -3301,6 +3438,9 @@
         amtCents = parsed.cents;
       }
 
+      const payMethod = normalizePaymentMethod($('newSubItemPayMethod').value);
+      const dueDay = normalizeDueDay($('newSubItemDueDay').value);
+
       const subs = getCategorySubItems(cat);
       const monthMap = createEmptyMonthMap();
       if (amtCents !== null) monthMap[activeMonth] = amtCents;
@@ -3308,12 +3448,16 @@
       subs.push({
         id: uid('sub'),
         name,
+        paymentMethod: payMethod,
+        dueDay,
         monthlyActualsCents: monthMap
       });
 
       syncCategoryFromSubItems(cat);
       $('newSubItemName').value = '';
       $('newSubItemAmount').value = '';
+      $('newSubItemPayMethod').value = 'manual';
+      $('newSubItemDueDay').value = '';
       await persistState();
       renderSubItemsModal(cat);
       renderBudgetView();
@@ -3349,6 +3493,19 @@
         return;
       }
 
+      const dueSel = e.target.closest('select[data-sub-dueday]');
+      if (dueSel) {
+        const sub = subs.find((s) => s.id === dueSel.dataset.subDueday);
+        if (!sub) return;
+        sub.dueDay = normalizeDueDay(dueSel.value);
+        await persistState();
+        renderSubItemsModal(cat);
+        renderBudgetView();
+        const dueLbl = formatDueDateForMonth(sub.dueDay, activeYear, activeMonth);
+        showToast(dueLbl ? `${sub.name} due date set to ${dueLbl}` : `Cleared due date for ${sub.name}`);
+        return;
+      }
+
       const amtInp = e.target.closest('input[data-sub-amt]');
       if (amtInp) {
         const sub = subs.find((s) => s.id === amtInp.dataset.subAmt);
@@ -3370,6 +3527,23 @@
     });
 
     $('subItemsListContainer').addEventListener('click', async (e) => {
+      const payBtn = e.target.closest('[data-sub-pay]');
+      if (payBtn) {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
+        if (!cat) return;
+        const subs = getCategorySubItems(cat);
+        const sub = subs.find((s) => s.id === payBtn.dataset.subPay);
+        if (!sub) return;
+        const nextMode = normalizePaymentMethod(payBtn.dataset.payVal);
+        if (normalizePaymentMethod(sub.paymentMethod) === nextMode) return;
+        sub.paymentMethod = nextMode;
+        await persistState();
+        renderSubItemsModal(cat);
+        renderBudgetView();
+        showToast(`${sub.name}: ${nextMode === 'auto' ? 'Auto-Payment' : 'Manual Payment'}`);
+        return;
+      }
+
       const delBtn = e.target.closest('[data-sub-del]');
       if (!delBtn) return;
       const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
@@ -3755,6 +3929,8 @@
         const clonedSubs = getCategorySubItems(c).map((sub) => ({
           id: uid('sub'),
           name: sub.name,
+          paymentMethod: normalizePaymentMethod(sub.paymentMethod),
+          dueDay: normalizeDueDay(sub.dueDay),
           monthlyActualsCents: createEmptyMonthMap()
         }));
         return {
