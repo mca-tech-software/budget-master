@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="4">
+<html lang="en" data-app-version="8">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="4">
+  <meta id="appBuildId" name="app-build-id" content="8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v4 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v8 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -104,7 +104,7 @@
       </div>
       <div class="header-actions">
         <button id="btnLockHeader" class="pill-btn" type="button" title="Lock Vault">🔒 Lock</button>
-        <button id="btnOpenSettings" class="pill-btn" type="button" title="Settings, Import, Backup & Updates" aria-label="Settings">⚙️</button>
+        <button id="btnOpenSettings" class="pill-btn" type="button" title="Settings, Income, Backup & Updates" aria-label="Settings">⚙️</button>
       </div>
     </div>
   </header>
@@ -128,12 +128,12 @@
 
         <div class="summary-strip">
           <div class="summary-tile">
-            <span class="k">Annual Budget</span>
+            <span class="k" id="sumAnnualLabel">Total Budget</span>
             <span id="sumAnnual" class="v num">$0.00</span>
             <span id="sumMonthTarget" class="sub num">Mo target: $0</span>
           </div>
           <div class="summary-tile">
-            <span class="k">YTD Spent</span>
+            <span class="k">Total Spent</span>
             <span id="sumYtd" class="v num">$0.00</span>
             <span id="sumMonthActual" class="sub num">Selected mo: $0</span>
           </div>
@@ -141,6 +141,18 @@
             <span class="k">Remaining</span>
             <span id="sumRemaining" class="v num">$0.00</span>
             <span id="sumYtdPace" class="sub num">YTD pace: $0</span>
+          </div>
+        </div>
+
+        <!-- Live Income & Additional Income Strip -->
+        <div class="fiscal-income-bar">
+          <div class="fiscal-income-summary">
+            <span id="fiscalIncomeSummary" class="num">💵 Income Sources: $0.00</span>
+            <span id="fiscalIncomeSub" class="fiscal-income-sub num">Add income sources to build your annual budget</span>
+          </div>
+          <div class="fiscal-income-actions">
+            <button id="btnManageIncomeQuick" class="btn btn-outline btn-sm" type="button">💵 Income</button>
+            <button id="btnQuickAddExtraIncome" class="btn btn-accent btn-sm" type="button">+ Extra Income</button>
           </div>
         </div>
 
@@ -227,7 +239,41 @@
         <button id="btnCloseSettings" class="btn btn-outline btn-sm" type="button">← Back</button>
       </div>
 
-      <!-- 1. App Updates & Appearance -->
+      <!-- 1. Annual Income Sources & Additional Income -->
+      <div class="panel">
+        <h2>💵 Annual Income &amp; Additional Income (<span id="settingsIncomeYearLabel">2026</span>)</h2>
+        <p class="muted">Add your annual income sources to build the total budget for the year, plus any additional income that comes in during the year.</p>
+
+        <div class="income-equation-box">
+          <div class="income-eq-cell">
+            <span class="k">Base Income</span>
+            <span id="settingsBaseIncomeTotal" class="v num">$0.00</span>
+          </div>
+          <div class="income-eq-cell">
+            <span class="k">+ Extra Income</span>
+            <span id="settingsExtraIncomeTotal" class="v num text-good">+$0.00</span>
+          </div>
+          <div class="income-eq-cell">
+            <span class="k">= Total Budget</span>
+            <span id="settingsCombinedBudgetTotal" class="v num">$0.00</span>
+          </div>
+        </div>
+        <p id="settingsAllocationStatus" class="muted num" style="font-size:12px; margin-top:-4px;"></p>
+
+        <div class="income-sub-heading">
+          <span>Annual Income Sources</span>
+          <button id="btnAddIncomeSourceSettings" class="btn btn-accent btn-sm" type="button">+ Add Income Source</button>
+        </div>
+        <div id="settingsIncomeSourcesList" class="income-item-list"></div>
+
+        <div class="income-sub-heading">
+          <span>Additional Income (Adds to Budget)</span>
+          <button id="btnAddExtraIncomeSettings" class="btn btn-outline btn-sm" type="button">+ Add Extra Income</button>
+        </div>
+        <div id="settingsExtraIncomeList" class="income-item-list" style="margin-bottom:0;"></div>
+      </div>
+
+      <!-- 2. App Updates & Appearance -->
       <div class="panel">
         <h2>Updates &amp; Appearance</h2>
         <p class="muted">Check for new versions published to GitHub Pages or switch between Light and Dark mode.</p>
@@ -236,12 +282,12 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v4</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">4</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v8</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">8</code> • Offline-First PWA</span>
         </div>
       </div>
 
-      <!-- 2. Encrypted Backups & Export -->
+      <!-- 3. Encrypted Backups & Export -->
       <div class="panel">
         <h2>Encrypted Backups &amp; Export</h2>
         <p class="muted">Plain-text JSON exports are disabled by design. Every exported <code>.vault.json</code> file is encrypted with AES-256-GCM (PBKDF2 250k iterations) and appears as unreadable ciphertext outside this app.</p>
@@ -258,10 +304,10 @@
         </p>
       </div>
 
-      <!-- 3. Offline Excel / CSV Import -->
+      <!-- 4. Offline Excel / CSV Import -->
       <div class="panel">
         <h2>Offline Excel / CSV Import</h2>
-        <p class="muted">Reads <code>.xlsx</code>, <code>.csv</code>, or copied Excel cells strictly inside your device memory—zero files ever leave your phone or computer.</p>
+        <p class="muted">Reads <code>.xlsx</code>, <code>.csv</code>, or copied Excel cells strictly inside your device memory—including <strong>Groups/Sections</strong>, <strong>Sub-Items</strong>, <strong>Rollover</strong> flags, and <strong>Income</strong> rows.</p>
 
         <div class="btn-row">
           <label class="btn btn-primary file-btn-label">
@@ -269,12 +315,13 @@
             <input id="excelFileInput" type="file" accept=".xlsx,.csv,.tsv,.txt">
           </label>
           <button id="btnTogglePaste" class="btn btn-outline" type="button">📋 Paste from Excel</button>
+          <button id="btnDownloadCsvTemplate" class="btn btn-outline" type="button">📄 Download CSV Template</button>
         </div>
 
         <div id="pasteAreaWrap" style="display:none; margin-top:12px;">
           <div class="form-field">
             <label for="excelPasteInput">Copy rows from Excel (including headers) and paste below:</label>
-            <textarea id="excelPasteInput" rows="5" placeholder="Category&#9;Annual Budget&#9;Jan&#9;Feb&#9;..."></textarea>
+            <textarea id="excelPasteInput" rows="5" placeholder="Group&#9;Category&#9;Sub-Item&#9;Annual Budget&#9;Jan&#9;Feb&#9;..."></textarea>
           </div>
           <button id="btnParsePaste" class="btn btn-accent btn-sm" type="button">Parse Pasted Cells</button>
         </div>
@@ -304,16 +351,32 @@
           <p class="muted">Columns are auto-detected from your headers. Override any column below if your sheet layout differs.</p>
           <div class="wizard-grid">
             <div class="form-field">
+              <label for="wizColGroup">Group / Section Column</label>
+              <select id="wizColGroup"></select>
+            </div>
+            <div class="form-field">
               <label for="wizColCat">Category Name Column</label>
               <select id="wizColCat"></select>
             </div>
             <div class="form-field">
-              <label for="wizColAnnual">Annual Budget Column</label>
+              <label for="wizColSub">Sub-Item / Subsection Column</label>
+              <select id="wizColSub"></select>
+            </div>
+            <div class="form-field">
+              <label for="wizColAnnual">Annual Budget / Amount Column</label>
               <select id="wizColAnnual"></select>
             </div>
             <div class="form-field">
               <label for="wizColJan">January Start Column (Jan–Dec sequential)</label>
               <select id="wizColJan"></select>
+            </div>
+            <div class="form-field">
+              <label for="wizColRollover">Rollover Column (optional)</label>
+              <select id="wizColRollover"></select>
+            </div>
+            <div class="form-field">
+              <label for="wizColRowType">Row Type Column (optional)</label>
+              <select id="wizColRowType"></select>
             </div>
           </div>
           <button id="btnBuildPreview" class="btn btn-outline btn-sm" type="button">Refresh Preview &amp; Checksum</button>
@@ -322,15 +385,16 @@
         <!-- Stage 3 -->
         <div id="wizardStage3" class="wizard-step" style="display:none;">
           <h3>Stage 3: Formula Audit &amp; Reconciliation</h3>
-          <p class="muted">Rows containing <code>=SUM()</code> / <code>=SUBTOTAL()</code> or total labels are automatically unchecked to prevent double-counting. Verify the totals match your Excel grand total.</p>
+          <p class="muted">Rows containing <code>=SUM()</code> / <code>=SUBTOTAL()</code> or total labels are automatically excluded to prevent double-counting. Sub-items roll up into their parent category automatically.</p>
 
           <div class="table-scroll">
             <table class="audit-table">
               <thead>
                 <tr>
                   <th>Import</th>
-                  <th>Category</th>
-                  <th>Group</th>
+                  <th>Type</th>
+                  <th>Group / Section</th>
+                  <th>Category &amp; Sub-Items</th>
                   <th>Annual Budget</th>
                   <th>YTD Actuals</th>
                   <th>Audit Note</th>
@@ -349,6 +413,10 @@
               <span class="k">RECONCILED YTD ACTUALS</span>
               <span id="wizCheckYtd" class="v num">$0.00</span>
             </div>
+            <div id="wizCheckIncomeWrap" class="checksum-item" style="display:none;">
+              <span class="k">RECONCILED INCOME BUDGET</span>
+              <span id="wizCheckIncome" class="v num text-good">$0.00</span>
+            </div>
           </div>
 
           <label class="checkbox-row" style="margin-top:12px;">
@@ -357,10 +425,10 @@
           </label>
 
           <div id="wizDuplicateWrap" class="form-field" style="display:none; margin-top:6px;">
-            <label for="wizDuplicateAction">If a category name already exists in this year:</label>
+            <label for="wizDuplicateAction">If a category or income item already exists in this year:</label>
             <select id="wizDuplicateAction">
-              <option value="skip">Skip duplicate categories (keep existing)</option>
-              <option value="update">Update existing categories with imported values</option>
+              <option value="skip">Skip duplicates (keep existing)</option>
+              <option value="update">Update existing items &amp; merge sub-items</option>
             </select>
           </div>
 
@@ -371,7 +439,7 @@
         </div>
       </div>
 
-      <!-- 4. Security & Biometrics -->
+      <!-- 5. Security & Biometrics -->
       <div class="panel">
         <h2>Security &amp; Biometric Unlock</h2>
         <p id="bioStatusText" class="muted">Enroll your device's Fingerprint or Face ID to unwrap your vault key locally using the WebAuthn PRF hardware extension. Your Master Password always remains your fallback key.</p>
@@ -388,7 +456,7 @@
         </p>
       </div>
 
-      <!-- 5. Fiscal Year Management -->
+      <!-- 6. Fiscal Year Management -->
       <div class="panel">
         <h2>Fiscal Year Management</h2>
         <p class="muted">Analyze the entire previous year's over/under budget performance and customize next year's category budgets, or quick-clone directly.</p>
@@ -408,7 +476,7 @@
         </div>
       </div>
 
-      <!-- 6. Testing & Reset -->
+      <!-- 7. Testing & Reset -->
       <div class="panel">
         <h2>Testing &amp; Reset</h2>
         <div class="btn-row">
@@ -434,6 +502,104 @@
       <span>IRA / Cash</span>
     </button>
   </nav>
+
+  <!-- Modal: Annual Income & Additional Income Manager (Quick Access from Budget Tab) -->
+  <div id="modalIncomeManager" class="modal-backdrop">
+    <div class="modal-card modal-wide">
+      <h3 id="modalIncomeMgrTitle">💵 Annual Income &amp; Additional Income</h3>
+      <p class="muted" style="margin-top:0; font-size:13px;">
+        Your annual income sources combine with any additional income to form your total budget for the year. Every expense you enter automatically deducts from this total.
+      </p>
+
+      <div class="income-equation-box">
+        <div class="income-eq-cell">
+          <span class="k">Base Income</span>
+          <span id="modalBaseIncomeTotal" class="v num">$0.00</span>
+        </div>
+        <div class="income-eq-cell">
+          <span class="k">+ Extra Income</span>
+          <span id="modalExtraIncomeTotal" class="v num text-good">+$0.00</span>
+        </div>
+        <div class="income-eq-cell">
+          <span class="k">= Total Budget</span>
+          <span id="modalCombinedBudgetTotal" class="v num">$0.00</span>
+        </div>
+      </div>
+      <p id="modalAllocationStatus" class="muted num" style="font-size:12px; margin-top:-4px;"></p>
+
+      <div class="income-sub-heading">
+        <span>Annual Income Sources</span>
+        <button id="btnAddIncomeSourceModal" class="btn btn-accent btn-sm" type="button">+ Add Income Source</button>
+      </div>
+      <div id="modalIncomeSourcesList" class="income-item-list"></div>
+
+      <div class="income-sub-heading">
+        <span>Additional Income (Adds to Budget)</span>
+        <button id="btnAddExtraIncomeModal" class="btn btn-outline btn-sm" type="button">+ Add Extra Income</button>
+      </div>
+      <div id="modalExtraIncomeList" class="income-item-list"></div>
+
+      <div class="btn-row" style="margin-top:12px;">
+        <button id="btnCloseIncomeManager" class="btn btn-primary" type="button" style="margin-left:auto;">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Base Annual Income Source -->
+  <div id="modalIncomeSource" class="modal-backdrop">
+    <div class="modal-card">
+      <h3 id="modalIncSrcTitle">Add Annual Income Source</h3>
+      <p class="muted" style="margin-top:0; font-size:13px;">
+        Enter an annual income source (such as Social Security, Pension, IRA, or Rental Income) that contributes to your total yearly budget.
+      </p>
+      <input id="incEditId" type="hidden">
+      <div class="form-field">
+        <label for="incNameInput">Income Source Name</label>
+        <input id="incNameInput" type="text" placeholder="e.g., Social Security, Pension, IRA">
+      </div>
+      <div class="form-field">
+        <label for="incAmountInput">Annual Amount ($)</label>
+        <input id="incAmountInput" type="text" inputmode="decimal" placeholder="24000.00">
+      </div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button id="btnSaveIncomeSource" class="btn btn-primary" type="button">Save Income Source</button>
+        <button id="btnDeleteIncomeSource" class="btn btn-danger" type="button" style="display:none;">Delete</button>
+        <button id="btnCloseIncomeSource" class="btn btn-outline" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Additional Income (Adds Directly to Year Budget) -->
+  <div id="modalExtraIncome" class="modal-backdrop">
+    <div class="modal-card">
+      <h3 id="modalExtraIncTitle">Add Additional Income</h3>
+      <p class="muted" style="margin-top:0; font-size:13px;">
+        Extra money received during the year (tax refund, bonus, rebate, gift, etc.) adds directly to your Total Annual Budget and Remaining balance.
+      </p>
+      <input id="extEditId" type="hidden">
+      <div class="form-field">
+        <label for="extNameInput">Description / Source</label>
+        <input id="extNameInput" type="text" placeholder="e.g., Tax Refund, Bonus, Rebate">
+      </div>
+      <div class="form-field">
+        <label for="extAmountInput">Amount ($)</label>
+        <input id="extAmountInput" type="text" inputmode="decimal" placeholder="500.00">
+      </div>
+      <div class="form-field">
+        <label for="extMonthInput">Month Received</label>
+        <select id="extMonthInput"></select>
+      </div>
+      <div class="form-field">
+        <label for="extNoteInput">Note (optional)</label>
+        <input id="extNoteInput" type="text" placeholder="Optional details">
+      </div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button id="btnSaveExtraIncome" class="btn btn-primary" type="button">Add to Budget</button>
+        <button id="btnDeleteExtraIncome" class="btn btn-danger" type="button" style="display:none;">Delete</button>
+        <button id="btnCloseExtraIncome" class="btn btn-outline" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Modal: Add / Edit Budget Category (Group/Section first, then Category, then Annual Budget) -->
   <div id="modalCategory" class="modal-backdrop">
@@ -461,6 +627,45 @@
         <button id="btnSaveCategory" class="btn btn-primary" type="button">Save Category</button>
         <button id="btnDeleteCategory" class="btn btn-danger" type="button" style="display:none;">Delete</button>
         <button id="btnCloseCatModal" class="btn btn-outline" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Month Entries / Receipts Log (Add, Subtract, Edit, or Remove Individual Receipts) -->
+  <div id="modalMonthEntries" class="modal-backdrop">
+    <div class="modal-card modal-wide">
+      <h3 id="entriesModalTitle">Receipts &amp; Entries</h3>
+      <p id="entriesModalSubtitle" class="muted" style="margin-top:0; font-size:13px;">
+        View, edit, label, or delete individual amounts added to this month. Any change automatically updates the month total.
+      </p>
+      <input id="entriesCatId" type="hidden">
+
+      <div class="subitems-summary-bar">
+        <div>
+          <span class="k" id="entriesMonthLabel">Current Month Total</span>
+          <span id="entriesMonthTotal" class="v num">$0.00</span>
+        </div>
+        <div style="text-align:right;">
+          <span class="k">Entries</span>
+          <span id="entriesCountBadge" class="v num">0</span>
+        </div>
+      </div>
+
+      <div id="entriesListContainer" class="subitems-list"></div>
+
+      <div class="add-subitem-box">
+        <div class="form-field" style="margin-bottom:6px;">
+          <label>Add or Subtract an Entry (Store / Note Optional)</label>
+        </div>
+        <div class="add-subitem-grid">
+          <input id="newEntryLabel" type="text" placeholder="Optional note (e.g., Trader Joe's, Walmart)">
+          <input id="newEntryAmount" type="text" inputmode="decimal" placeholder="Amount ($)">
+        </div>
+        <div class="btn-row">
+          <button id="btnModalAddEntry" class="btn-quick-add" type="button">+ Add</button>
+          <button id="btnModalSubEntry" class="btn-quick-sub" type="button">− Subtract</button>
+          <button id="btnCloseEntriesModal" class="btn btn-primary btn-sm" type="button" style="margin-left:auto;">Done</button>
+        </div>
       </div>
     </div>
   </div>

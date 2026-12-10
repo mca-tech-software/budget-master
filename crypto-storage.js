@@ -1,5 +1,5 @@
 /**
- * Budget Master v4 — Zero-Knowledge Key-Wrapped Vault
+ * Budget Master v8 — Zero-Knowledge Key-Wrapped Vault
  *
  * Cryptographic Design ("Two Ways In, Never Zero"):
  * - Every financial record in IndexedDB is ALWAYS encrypted with a random 256-bit
@@ -328,9 +328,11 @@ const CryptoStorage = (() => {
           ],
           authenticatorSelection: {
             authenticatorAttachment: 'platform',
-            residentKey: 'preferred',
+            residentKey: 'discouraged',
+            requireResidentKey: false,
             userVerification: 'required'
           },
+          hints: ['client-device'],
           timeout: 60000,
           extensions: { prf: { eval: { first: prfSalt } } }
         }
@@ -349,8 +351,9 @@ const CryptoStorage = (() => {
           publicKey: {
             challenge: assertChallenge,
             rpId,
-            allowCredentials: [{ type: 'public-key', id: new Uint8Array(cred.rawId) }],
+            allowCredentials: [{ type: 'public-key', id: new Uint8Array(cred.rawId), transports: ['internal'] }],
             userVerification: 'required',
+            hints: ['client-device'],
             timeout: 60000,
             extensions: { prf: { eval: { first: prfSalt } } }
           }
@@ -399,8 +402,9 @@ const CryptoStorage = (() => {
       publicKey: {
         challenge,
         rpId: window.location.hostname,
-        allowCredentials: [{ type: 'public-key', id: credId }],
+        allowCredentials: [{ type: 'public-key', id: credId, transports: ['internal'] }],
         userVerification: 'required',
+        hints: ['client-device'],
         timeout: 60000,
         extensions: { prf: { eval: { first: prfSalt } } }
       }

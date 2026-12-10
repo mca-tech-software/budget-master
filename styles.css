@@ -1,4 +1,4 @@
-/* Budget Master v4 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v8 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -1269,3 +1269,335 @@ table.audit-table tr.excluded-row {
 .mini-chip-btn:active {
   transform: scale(0.97);
 }
+
+
+/* Income & Additional Income Strip in Budget View */
+.fiscal-income-bar {
+  margin-top: 10px;
+  padding: 9px 10px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(13, 148, 136, 0.35);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fiscal-income-summary {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fiscal-income-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.fiscal-income-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Income & Extra Income Equation Box (Settings & Modal) */
+.income-equation-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 12px;
+  margin-bottom: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.income-eq-cell .k {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  display: block;
+}
+
+.income-eq-cell .v {
+  font-size: 15px;
+  font-weight: 800;
+  margin-top: 2px;
+  display: block;
+}
+
+.income-sub-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.income-item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.income-item-row {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.income-item-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.income-item-name {
+  font-size: 14px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.income-item-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.income-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.icon-btn-sm {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+}
+
+.icon-btn-sm.danger {
+  border-color: rgba(220, 38, 38, 0.25);
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.icon-btn-sm:active {
+  transform: scale(0.96);
+}
+
+
+/* One-Entry Quick Add / Subtract Accumulator on Category Cards */
+.cat-current-total-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 6px 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 13px;
+}
+
+.cat-current-total-label {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.cat-current-total-val {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.entries-pill-btn {
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.entries-pill-btn:active {
+  transform: scale(0.97);
+}
+
+.quick-entry-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+  flex-wrap: wrap;
+}
+
+.quick-entry-row .entry-input-wrap {
+  min-width: 120px;
+  flex: 1;
+}
+
+.btn-quick-add {
+  min-height: 44px;
+  padding: 0 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(5, 150, 105, 0.35);
+  background: var(--good-bg);
+  color: var(--good);
+  font-size: 13.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.btn-quick-add:active {
+  transform: scale(0.97);
+}
+
+.btn-quick-sub {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(220, 38, 38, 0.3);
+  background: var(--bad-bg);
+  color: var(--bad);
+  font-size: 13.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.btn-quick-sub:active {
+  transform: scale(0.97);
+}
+
+/* Month Entries / Receipts Log Modal */
+.entry-log-row {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.entry-log-top {
+  display: grid;
+  grid-template-columns: 32px 1fr 118px auto;
+  gap: 7px;
+  align-items: center;
+}
+
+.entry-idx-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.entry-label-input {
+  min-height: 38px !important;
+  padding: 6px 9px !important;
+  font-size: 13.5px !important;
+  background: var(--surface) !important;
+}
+
+.entry-amt-input {
+  min-height: 38px !important;
+  padding: 6px 8px 6px 20px !important;
+  font-size: 14px !important;
+  font-weight: 700;
+  background: var(--surface) !important;
+}
+
+.entry-amt-input.is-neg {
+  color: var(--bad);
+}
+
+.entry-amt-input.is-pos {
+  color: var(--good);
+}
+
+
+/* Smart CSV/Excel Importer Preview Enhancements */
+.wiz-subitems-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+  white-space: normal;
+}
+
+.wiz-sub-chip {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.wiz-type-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.wiz-type-cat { background: var(--surface-alt); color: var(--text-muted); }
+.wiz-type-inc { background: var(--accent-soft); color: var(--accent); }
+.wiz-type-ext { background: var(--good-bg); color: var(--good); }
+.wiz-type-ira { background: var(--warn-bg); color: var(--warn); }

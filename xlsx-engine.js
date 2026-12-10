@@ -1,5 +1,5 @@
 /**
- * Budget Master v4 — Zero-Dependency Offline Excel (.xlsx), CSV & TSV Engine
+ * Budget Master v8 — Zero-Dependency Offline Excel (.xlsx), CSV & TSV Engine
  * Parses real .xlsx workbooks (preserving both cached values and raw formulas)
  * and writes formatted 12-column .xlsx workbooks with live =SUM() formulas,
  * 100% client-side with zero external CDN dependencies.
@@ -421,7 +421,8 @@ const XlsxEngine = (() => {
         `<Relationship Id="rId${sheetNum}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${sheetNum}.xml"/>`
       );
 
-      const headers = ['Category', 'Group', 'Annual Budget', ...MONTH_LABELS, 'YTD Spent', 'Remaining'];
+      // Columns: A=Category, B=Group, C=Sub-Item, D=Rollover, E=Annual Budget, F..Q=Jan..Dec, R=YTD Spent, S=Remaining
+      const headers = ['Category', 'Group', 'Sub-Item', 'Rollover', 'Annual Budget', ...MONTH_LABELS, 'YTD Spent', 'Remaining'];
       const rowXmls = [];
 
       let hCells = '';
@@ -431,43 +432,133 @@ const XlsxEngine = (() => {
       });
       rowXmls.push(`<row r="1">${hCells}</row>`);
 
+      let rNum = 2;
       const cats = yearObj.categories || [];
-      cats.forEach((cat, rIdx) => {
-        const rNum = rIdx + 2;
-        let cells = '';
-        cells += `<c r="A${rNum}" t="inlineStr"><is><t>${xmlEscape(cat.name)}</t></is></c>`;
-        cells += `<c r="B${rNum}" t="inlineStr"><is><t>${xmlEscape(cat.group || 'General')}</t></is></c>`;
-        cells += `<c r="C${rNum}" s="2"><v>${((cat.annualBudgetCents || 0) / 100).toFixed(2)}</v></c>`;
+      cats.forEach((cat) => {
+        const subs = Array.isArray(cat.subItems) ? cat.subItems : [];
+        const hasSubs = subs.length > 0;
+        const parentRowNum = rNum;
 
-        MONTHS.forEach((mKey, mIdx) => {
-          const colRef = indexToColLetters(3 + mIdx);
-          const val = cat.monthlyActualsCents ? cat.monthlyActualsCents[mKey] : null;
-          if (val !== null && val !== undefined) {
-            cells += `<c r="${colRef}${rNum}" s="2"><v>${(val / 100).toFixed(2)}</v></c>`;
-          }
+        let pCells = '';
+        pCells += `<c r="A${parentRowNum}" t="inlineStr"${hasSubs ? ' s="1"' : ''}><is><t>${xmlEscape(cat.name)}</t></is></c>`;
+        pCells += `<c r="B${parentRowNum}" t="inlineStr"><is><t>${xmlEscape(cat.group || 'General')}</t></is></c>`;
+        pCells += `<c r="C${parentRowNum}" t="inlineStr"><is><t></t></is></c>`;
+        pCells += `<c r="D${parentRowNum}" t="inlineStr"><is><t>${cat.rollover ? 'Yes' : 'No'}</t></is></c>`;
+        pCells += `<c r="E${parentRowNum}" s="2"><v>${((cat.annualBudgetCents || 0) / 100).toFixed(2)}</v></c>`;
+
+        if (hasSubs) {
+          const firstSubRow = parentRowNum + 1;
+          const lastSubRow = parentRowNum + subs.length;
+          MONTHS.forEach((mKey, mIdx) => {
+            const colRef = indexToColLetters(5 + mIdx);
+            pCells += `<c r="${colRef}${parentRowNum}" s="2"><f>SUM(${colRef}${firstSubRow}:${colRef}${lastSubRow})</f></c>`;
+          });
+        } else {
+          MONTHS.forEach((mKey, mIdx) => {
+            const colRef = indexToColLetters(5 + mIdx);
+            const val = cat.monthlyActualsCents ? cat.monthlyActualsCents[mKey] : null;
+            if (val !== null && val !== undefined) {
+              pCells += `<c r="${colRef}${parentRowNum}" s="2"><v>${(val / 100).toFixed(2)}</v></c>`;
+            }
+          });
+        }
+
+        // Column R (17) = YTD Spent = SUM(F{r}:Q{r})
+        pCells += `<c r="R${parentRowNum}" s="2"><f>SUM(F${parentRowNum}:Q${parentRowNum})</f></c>`;
+        // Column S (18) = Remaining = E{r}-R{r}
+        pCells += `<c r="S${parentRowNum}" s="2"><f>E${parentRowNum}-R${parentRowNum}</f></c>`;
+        rowXmls.push(`<row r="${parentRowNum}">${pCells}</row>`);
+        rNum++;
+
+        // Write sub-item rows directly beneath parent category
+        subs.forEach((sub) => {
+          const subRowNum = rNum;
+          let sCells = '';
+          sCells += `<c r="A${subRowNum}" t="inlineStr"><is><t>${xmlEscape(cat.name)}</t></is></c>`;
+          sCells += `<c r="B${subRowNum}" t="inlineStr"><is><t>${xmlEscape(cat.group || 'General')}</t></is></c>`;
+          sCells += `<c r="C${subRowNum}" t="inlineStr"><is><t>${xmlEscape(sub.name)}</t></is></c>`;
+          sCells += `<c r="D${subRowNum}" t="inlineStr"><is><t></t></is></c>`;
+          MONTHS.forEach((mKey, mIdx) => {
+            const colRef = indexToColLetters(5 + mIdx);
+            const val = sub.monthlyActualsCents ? sub.monthlyActualsCents[mKey] : null;
+            if (val !== null && val !== undefined) {
+              sCells += `<c r="${colRef}${subRowNum}" s="2"><v>${(val / 100).toFixed(2)}</v></c>`;
+            }
+          });
+          sCells += `<c r="R${subRowNum}" s="2"><f>SUM(F${subRowNum}:Q${subRowNum})</f></c>`;
+          rowXmls.push(`<row r="${subRowNum}">${sCells}</row>`);
+          rNum++;
         });
-
-        cells += `<c r="P${rNum}" s="2"><f>SUM(D${rNum}:O${rNum})</f></c>`;
-        cells += `<c r="Q${rNum}" s="2"><f>C${rNum}-P${rNum}</f></c>`;
-        rowXmls.push(`<row r="${rNum}">${cells}</row>`);
       });
 
-      const totalRow = cats.length + 2;
-      const lastDataRow = Math.max(2, cats.length + 1);
-      let tCells = `<c r="A${totalRow}" t="inlineStr" s="1"><is><t>TOTAL</t></is></c>`;
-      for (let cIdx = 2; cIdx <= 16; cIdx++) {
+      const totalRow = rNum;
+      const lastDataRow = Math.max(2, totalRow - 1);
+      let tCells = `<c r="A${totalRow}" t="inlineStr" s="1"><is><t>TOTAL EXPENSES</t></is></c>`;
+      for (let cIdx = 4; cIdx <= 18; cIdx++) {
         const col = indexToColLetters(cIdx);
-        tCells += `<c r="${col}${totalRow}" s="3"><f>SUM(${col}2:${col}${lastDataRow})</f></c>`;
+        // Sum only top-level category rows (where Sub-Item column C is blank) to prevent double-counting sub-items
+        tCells += `<c r="${col}${totalRow}" s="3"><f>SUMIF(C2:C${lastDataRow},"",${col}2:${col}${lastDataRow})</f></c>`;
       }
       rowXmls.push(`<row r="${totalRow}">${tCells}</row>`);
+
+      const incSources = Array.isArray(yearObj.incomeSources) ? yearObj.incomeSources : [];
+      const extraInc = Array.isArray(yearObj.extraIncome) ? yearObj.extraIncome : [];
+      if (incSources.length > 0 || extraInc.length > 0) {
+        let curR = totalRow + 2;
+        rowXmls.push(
+          `<row r="${curR}">` +
+          `<c r="A${curR}" t="inlineStr" s="1"><is><t>ANNUAL INCOME SOURCES</t></is></c>` +
+          `<c r="B${curR}" t="inlineStr" s="1"><is><t>Type</t></is></c>` +
+          `<c r="E${curR}" t="inlineStr" s="1"><is><t>Annual Amount</t></is></c>` +
+          `</row>`
+        );
+        curR++;
+        const firstIncRow = curR;
+        for (const inc of incSources) {
+          rowXmls.push(
+            `<row r="${curR}">` +
+            `<c r="A${curR}" t="inlineStr"><is><t>${xmlEscape(inc.name)}</t></is></c>` +
+            `<c r="B${curR}" t="inlineStr"><is><t>Income</t></is></c>` +
+            `<c r="E${curR}" s="2"><v>${((inc.annualAmountCents || 0) / 100).toFixed(2)}</v></c>` +
+            `</row>`
+          );
+          curR++;
+        }
+        for (const ext of extraInc) {
+          rowXmls.push(
+            `<row r="${curR}">` +
+            `<c r="A${curR}" t="inlineStr"><is><t>${xmlEscape(ext.name)}</t></is></c>` +
+            `<c r="B${curR}" t="inlineStr"><is><t>Extra Income</t></is></c>` +
+            `<c r="E${curR}" s="2"><v>${((ext.amountCents || 0) / 100).toFixed(2)}</v></c>` +
+            `</row>`
+          );
+          curR++;
+        }
+        const lastIncRow = curR - 1;
+        rowXmls.push(
+          `<row r="${curR}">` +
+          `<c r="A${curR}" t="inlineStr" s="1"><is><t>TOTAL INCOME BUDGET</t></is></c>` +
+          `<c r="E${curR}" s="3"><f>SUM(E${firstIncRow}:E${lastIncRow})</f></c>` +
+          `</row>`
+        );
+        curR++;
+        rowXmls.push(
+          `<row r="${curR}">` +
+          `<c r="A${curR}" t="inlineStr" s="1"><is><t>NET REMAINING BUDGET</t></is></c>` +
+          `<c r="E${curR}" s="3"><f>E${curR - 1}-R${totalRow}</f></c>` +
+          `</row>`
+        );
+      }
 
       const sheetXml =
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
         `<cols>` +
-        `<col min="1" max="1" width="26" customWidth="1"/>` +
-        `<col min="2" max="2" width="20" customWidth="1"/>` +
-        `<col min="3" max="17" width="13" customWidth="1"/>` +
+        `<col min="1" max="1" width="24" customWidth="1"/>` +
+        `<col min="2" max="2" width="18" customWidth="1"/>` +
+        `<col min="3" max="3" width="20" customWidth="1"/>` +
+        `<col min="4" max="4" width="10" customWidth="1"/>` +
+        `<col min="5" max="19" width="13" customWidth="1"/>` +
         `</cols>` +
         `<sheetData>${rowXmls.join('')}</sheetData>` +
         `</worksheet>`;
