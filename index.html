@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; font-src 'self'; form-action 'none'; base-uri 'self';" />
+  <meta name="theme-color" content="#0f2942" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="RetireLedger" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <title>RetireLedger — Encrypted Offline Retirement Budget</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- ==================== MANDATORY VAULT GATE (LOCK / FIRST-TIME SETUP) ==================== -->
+  <div id="vaultGateScreen" class="vault-gate">
+    <div class="gate-card">
+      <div class="gate-brand">
+        <img src="./icon.svg" alt="RetireLedger" />
+        <div>
+          <h2>RetireLedger Vault</h2>
+          <p>AES-256-GCM Zero-Knowledge Offline Budget</p>
+        </div>
+      </div>
+
+      <!-- Mode A: First-Time Vault Setup -->
+      <div id="gateSetupPanel" style="display:none;">
+        <div class="security-notice">
+          <strong>Mandatory Encryption Active:</strong> All financial data stored on this device and all exported <code>.vault.json</code> backups are encrypted with AES-256-GCM. There is no cloud server or password recovery—store your Master Password safely.
+        </div>
+        <div class="form-field">
+          <label for="setupPass1">Create Master Password (min 8 characters)</label>
+          <input type="password" id="setupPass1" autocomplete="new-password" placeholder="Enter strong password..." />
+        </div>
+        <div class="form-field">
+          <label for="setupPass2">Confirm Master Password</label>
+          <input type="password" id="setupPass2" autocomplete="new-password" placeholder="Re-enter password..." />
+        </div>
+        <div class="checkbox-row">
+          <input type="checkbox" id="setupSeedSample" checked />
+          <label for="setupSeedSample" style="font-size:13px;">Include sample 2026 retirement budget to explore</label>
+        </div>
+        <div id="gateSetupError" class="gate-error"></div>
+        <button id="btnCreateVault" class="btn btn-primary btn-block" style="margin-top:8px;">🔒 Create Encrypted Vault</button>
+
+        <div class="gate-divider">or restore backup</div>
+        <label class="btn btn-outline btn-block" for="gateRestoreInput">⬆ Restore Encrypted .vault.json</label>
+        <input type="file" id="gateRestoreInput" accept=".json" style="display:none;" />
+      </div>
+
+      <!-- Mode B: Returning User Unlock -->
+      <div id="gateUnlockPanel" style="display:none;">
+        <div id="gateBioSection" style="display:none;">
+          <button id="btnGateBioUnlock" class="bio-hero-btn">
+            <span>👆</span><span>Unlock with Fingerprint / Face ID</span>
+          </button>
+          <div class="gate-divider">or use master password</div>
+        </div>
+
+        <div class="form-field">
+          <label for="unlockPassInput">Master Password</label>
+          <input type="password" id="unlockPassInput" autocomplete="current-password" placeholder="Enter master password..." />
+        </div>
+        <div id="gateUnlockError" class="gate-error"></div>
+        <button id="btnGatePassUnlock" class="btn btn-primary btn-block">🔓 Unlock Vault</button>
+
+        <button id="btnGateForgotReset" class="gate-footer-link">Forgot password? Wipe local vault &amp; start fresh</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top App Bar -->
+  <header class="app-header">
+    <div class="header-row">
+      <div class="brand">
+        <img src="./icon.svg" alt="RetireLedger" class="brand-icon" />
+        <div>
+          <h1>RetireLedger</h1>
+          <span class="brand-sub" id="vaultStatusBadge">AES-256-GCM Encrypted • Offline</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="btnLockHeader" class="pill-btn" title="Lock Vault">🔒 Lock</button>
+        <button id="btnThemeToggle" class="pill-btn" title="Toggle Theme">🌙</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <!-- ==================== VIEW 1: BUDGET ==================== -->
+    <section id="view-budget" class="view-section active">
+      <div class="fiscal-bar">
+        <div class="fiscal-selectors">
+          <div class="select-wrap">
+            <label for="selectYear">Fiscal Year</label>
+            <select id="selectYear"></select>
+          </div>
+          <div class="select-wrap">
+            <label for="selectMonth">Active Month</label>
+            <select id="selectMonth"></select>
+          </div>
+          <div class="select-wrap">
+            <label>&nbsp;</label>
+            <button id="btnAddCategory" class="btn btn-primary btn-sm">+ Category</button>
+          </div>
+        </div>
+
+        <div class="summary-strip" id="budgetSummaryStrip">
+          <div class="summary-tile">
+            <span class="k">Annual Budget</span>
+            <span class="v num" id="sumAnnual">$0.00</span>
+            <span class="sub num" id="sumMonthTarget">Mo target: $0</span>
+          </div>
+          <div class="summary-tile">
+            <span class="k">YTD Spent</span>
+            <span class="v num" id="sumYtd">$0.00</span>
+            <span class="sub num" id="sumMonthActual">Selected mo: $0</span>
+          </div>
+          <div class="summary-tile">
+            <span class="k">Remaining</span>
+            <span class="v num" id="sumRemaining">$0.00</span>
+            <span class="sub num" id="sumYtdPace">YTD pace: $0</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="categoryListContainer"></div>
+    </section>
+
+    <!-- ==================== VIEW 2: CHARTS ==================== -->
+    <section id="view-charts" class="view-section">
+      <div class="panel">
+        <h2>Monthly Budget vs. Actuals (<span id="chartYearLabel1"></span>)</h2>
+        <p class="muted">Compares monthly actual spending against your monthly target pace across all 12 months.</p>
+        <div class="chart-canvas-wrap">
+          <canvas id="canvasMonthlyBars" class="chart-canvas"></canvas>
+        </div>
+        <div class="chart-legend">
+          <span><span class="legend-dot" style="background:#0d9488;"></span>Actual Under/On Pace</span>
+          <span><span class="legend-dot" style="background:#dc2626;"></span>Actual Over Monthly Pace</span>
+          <span><span class="legend-dot" style="background:#64748b;"></span>Monthly Target Line</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Cumulative YTD Burn Curve</h2>
+        <p class="muted">Tracks cumulative spending through the year against your linear annual budget trajectory.</p>
+        <div class="chart-canvas-wrap">
+          <canvas id="canvasYtdCurve" class="chart-canvas"></canvas>
+        </div>
+        <div class="chart-legend">
+          <span><span class="legend-dot" style="background:#0f2942;"></span>Target Cumulative Pace</span>
+          <span><span class="legend-dot" style="background:#059669;"></span>Actual Cumulative Spend</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Top Category Consumption</h2>
+        <p class="muted">YTD percentage consumed per category against its annual allocation.</p>
+        <div id="categoryBarsContainer"></div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: IRA / CASH FLOW ==================== -->
+    <section id="view-ira" class="view-section">
+      <div class="panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <div>
+            <h2>Monthly IRA &amp; Retirement Funding</h2>
+            <p class="muted">Track monthly IRA distributions (Gross, Tax Withholding, Net) against your monthly expense totals.</p>
+          </div>
+          <button id="btnAddFundingSource" class="btn btn-primary btn-sm">+ Source</button>
+        </div>
+
+        <div class="summary-strip" style="margin-top:8px;">
+          <div class="summary-tile">
+            <span class="k">Annual Target</span>
+            <span class="v num" id="iraSumTarget">$0.00</span>
+            <span class="sub num" id="iraSumGrossYtd">YTD Gross: $0</span>
+          </div>
+          <div class="summary-tile">
+            <span class="k">Selected Mo Net</span>
+            <span class="v num" id="iraMonthNet">$0.00</span>
+            <span class="sub num" id="iraMonthExp">Expenses: $0</span>
+          </div>
+          <div class="summary-tile">
+            <span class="k">Monthly Coverage</span>
+            <span class="v num" id="iraMonthCoverage">$0.00</span>
+            <span class="sub" id="iraCoverageLabel">Surplus / Shortfall</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="fundingSourcesContainer"></div>
+    </section>
+
+    <!-- ==================== VIEW 4: EXCEL IMPORT WIZARD ==================== -->
+    <section id="view-import" class="view-section">
+      <div class="panel">
+        <h2>Offline Excel / CSV Importer</h2>
+        <p class="muted">Reads <strong>.xlsx</strong>, <strong>.csv</strong>, or copied Excel cells strictly inside your device memory—zero files ever leave your phone or computer.</p>
+
+        <div class="btn-row">
+          <label class="btn btn-primary" for="excelFileInput">📂 Choose .xlsx / .csv File</label>
+          <input type="file" id="excelFileInput" accept=".xlsx,.csv,.tsv,.txt" style="display:none;" />
+          <button id="btnTogglePaste" class="btn btn-outline">📋 Paste from Excel</button>
+        </div>
+
+        <div id="pasteAreaWrap" style="display:none; margin-top:12px;">
+          <div class="form-field">
+            <label for="excelPasteInput">Copy rows from Excel (including headers) and paste below:</label>
+            <textarea id="excelPasteInput" rows="5" placeholder="Category	Annual Budget	Jan	Feb	Mar ..."></textarea>
+          </div>
+          <button id="btnParsePaste" class="btn btn-accent btn-sm">Parse Pasted Cells</button>
+        </div>
+
+        <!-- Stage 1: Sheet Selection -->
+        <div id="wizardStage1" class="wizard-step" style="display:none;">
+          <h3>Stage 1: Select Workbook Tab &amp; Fiscal Year</h3>
+          <div class="fiscal-selectors" style="grid-template-columns: 1.3fr 1fr;">
+            <div class="select-wrap">
+              <label for="wizSheetSelect">Excel Tab</label>
+              <select id="wizSheetSelect"></select>
+            </div>
+            <div class="select-wrap">
+              <label for="wizYearInput">Target Fiscal Year</label>
+              <input type="text" id="wizYearInput" placeholder="2026" />
+            </div>
+          </div>
+          <div class="select-wrap" style="margin-bottom:8px;">
+            <label for="wizHeaderRow">Header Row Index</label>
+            <select id="wizHeaderRow"></select>
+          </div>
+        </div>
+
+        <!-- Stage 2: Column Auto-Detection -->
+        <div id="wizardStage2" class="wizard-step" style="display:none;">
+          <h3>Stage 2: Verify Column Mapping</h3>
+          <p class="muted">Columns are auto-detected from your headers. Override any column below if your sheet layout differs.</p>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
+            <div class="select-wrap">
+              <label for="wizColCat">Category Name Column</label>
+              <select id="wizColCat"></select>
+            </div>
+            <div class="select-wrap">
+              <label for="wizColAnnual">Annual Budget Column</label>
+              <select id="wizColAnnual"></select>
+            </div>
+          </div>
+          <div class="select-wrap" style="margin-bottom:10px;">
+            <label for="wizColJan">January Start Column (Jan–Dec sequential)</label>
+            <select id="wizColJan"></select>
+          </div>
+          <button id="btnBuildPreview" class="btn btn-outline btn-sm">Refresh Preview &amp; Checksum</button>
+        </div>
+
+        <!-- Stage 3: Sanitization & Reconciliation Checksum -->
+        <div id="wizardStage3" class="wizard-step" style="display:none;">
+          <h3>Stage 3: Formula Audit &amp; Reconciliation</h3>
+          <p class="muted">Rows containing <code>=SUM()</code> / <code>=SUBTOTAL()</code> or total labels are automatically unchecked to prevent double-counting. Verify the totals match your Excel grand total.</p>
+
+          <div class="table-scroll">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>Import</th>
+                  <th>Category</th>
+                  <th>Group</th>
+                  <th>Annual Budget</th>
+                  <th>YTD Actuals</th>
+                  <th>Audit Note</th>
+                </tr>
+              </thead>
+              <tbody id="wizPreviewBody"></tbody>
+            </table>
+          </div>
+
+          <div class="checksum-box">
+            <div>
+              <div style="font-size:11px; color:var(--text-muted); font-weight:700;">RECONCILED ANNUAL BUDGET</div>
+              <div class="num" style="font-size:18px; font-weight:800;" id="wizCheckAnnual">$0.00</div>
+            </div>
+            <div>
+              <div style="font-size:11px; color:var(--text-muted); font-weight:700;">RECONCILED YTD ACTUALS</div>
+              <div class="num" style="font-size:18px; font-weight:800;" id="wizCheckYtd">$0.00</div>
+            </div>
+          </div>
+
+          <div class="checkbox-row" style="margin-top:10px;">
+            <input type="checkbox" id="wizMergeMode" />
+            <label for="wizMergeMode">Merge into existing year (leave unchecked to replace this year's categories)</label>
+          </div>
+
+          <div class="btn-row" style="margin-top:12px;">
+            <button id="btnConfirmImport" class="btn btn-primary">✅ Confirm &amp; Save to Encrypted Vault</button>
+            <button id="btnCancelImport" class="btn btn-outline">Reset</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 5: VAULT & SECURITY ==================== -->
+    <section id="view-vault" class="view-section">
+      <div class="panel">
+        <h2>Encrypted-Only Vault Backups (.vault.json)</h2>
+        <p class="muted">Plain-text JSON exports are disabled by design. Every exported <code>.vault.json</code> file is encrypted with <strong>AES-256-GCM (PBKDF2 250k iterations)</strong> and appears as unreadable ciphertext if opened outside this app.</p>
+        <div class="btn-row">
+          <button id="btnExportEncJson" class="btn btn-primary">🔐 Export Encrypted .vault.json</button>
+          <label class="btn btn-outline" for="jsonImportInput">⬆ Restore .vault.json</label>
+          <input type="file" id="jsonImportInput" accept=".json" style="display:none;" />
+        </div>
+        <div style="margin-top:14px; padding-top:12px; border-top:1px dashed var(--border);">
+          <button id="btnExportXlsx" class="btn btn-outline btn-sm">📊 Export Desktop Excel (.xlsx)</button>
+          <p class="muted" style="margin:6px 0 0; font-size:11.5px;">Note: Standard <code>.xlsx</code> spreadsheets are unencrypted for desktop Excel compatibility. Password-protect the file inside Excel if you archive it.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Fingerprint / Face ID Unlock (WebAuthn PRF)</h2>
+        <p class="muted" id="bioStatusText">Enroll your device's Fingerprint or Face ID to unwrap your vault key locally using the WebAuthn PRF hardware extension. Your Master Password always remains your fallback key.</p>
+        <div class="btn-row">
+          <button id="btnEnableBio" class="btn btn-accent">👆 Enable Fingerprint / Face ID</button>
+          <button id="btnDisableBio" class="btn btn-danger" style="display:none;">Remove Biometric Unlock</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Master Password &amp; Auto-Lock</h2>
+        <p class="muted">Your local IndexedDB ledger is encrypted at rest with a 256-bit AES-GCM Data Encryption Key wrapped by your Master Password. The vault locks automatically after 15 minutes of inactivity.</p>
+        <div class="btn-row">
+          <button id="btnChangeMasterPass" class="btn btn-outline">🔑 Change Master Password</button>
+          <button id="btnLockVaultNow" class="btn btn-outline">🔒 Lock Vault Now</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Fiscal Year Management</h2>
+        <p class="muted">Clone your current year's categories into a new fiscal year, optionally applying an inflation adjustment and carrying over rollover sinking-fund balances.</p>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
+          <div class="form-field" style="margin-bottom:0;">
+            <label for="cloneTargetYear">New Fiscal Year</label>
+            <input type="number" id="cloneTargetYear" placeholder="2027" />
+          </div>
+          <div class="form-field" style="margin-bottom:0;">
+            <label for="cloneInflationPct">Inflation Adjustment (%)</label>
+            <input type="number" step="0.1" id="cloneInflationPct" value="3.0" />
+          </div>
+        </div>
+        <button id="btnCloneYear" class="btn btn-outline btn-block">📅 Clone Current Year to New Year</button>
+      </div>
+
+      <div class="panel">
+        <h2>Testing &amp; Reset</h2>
+        <div class="btn-row">
+          <button id="btnLoadSample" class="btn btn-outline">✨ Load Sample 2026 Budget</button>
+          <button id="btnResetAll" class="btn btn-danger">🗑 Wipe Encrypted Vault</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Bottom Navigation -->
+  <nav class="bottom-nav" aria-label="Main Navigation">
+    <button class="nav-item active" data-view="view-budget"><span class="nav-ic">📋</span><span>Budget</span></button>
+    <button class="nav-item" data-view="view-charts"><span class="nav-ic">📈</span><span>Charts</span></button>
+    <button class="nav-item" data-view="view-ira"><span class="nav-ic">🏦</span><span>IRA / Cash</span></button>
+    <button class="nav-item" data-view="view-import"><span class="nav-ic">📥</span><span>Import</span></button>
+    <button class="nav-item" data-view="view-vault"><span class="nav-ic">🔐</span><span>Vault</span></button>
+  </nav>
+
+  <!-- ==================== MODALS ==================== -->
+  <!-- Add / Edit Category Modal -->
+  <div id="modalCategory" class="modal-backdrop">
+    <div class="modal-card">
+      <h3 id="modalCatTitle">Add Budget Category</h3>
+      <input type="hidden" id="catEditId" />
+      <div class="form-field">
+        <label for="catNameInput">Category Name</label>
+        <input type="text" id="catNameInput" placeholder="e.g., Utilities" />
+      </div>
+      <div class="form-field">
+        <label for="catGroupInput">Group / Section</label>
+        <input type="text" id="catGroupInput" placeholder="e.g., Essential Living" />
+      </div>
+      <div class="form-field">
+        <label for="catAnnualInput">Annual Allocation ($)</label>
+        <input type="number" step="0.01" id="catAnnualInput" placeholder="3600.00" />
+      </div>
+      <div class="checkbox-row">
+        <input type="checkbox" id="catRolloverInput" />
+        <label for="catRolloverInput">Sinking-Fund Rollover (carry unspent balance to next year)</label>
+      </div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button id="btnSaveCategory" class="btn btn-primary">Save Category</button>
+        <button id="btnDeleteCategory" class="btn btn-danger" style="display:none;">Delete</button>
+        <button id="btnCloseCatModal" class="btn btn-outline">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Itemized Bill Adder Modal -->
+  <div id="modalAddBill" class="modal-backdrop">
+    <div class="modal-card">
+      <h3 id="modalBillTitle">Add Bill to Month</h3>
+      <input type="hidden" id="billCatId" />
+      <p class="muted" id="billCurrentInfo"></p>
+      <div class="form-field">
+        <label for="billAmountInput">Bill Amount ($)</label>
+        <input type="number" step="0.01" id="billAmountInput" placeholder="68.20" />
+      </div>
+      <div class="form-field">
+        <label for="billNoteInput">Note / Payee (optional)</label>
+        <input type="text" id="billNoteInput" placeholder="e.g., Gas bill" />
+      </div>
+      <div class="btn-row" style="margin-top:12px;">
+        <button id="btnSaveBill" class="btn btn-primary">+ Add to Month Total</button>
+        <button id="btnCloseBillModal" class="btn btn-outline">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add IRA / Funding Source Modal -->
+  <div id="modalFunding" class="modal-backdrop">
+    <div class="modal-card">
+      <h3 id="modalFundTitle">Add IRA / Funding Source</h3>
+      <input type="hidden" id="fundEditId" />
+      <div class="form-field">
+        <label for="fundNameInput">Source Name</label>
+        <input type="text" id="fundNameInput" placeholder="e.g., Traditional IRA Distribution" />
+      </div>
+      <div class="form-field">
+        <label for="fundTypeInput">Account Type</label>
+        <select id="fundTypeInput">
+          <option value="ira_traditional">Traditional IRA (Taxable)</option>
+          <option value="ira_roth">Roth IRA (Tax-Free)</option>
+          <option value="social_security">Social Security / Pension</option>
+          <option value="brokerage">Taxable Brokerage / Other</option>
+        </select>
+      </div>
+      <div class="form-field">
+        <label for="fundTargetInput">Annual Target / RMD ($)</label>
+        <input type="number" step="0.01" id="fundTargetInput" placeholder="48000.00" />
+      </div>
+      <div class="form-field">
+        <label for="fundTaxInput">Default Tax Withholding (%)</label>
+        <input type="number" step="0.1" id="fundTaxInput" value="15" />
+      </div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button id="btnSaveFund" class="btn btn-primary">Save Source</button>
+        <button id="btnDeleteFund" class="btn btn-danger" style="display:none;">Delete</button>
+        <button id="btnCloseFundModal" class="btn btn-outline">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Generic Passphrase / Password Action Modal -->
+  <div id="modalPassphrase" class="modal-backdrop">
+    <div class="modal-card">
+      <h3 id="passModalTitle">Enter Passphrase</h3>
+      <p class="muted" id="passModalDesc"></p>
+      <div class="form-field">
+        <label id="passLabel1" for="passphraseInput">Passphrase</label>
+        <input type="password" id="passphraseInput" autocomplete="current-password" placeholder="Enter passphrase..." />
+      </div>
+      <div class="form-field" id="passField2Wrap" style="display:none;">
+        <label id="passLabel2" for="passphraseInput2">New Passphrase (min 8 characters)</label>
+        <input type="password" id="passphraseInput2" autocomplete="new-password" placeholder="Enter new passphrase..." />
+      </div>
+      <div id="passErrorMsg" style="color:var(--bad); font-size:13px; margin-bottom:10px; display:none;"></div>
+      <div class="btn-row">
+        <button id="btnConfirmPass" class="btn btn-primary">Confirm</button>
+        <button id="btnCancelPass" class="btn btn-outline">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="./crypto-storage.js"></script>
+  <script src="./xlsx-engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
