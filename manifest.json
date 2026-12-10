@@ -1,11 +1,12 @@
 {
-  "name": "RetireLedger — Offline Retirement Budget",
-  "short_name": "RetireLedger",
-  "description": "100% offline, zero-network retirement budget tracker with Excel import/export, JSON vault backups, and AES-256-GCM encryption.",
+  "id": "./",
+  "name": "Budget Master",
+  "short_name": "Budget Master",
+  "description": "100% offline, zero-network budget tracker with category sub-items, Excel import/export, encrypted .vault.json backups, and AES-256-GCM encryption.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "background_color": "#0f172a",
   "theme_color": "#0f2942",
   "icons": [

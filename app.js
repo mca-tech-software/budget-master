@@ -1,10 +1,13 @@
 /**
- * RetireLedger v2.0 — Main Application Controller
+ * Budget Master v3 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
+ * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  */
-
 (() => {
   'use strict';
+
+  const BUILD_ID_META = document.getElementById('appBuildId');
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '3';
 
   const MONTHS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'];
   const MONTH_NAMES = [
@@ -13,10 +16,19 @@
   ];
   const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+  function getCurrentMonthKey() {
+    return String(new Date().getMonth() + 1).padStart(2, '0');
+  }
+
   let state = null;
-  let activeYear = '2026';
-  let activeMonth = '12';
+  let activeYear = String(new Date().getFullYear());
+  let activeMonth = getCurrentMonthKey();
   const expandedCards = new Set();
+
+  // Service worker update tracking
+  let swRegistration = null;
+  let waitingWorker = null;
+  let isReloadingForUpdate = false;
 
   // Import wizard ephemeral state
   let wizWorkbook = null;
@@ -59,21 +71,18 @@
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(el._t);
-    el._t = setTimeout(() => el.classList.remove('show'), 3000);
+    el._t = setTimeout(() => el.classList.remove('show'), 3200);
   }
 
   function parseMathExpressionToCents(raw) {
     const s = String(raw ?? '').trim();
     if (s === '') return { cents: null, expr: null };
-
     const stripped = s.replace(/^=/, '').replace(/[$,\s]/g, '');
     if (!/^[+-]?\d+(\.\d+)?([+-]\d+(\.\d+)?)*$/.test(stripped)) {
       return { error: 'Enter a valid number or +/- expression (e.g., =142.50+68.20)' };
     }
-
     const matches = stripped.match(/[+-]?\d+(\.\d+)?/g);
     if (!matches) return { cents: null, expr: null };
-
     let totalCents = 0;
     for (const tok of matches) {
       totalCents += Math.round(Number(tok) * 100);
@@ -90,29 +99,74 @@
       .replace(/"/g, '&quot;');
   }
 
+  function createEmptyMonthMap() {
+    const m = {};
+    for (const k of MONTHS) m[k] = null;
+    return m;
+  }
+
+  // ---- Sub-Items Roll-Up Engine ----
+  function getCategorySubItems(cat) {
+    if (!Array.isArray(cat.subItems)) cat.subItems = [];
+    return cat.subItems;
+  }
+
+  function syncCategoryFromSubItems(cat) {
+    const subs = getCategorySubItems(cat);
+    if (subs.length === 0) return;
+    if (!cat.monthlyActualsCents) cat.monthlyActualsCents = createEmptyMonthMap();
+    for (const mk of MONTHS) {
+      let sum = 0;
+      let hasAny = false;
+      for (const sub of subs) {
+        const v = sub.monthlyActualsCents ? sub.monthlyActualsCents[mk] : null;
+        if (v !== null && v !== undefined) {
+          sum += v;
+          hasAny = true;
+        }
+      }
+      cat.monthlyActualsCents[mk] = hasAny ? sum : null;
+    }
+  }
+
+  function computeSubItemYtd(sub, monthKey) {
+    const mIdx = MONTHS.indexOf(monthKey);
+    const actuals = sub.monthlyActualsCents || {};
+    let ytd = 0;
+    let total = 0;
+    for (let i = 0; i < 12; i++) {
+      const v = actuals[MONTHS[i]];
+      if (v !== null && v !== undefined) {
+        total += v;
+        if (i <= mIdx) ytd += v;
+      }
+    }
+    return { ytd, total };
+  }
+
   // ---- Sample / Empty State Factories ----
   function createEmptyState() {
     const yr = String(new Date().getFullYear());
     return {
-      schemaVersion: '2.0.0',
+      schemaVersion: APP_VERSION,
       exportedAt: new Date().toISOString(),
       currency: 'USD',
       theme: localStorage.getItem('rl_theme') || 'light',
       years: {
-        [yr]: { label: `${yr} Retirement Budget`, categories: [], fundingSources: [] }
+        [yr]: { label: `${yr} Budget`, categories: [], fundingSources: [] }
       }
     };
   }
 
   function createSampleState() {
-    return {
-      schemaVersion: '2.0.0',
+    const sample = {
+      schemaVersion: APP_VERSION,
       exportedAt: new Date().toISOString(),
       currency: 'USD',
       theme: localStorage.getItem('rl_theme') || 'light',
       years: {
         '2026': {
-          label: '2026 Retirement Budget',
+          label: '2026 Budget',
           categories: [
             {
               id: 'cat_utilities',
@@ -121,11 +175,36 @@
               annualBudgetCents: 360000,
               rollover: false,
               monthlyActualsCents: {
-                '01': 34500, '02': 32000, '03': 27500, '04': 24000,
-                '05': 23500, '06': 28000, '07': 31000, '08': 32500,
-                '09': 26000, '10': 24500, '11': 29000, '12': null
+                '01': 34500, '02': 32000, '03': 27500, '04': 24000, '05': 23500, '06': 28000,
+                '07': 31000, '08': 32500, '09': 26000, '10': 24500, '11': 29000, '12': null
               },
-              notes: { '12': 'Enter December electric + gas to verify annual budget' }
+              subItems: [
+                {
+                  id: 'sub_power',
+                  name: 'Power',
+                  monthlyActualsCents: {
+                    '01': 14500, '02': 13000, '03': 11500, '04': 10000, '05': 10500, '06': 15000,
+                    '07': 18000, '08': 19500, '09': 13000, '10': 11000, '11': 12500, '12': null
+                  }
+                },
+                {
+                  id: 'sub_gas',
+                  name: 'Natural Gas',
+                  monthlyActualsCents: {
+                    '01': 11500, '02': 10500, '03': 7500, '04': 5500, '05': 4500, '06': 4500,
+                    '07': 4500, '08': 4500, '09': 4500, '10': 5000, '11': 8000, '12': null
+                  }
+                },
+                {
+                  id: 'sub_phone',
+                  name: 'Phone & Internet',
+                  monthlyActualsCents: {
+                    '01': 8500, '02': 8500, '03': 8500, '04': 8500, '05': 8500, '06': 8500,
+                    '07': 8500, '08': 8500, '09': 8500, '10': 8500, '11': 8500, '12': null
+                  }
+                }
+              ],
+              notes: { '12': 'Tap Sub-Items to enter December Power, Natural Gas, and Phone & Internet' }
             },
             {
               id: 'cat_groceries',
@@ -134,10 +213,10 @@
               annualBudgetCents: 780000,
               rollover: false,
               monthlyActualsCents: {
-                '01': 61000, '02': 59500, '03': 64000, '04': 62000,
-                '05': 66500, '06': 63000, '07': 65000, '08': 64200,
-                '09': 61800, '10': 65500, '11': 71000, '12': null
+                '01': 61000, '02': 59500, '03': 64000, '04': 62000, '05': 66500, '06': 63000,
+                '07': 65000, '08': 64200, '09': 61800, '10': 65500, '11': 71000, '12': null
               },
+              subItems: [],
               notes: {}
             },
             {
@@ -147,10 +226,10 @@
               annualBudgetCents: 660000,
               rollover: false,
               monthlyActualsCents: {
-                '01': 54000, '02': 54000, '03': 58500, '04': 54000,
-                '05': 54000, '06': 61200, '07': 54000, '08': 54000,
-                '09': 56000, '10': 54000, '11': 54000, '12': null
+                '01': 54000, '02': 54000, '03': 58500, '04': 54000, '05': 54000, '06': 61200,
+                '07': 54000, '08': 54000, '09': 56000, '10': 54000, '11': 54000, '12': null
               },
+              subItems: [],
               notes: {}
             },
             {
@@ -160,10 +239,10 @@
               annualBudgetCents: 540000,
               rollover: false,
               monthlyActualsCents: {
-                '01': 0, '02': 0, '03': 0, '04': 180000,
-                '05': 0, '06': 90000, '07': 0, '08': 0,
-                '09': 0, '10': 180000, '11': 0, '12': null
+                '01': 0, '02': 0, '03': 0, '04': 180000, '05': 0, '06': 90000,
+                '07': 0, '08': 0, '09': 0, '10': 180000, '11': 0, '12': null
               },
+              subItems: [],
               notes: { '04': 'First half property tax', '10': 'Second half property tax' }
             },
             {
@@ -173,10 +252,10 @@
               annualBudgetCents: 480000,
               rollover: true,
               monthlyActualsCents: {
-                '01': 0, '02': 18500, '03': 0, '04': 42000,
-                '05': 85000, '06': 0, '07': 25000, '08': 0,
-                '09': 64000, '10': 15000, '11': 0, '12': null
+                '01': 0, '02': 18500, '03': 0, '04': 42000, '05': 85000, '06': 0,
+                '07': 25000, '08': 0, '09': 64000, '10': 15000, '11': 0, '12': null
               },
+              subItems: [],
               notes: {}
             },
             {
@@ -186,10 +265,10 @@
               annualBudgetCents: 600000,
               rollover: true,
               monthlyActualsCents: {
-                '01': 12000, '02': 0, '03': 85000, '04': 34000,
-                '05': 0, '06': 142000, '07': 68000, '08': 21000,
-                '09': 95000, '10': 45000, '11': 32000, '12': null
+                '01': 12000, '02': 0, '03': 85000, '04': 34000, '05': 0, '06': 142000,
+                '07': 68000, '08': 21000, '09': 95000, '10': 45000, '11': 32000, '12': null
               },
+              subItems: [],
               notes: {}
             }
           ],
@@ -219,18 +298,13 @@
         }
       }
     };
-  }
-
-  function createEmptyMonthMap() {
-    const m = {};
-    for (const k of MONTHS) m[k] = null;
-    return m;
+    return sample;
   }
 
   function ensureYearObj(yr) {
     if (!state.years) state.years = {};
     if (!state.years[yr]) {
-      state.years[yr] = { label: `${yr} Retirement Budget`, categories: [], fundingSources: [] };
+      state.years[yr] = { label: `${yr} Budget`, categories: [], fundingSources: [] };
     }
     if (!Array.isArray(state.years[yr].categories)) state.years[yr].categories = [];
     if (!Array.isArray(state.years[yr].fundingSources)) state.years[yr].fundingSources = [];
@@ -243,7 +317,6 @@
     const mNum = mIdx + 1;
     const annual = cat.annualBudgetCents || 0;
     const monthlyTarget = Math.round(annual / 12);
-
     const actuals = cat.monthlyActualsCents || {};
     const monthActual = actuals[monthKey];
 
@@ -258,9 +331,8 @@
     }
 
     const ytdTarget = mNum === 12 ? annual : Math.round((annual * mNum) / 12);
-    const monthlyVariance = monthActual !== null && monthActual !== undefined
-      ? monthlyTarget - monthActual
-      : null;
+    const monthlyVariance =
+      monthActual !== null && monthActual !== undefined ? monthlyTarget - monthActual : null;
     const ytdVariance = ytdTarget - ytdActual;
     const remainingAnnual = annual - totalYearActual;
     const monthsLeft = 12 - mNum;
@@ -282,9 +354,66 @@
     };
   }
 
+  // ---- PWA Update Detection & Banner ----
+  function showUpdateBanner(worker) {
+    waitingWorker = worker;
+    const banner = $('updateBanner');
+    if (banner) banner.classList.add('show');
+  }
+
+  function registerServiceWorkerUpdates() {
+    if (!('serviceWorker' in navigator)) return;
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (isReloadingForUpdate) return;
+      isReloadingForUpdate = true;
+      window.location.reload();
+    });
+
+    navigator.serviceWorker
+      .register('./sw.js')
+      .then((reg) => {
+        swRegistration = reg;
+
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          showUpdateBanner(reg.waiting);
+        }
+
+        reg.addEventListener('updatefound', () => {
+          const newWorker = reg.installing;
+          if (!newWorker) return;
+          newWorker.addEventListener('statechange', () => {
+            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+              showUpdateBanner(newWorker);
+            }
+          });
+        });
+
+        reg.update().catch(() => {});
+      })
+      .catch((err) => console.warn('SW register:', err));
+
+    // Re-check for updates whenever returning to the app on mobile
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && swRegistration) {
+        swRegistration.update().catch(() => {});
+      }
+    });
+  }
+
+  function checkBuildIdTransition() {
+    const prevBuild = localStorage.getItem('bm_last_build_id');
+    localStorage.setItem('bm_last_build_id', APP_VERSION);
+    if (prevBuild && prevBuild !== APP_VERSION) {
+      setTimeout(() => showToast(`Budget Master updated to v${APP_VERSION}`), 500);
+    }
+  }
+
   // ---- Vault Gate & Security Lifecycle ----
   async function persistState() {
     if (!state || !CryptoStorage.isUnlocked()) return;
+    state.schemaVersion = APP_VERSION;
     state.exportedAt = new Date().toISOString();
     try {
       await CryptoStorage.saveState(state);
@@ -328,18 +457,70 @@
   function hideGateAndEnterApp(loadedData) {
     state = loadedData;
     const yrs = Object.keys(state.years || {}).sort();
-    activeYear = yrs[yrs.length - 1] || '2026';
+    const curYr = String(new Date().getFullYear());
+    activeYear = yrs.includes(curYr) ? curYr : (yrs[yrs.length - 1] || curYr);
+    activeMonth = getCurrentMonthKey();
     $('vaultGateScreen').classList.add('hidden');
     renderAll();
     resetInactivityTimer();
   }
 
+  function clearCanvas(canvas) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function resetImportWizardUI() {
+    wizWorkbook = null;
+    wizParsedRows = [];
+    $('wizardStage1').style.display = 'none';
+    $('wizardStage2').style.display = 'none';
+    $('wizardStage3').style.display = 'none';
+    $('wizPreviewBody').innerHTML = '';
+    $('wizCheckAnnual').textContent = '$0.00';
+    $('wizCheckYtd').textContent = '$0.00';
+    $('excelPasteInput').value = '';
+    $('wizMergeMode').checked = false;
+    $('wizDuplicateWrap').style.display = 'none';
+    $('wizDuplicateAction').value = 'skip';
+  }
+
   function lockVaultToGate() {
     const hadBio = CryptoStorage.hasBiometricEnrolled();
     CryptoStorage.lockNow();
+    clearTimeout(inactivityTimer);
     state = null;
+    expandedCards.clear();
+
     $('categoryListContainer').innerHTML = '';
     $('fundingSourcesContainer').innerHTML = '';
+    $('categoryBarsContainer').innerHTML = '';
+    $('subItemsListContainer').innerHTML = '';
+    clearCanvas($('canvasMonthlyBars'));
+    clearCanvas($('canvasYtdCurve'));
+
+    $('sumAnnual').textContent = '$0.00';
+    $('sumMonthTarget').textContent = 'Mo target: $0';
+    $('sumYtd').textContent = '$0.00';
+    $('sumMonthActual').textContent = 'Selected mo: $0';
+    $('sumRemaining').textContent = '$0.00';
+    $('sumYtdPace').textContent = 'YTD pace: $0';
+    $('iraSumTarget').textContent = '$0.00';
+    $('iraSumGrossYtd').textContent = 'YTD Gross: $0';
+    $('iraMonthNet').textContent = '$0.00';
+    $('iraMonthExp').textContent = 'Expenses: $0';
+    $('iraMonthCoverage').textContent = '$0.00';
+    $('iraCoverageLabel').textContent = 'Surplus / Shortfall';
+
+    resetImportWizardUI();
+
+    ['modalCategory', 'modalSubItems', 'modalFunding', 'modalPassphrase'].forEach((id) => {
+      const m = $(id);
+      if (m) m.classList.remove('open');
+    });
+    passModalCallback = null;
+
     showGateUnlock(hadBio);
   }
 
@@ -348,12 +529,15 @@
     $('vaultStatusBadge').textContent = bioEnrolled
       ? 'AES-256-GCM + Biometric • Offline'
       : 'AES-256-GCM Encrypted • Offline';
-
+    const verEl = $('appVersionDisplay');
+    if (verEl) verEl.textContent = `v${APP_VERSION}`;
+    const bidEl = $('appBuildIdDisplay');
+    if (bidEl) bidEl.textContent = APP_VERSION;
     $('btnEnableBio').style.display = bioEnrolled ? 'none' : 'inline-flex';
     $('btnDisableBio').style.display = bioEnrolled ? 'inline-flex' : 'none';
     $('bioStatusText').textContent = bioEnrolled
       ? 'Active: Fingerprint / Face ID is enrolled via WebAuthn PRF and wraps a hardware-bound copy of your vault key. Your Master Password remains active as your recovery fallback.'
-      : 'Enroll your device\'s Fingerprint or Face ID to unwrap your vault key locally using the WebAuthn PRF hardware extension. Your Master Password always remains your fallback key.';
+      : "Enroll your device's Fingerprint or Face ID to unwrap your vault key locally using the WebAuthn PRF hardware extension. Your Master Password always remains your fallback key.";
   }
 
   // ---- Rendering: Fiscal Bar & Budget View ----
@@ -363,19 +547,18 @@
       activeYear = years[years.length - 1] || String(new Date().getFullYear());
       ensureYearObj(activeYear);
     }
-
     const selY = $('selectYear');
     selY.innerHTML = Object.keys(state.years)
       .sort()
-      .map((y) => `<option value="${escapeHtml(y)}" ${y === activeYear ? 'selected' : ''}>${escapeHtml(y)}</option>`)
+      .map((y) => `<option value="${escapeHtml(y)}"${y === activeYear ? ' selected' : ''}>${escapeHtml(y)}</option>`)
       .join('');
 
     const selM = $('selectMonth');
     selM.innerHTML = MONTHS.map(
-      (m, i) => `<option value="${m}" ${m === activeMonth ? 'selected' : ''}>${MONTH_NAMES[i]}</option>`
+      (m, i) => `<option value="${m}"${m === activeMonth ? ' selected' : ''}>${MONTH_NAMES[i]}</option>`
     ).join('');
 
-    $('cloneTargetYear').value = String((parseInt(activeYear, 10) || 2026) + 1);
+    $('cloneTargetYear').value = String((parseInt(activeYear, 10) || new Date().getFullYear()) + 1);
   }
 
   function renderBudgetView() {
@@ -385,7 +568,6 @@
     const mLabel = MONTH_NAMES[mIdx];
 
     let sumAnnual = 0, sumYtd = 0, sumTotalYear = 0, sumMonthActual = 0, sumYtdTarget = 0;
-
     for (const cat of cats) {
       const met = computeCategoryMetrics(cat, activeMonth);
       sumAnnual += met.annual;
@@ -413,11 +595,7 @@
 
     const container = $('categoryListContainer');
     if (cats.length === 0) {
-      container.innerHTML = `
-        <div class="panel empty-state">
-          <p>No budget categories for ${escapeHtml(activeYear)} yet.</p>
-          <p style="font-size:13px;">Tap <strong>+ Category</strong> above, import your Excel file in the <strong>Import</strong> tab, or load the sample budget in <strong>Vault</strong>.</p>
-        </div>`;
+      container.innerHTML = `<div class="panel empty-state"><p>No budget categories for ${escapeHtml(activeYear)} yet.</p><p>Tap <strong>+ Category</strong> above, import your Excel file or load the sample budget in <strong>Settings (⚙️)</strong>.</p></div>`;
       return;
     }
 
@@ -431,18 +609,16 @@
     let html = '';
     for (const [groupName, groupCats] of groups.entries()) {
       const gAnnual = groupCats.reduce((s, c) => s + (c.annualBudgetCents || 0), 0);
-      html += `<div class="group-heading"><span>${escapeHtml(groupName)}</span><span class="num">${formatCents(gAnnual)} / yr</span></div>`;
+      html += `<div class="group-heading"><span>${escapeHtml(groupName)}</span><span class="num">${formatCents(gAnnual)} / yr</span></div><div class="group-cards-grid">`;
 
       for (const cat of groupCats) {
+        const subs = getCategorySubItems(cat);
+        const hasSubs = subs.length > 0;
         const met = computeCategoryMetrics(cat, activeMonth);
         const isOpen = expandedCards.has(cat.id);
         const fillClass = met.pctUsed > 100 ? 'fill-bad' : met.pctUsed >= 85 ? 'fill-warn' : 'fill-good';
         const barW = Math.min(100, Math.max(0, met.pctUsed)).toFixed(1);
-
-        const inputVal =
-          met.monthActual !== null && met.monthActual !== undefined
-            ? (met.monthActual / 100).toFixed(2)
-            : '';
+        const inputVal = met.monthActual !== null && met.monthActual !== undefined ? (met.monthActual / 100).toFixed(2) : '';
 
         let moPill = `<span class="v-pill v-neutral">${MONTH_SHORT[mIdx]}: Not entered</span>`;
         if (met.monthlyVariance !== null) {
@@ -457,89 +633,121 @@
 
         const remCls = met.remainingAnnual >= 0 ? 'v-neutral' : 'v-bad';
         const remPill = `<span class="v-pill ${remCls} num">Left: ${formatCents(met.remainingAnnual)}</span>`;
-
-        const adjPill =
-          met.adjustedMonthlyAllowance !== null
-            ? `<span class="v-pill v-neutral num">Adj/mo: ${formatCents(met.adjustedMonthlyAllowance)}</span>`
-            : '';
+        const adjPill = met.adjustedMonthlyAllowance !== null
+          ? `<span class="v-pill v-neutral num">Adj/mo: ${formatCents(met.adjustedMonthlyAllowance)}</span>`
+          : '';
 
         const currentNote = cat.notes && cat.notes[activeMonth] ? cat.notes[activeMonth] : '';
+
+        const subBtnLabel = hasSubs ? `Sub-Items (${subs.length})` : 'Sub-Items';
+        const subNamesPreview = hasSubs
+          ? subs.slice(0, 3).map((s) => escapeHtml(s.name)).join(', ') + (subs.length > 3 ? ` +${subs.length - 3}` : '')
+          : '';
 
         let drawerHtml = '';
         if (isOpen) {
           const cells = MONTHS.map((mk, idx) => {
             const v = cat.monthlyActualsCents ? cat.monthlyActualsCents[mk] : null;
-            const isAct = mk === activeMonth ? 'active-month' : '';
-            return `
-              <div class="m-cell ${isAct}" data-jump-month="${mk}">
-                <span class="ml">${MONTH_SHORT[idx]}</span>
-                <span class="mv num">${v !== null && v !== undefined ? formatCents(v) : '—'}</span>
-              </div>`;
+            const isAct = mk === activeMonth ? ' active-month' : '';
+            return `<button type="button" class="m-cell${isAct}" data-jump-month="${mk}"><span class="ml">${MONTH_SHORT[idx]}</span><span class="mv num">${v !== null && v !== undefined ? formatCents(v) : '—'}</span></button>`;
           }).join('');
 
           drawerHtml = `
             <div class="audit-drawer">
-              <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--text-muted);">
+              <div class="drawer-header">
                 <span>12-Month Audit Trail (tap any month to jump)</span>
                 <span class="num">${met.pctUsed.toFixed(1)}% used</span>
               </div>
               <div class="month-grid-12">${cells}</div>
-              ${currentNote ? `<div style="margin-top:8px; font-size:12px; color:var(--text-muted);">📝 <strong>${mLabel} note:</strong> ${escapeHtml(currentNote)}</div>` : ''}
+              ${currentNote ? `<div class="drawer-note">📝 ${mLabel} note: ${escapeHtml(currentNote)}</div>` : ''}
               <div class="drawer-actions">
-                <button class="btn btn-outline btn-sm" data-edit-cat="${cat.id}">✏ Edit Category</button>
-                <button class="btn btn-outline btn-sm" data-clear-month="${cat.id}">Clear ${MONTH_SHORT[mIdx]}</button>
+                <button type="button" class="btn btn-outline btn-sm" data-open-subitems="${cat.id}">📂 Manage Sub-Items</button>
+                <button type="button" class="btn btn-outline btn-sm" data-edit-cat="${cat.id}">✏ Edit Category</button>
+                <button type="button" class="btn btn-outline btn-sm" data-clear-month="${cat.id}">Clear ${MONTH_SHORT[mIdx]}</button>
               </div>
             </div>`;
         }
 
         html += `
-          <article class="cat-card" data-cat-id="${cat.id}">
+          <div class="cat-card">
             <div class="cat-top">
               <div class="cat-title-wrap">
-                <h3 class="cat-name">
-                  ${escapeHtml(cat.name)}
-                  ${cat.rollover ? '<span class="badge-mini">Rollover</span>' : ''}
-                </h3>
-                <div class="cat-meta num">
-                  Annual: ${formatCents(met.annual)} • Mo target: ${formatCents(met.monthlyTarget)} • YTD: ${formatCents(met.ytdActual)}
-                </div>
+                <h3 class="cat-name">${escapeHtml(cat.name)}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${hasSubs ? ` <span class="badge-mini">${subs.length} sub-items</span>` : ''}</h3>
+                <div class="cat-meta num">Annual: ${formatCents(met.annual)} • Mo target: ${formatCents(met.monthlyTarget)} • YTD: ${formatCents(met.ytdActual)}</div>
               </div>
-              <button class="icon-btn" data-toggle-drawer="${cat.id}" aria-label="12-month audit" title="12-month audit">
-                ${isOpen ? '▲' : '▼'}
-              </button>
+              <button type="button" class="icon-btn" data-toggle-drawer="${cat.id}" aria-label="Toggle 12-month audit">${isOpen ? '▲' : '▼'}</button>
             </div>
-
             <div class="month-entry-row">
               <div class="entry-input-wrap">
                 <span class="entry-prefix">$</span>
-                <input
-                  type="text"
-                  inputmode="decimal"
-                  class="month-input num"
-                  data-month-input="${cat.id}"
-                  value="${inputVal}"
-                  placeholder="${mLabel} actual (or =142.50+68.20)"
-                />
+                <input type="text" class="month-input num${hasSubs ? ' rollup-readonly' : ''}" inputmode="decimal" data-month-input="${cat.id}" value="${escapeHtml(inputVal)}" placeholder="${hasSubs ? `Tap Sub-Items for ${MONTH_SHORT[mIdx]}` : `${MONTH_SHORT[mIdx]} actual (or =120+45)`}"${hasSubs ? ` readonly data-open-subitems="${cat.id}"` : ''}>
               </div>
-              <button class="icon-btn" data-add-bill="${cat.id}" title="Add itemized bill to ${mLabel}">+ Bill</button>
+              <button type="button" class="icon-btn" data-open-subitems="${cat.id}" title="Open sub-items breakdown">${subBtnLabel}</button>
             </div>
-
+            ${hasSubs ? `<div class="subitem-hint"><span>Rolled up from: ${subNamesPreview}</span></div>` : ''}
             <div class="progress-track">
-              <div class="progress-fill ${fillClass}" style="width:${barW}%"></div>
+              <div class="progress-fill ${fillClass}" style="width:${barW}%;"></div>
             </div>
-
-            <div class="variance-row">
-              ${moPill}
-              ${ytdPill}
-              ${remPill}
-              ${adjPill}
-            </div>
+            <div class="variance-row">${moPill}${ytdPill}${remPill}${adjPill}</div>
             ${drawerHtml}
-          </article>`;
+          </div>`;
       }
+      html += `</div>`;
+    }
+    container.innerHTML = html;
+  }
+
+  // ---- Sub-Items Breakdown Window (Modal) ----
+  function openSubItemsModal(catId) {
+    const cat = ensureYearObj(activeYear).categories.find((c) => c.id === catId);
+    if (!cat) return;
+    $('subItemsCatId').value = cat.id;
+    $('newSubItemName').value = '';
+    $('newSubItemAmount').value = '';
+    renderSubItemsModal(cat);
+    $('modalSubItems').classList.add('open');
+  }
+
+  function renderSubItemsModal(cat) {
+    const mIdx = MONTHS.indexOf(activeMonth);
+    const mLabel = MONTH_NAMES[mIdx];
+    const subs = getCategorySubItems(cat);
+
+    $('subItemsModalTitle').textContent = `${cat.name} — ${mLabel} ${activeYear}`;
+    $('subItemsMonthLabel').textContent = `${mLabel} Total (Rolled Up)`;
+
+    const monthVal = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
+    $('subItemsMonthTotal').textContent = monthVal !== null && monthVal !== undefined ? formatCents(monthVal) : '$0.00';
+    $('subItemsCountBadge').textContent = String(subs.length);
+
+    const listEl = $('subItemsListContainer');
+    if (subs.length === 0) {
+      listEl.innerHTML = `<div class="empty-state" style="padding:16px 8px;">No sub-items yet for <strong>${escapeHtml(cat.name)}</strong>.<br>Add individual items below (e.g., Power, Phone, Water) and they will automatically fold up into the ${escapeHtml(cat.name)} total.</div>`;
+      return;
     }
 
-    container.innerHTML = html;
+    listEl.innerHTML = subs
+      .map((sub) => {
+        const curVal = sub.monthlyActualsCents ? sub.monthlyActualsCents[activeMonth] : null;
+        const valStr = curVal !== null && curVal !== undefined ? (curVal / 100).toFixed(2) : '';
+        const stats = computeSubItemYtd(sub, activeMonth);
+        return `
+          <div class="subitem-row">
+            <div class="subitem-row-top">
+              <input type="text" class="subitem-name-input" data-sub-name="${sub.id}" value="${escapeHtml(sub.name)}" aria-label="Sub-item name" placeholder="Sub-item name">
+              <div class="subitem-amt-wrap">
+                <span class="entry-prefix" style="left:8px;">$</span>
+                <input type="text" class="subitem-amt-input num" inputmode="decimal" data-sub-amt="${sub.id}" value="${escapeHtml(valStr)}" aria-label="${escapeHtml(sub.name)} ${mLabel} amount" placeholder="0.00">
+              </div>
+              <button type="button" class="subitem-del-btn" data-sub-del="${sub.id}" title="Delete sub-item">🗑</button>
+            </div>
+            <div class="subitem-meta num">
+              <span>${MONTH_SHORT[mIdx]}: ${curVal !== null && curVal !== undefined ? formatCents(curVal) : 'Not entered'}</span>
+              <span>YTD (${MONTH_SHORT[mIdx]}): ${formatCents(stats.ytd)}</span>
+            </div>
+          </div>`;
+      })
+      .join('');
   }
 
   // ---- Native Offline Charts ----
@@ -547,7 +755,6 @@
     $('chartYearLabel1').textContent = activeYear;
     const yearObj = ensureYearObj(activeYear);
     const cats = yearObj.categories;
-
     const totalAnnual = cats.reduce((s, c) => s + (c.annualBudgetCents || 0), 0);
     const monthlyTarget = Math.round(totalAnnual / 12);
     const monthlyActuals = MONTHS.map((mk) =>
@@ -570,7 +777,7 @@
 
     const barsEl = $('categoryBarsContainer');
     if (sorted.length === 0) {
-      barsEl.innerHTML = '<p class="muted">No categories to display.</p>';
+      barsEl.innerHTML = '<p class="empty-state">No categories to display.</p>';
       return;
     }
 
@@ -579,13 +786,13 @@
         const cls = met.pctUsed > 100 ? 'fill-bad' : met.pctUsed >= 85 ? 'fill-warn' : 'fill-good';
         const w = Math.min(100, Math.max(0, met.pctUsed)).toFixed(1);
         return `
-          <div style="margin-bottom:10px;">
-            <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:600;">
+          <div class="cat-bar-item">
+            <div class="cat-bar-row">
               <span>${escapeHtml(cat.name)}</span>
               <span class="num">${formatCents(met.totalYearActual)} / ${formatCents(met.annual)} (${met.pctUsed.toFixed(0)}%)</span>
             </div>
             <div class="progress-track" style="margin:5px 0 0;">
-              <div class="progress-fill ${cls}" style="width:${w}%"></div>
+              <div class="progress-fill ${cls}" style="width:${w}%;"></div>
             </div>
           </div>`;
       })
@@ -607,7 +814,6 @@
   function drawMonthlyBarChart(canvas, monthlyActuals, monthlyTarget, textCol, gridCol) {
     const { ctx, w, h } = setupHiDPICanvas(canvas);
     ctx.clearRect(0, 0, w, h);
-
     const padL = 48, padR = 12, padT = 16, padB = 28;
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
@@ -617,6 +823,7 @@
     ctx.fillStyle = textCol;
     ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.lineWidth = 1;
+
     for (let i = 0; i <= 4; i++) {
       const val = (maxVal * i) / 4;
       const y = padT + plotH - (val / maxVal) * plotH;
@@ -636,9 +843,9 @@
       const y = padT + plotH - bh;
       ctx.fillStyle = val > monthlyTarget ? '#dc2626' : '#0d9488';
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(x, y, barW, bh, [4, 4, 0, 0]) : ctx.rect(x, y, barW, bh);
+      if (ctx.roundRect) ctx.roundRect(x, y, barW, bh, [4, 4, 0, 0]);
+      else ctx.rect(x, y, barW, bh);
       ctx.fill();
-
       ctx.fillStyle = textCol;
       ctx.textAlign = 'center';
       ctx.fillText(MONTH_SHORT[idx], x + barW / 2, h - 8);
@@ -659,14 +866,13 @@
   function drawYtdCurveChart(canvas, monthlyActuals, totalAnnual, textCol, gridCol) {
     const { ctx, w, h } = setupHiDPICanvas(canvas);
     ctx.clearRect(0, 0, w, h);
-
     const padL = 52, padR = 14, padT = 16, padB = 28;
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
-
     const cumActual = [];
     const cumTarget = [];
     let run = 0;
+
     for (let i = 0; i < 12; i++) {
       run += monthlyActuals[i];
       cumActual.push(run);
@@ -674,11 +880,11 @@
     }
 
     const maxVal = Math.max(totalAnnual * 1.1, ...cumActual, 10000);
-
     ctx.strokeStyle = gridCol;
     ctx.fillStyle = textCol;
     ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.lineWidth = 1;
+
     for (let i = 0; i <= 4; i++) {
       const val = (maxVal * i) / 4;
       const y = padT + plotH - (val / maxVal) * plotH;
@@ -713,7 +919,6 @@
       ctx.beginPath();
       ctx.arc(xAt(i), yAt(cumActual[i]), 3.5, 0, Math.PI * 2);
       ctx.fill();
-
       ctx.fillStyle = textCol;
       ctx.textAlign = 'center';
       ctx.fillText(MONTH_SHORT[i], xAt(i), h - 8);
@@ -733,7 +938,6 @@
     }, 0);
 
     let sumTarget = 0, sumGrossYtd = 0, sumMonthNet = 0;
-
     for (const src of sources) {
       sumTarget += src.annualTargetCents || 0;
       const md = src.monthlyDistributions || {};
@@ -747,9 +951,10 @@
 
     const coverage = sumMonthNet - monthExp;
     $('iraSumTarget').textContent = formatCents(sumTarget);
-    $('iraSumGrossYtd').textContent = `YTD Gross: ${formatCents(sumGrossYtd)}`;
+    $('iraSumGrossYtd').textContent = `YTD Gross (${MONTH_SHORT[mIdx]}): ${formatCents(sumGrossYtd)}`;
     $('iraMonthNet').textContent = formatCents(sumMonthNet);
     $('iraMonthExp').textContent = `${MONTH_SHORT[mIdx]} Exp: ${formatCents(monthExp)}`;
+
     const covEl = $('iraMonthCoverage');
     covEl.textContent = formatCents(coverage, true);
     covEl.className = `v num ${coverage >= 0 ? 'text-good' : 'text-bad'}`;
@@ -757,11 +962,7 @@
 
     const container = $('fundingSourcesContainer');
     if (sources.length === 0) {
-      container.innerHTML = `
-        <div class="panel empty-state">
-          <p>No IRA or retirement funding sources configured for ${escapeHtml(activeYear)}.</p>
-          <p style="font-size:13px;">Tap <strong>+ Source</strong> above whenever you are ready to track monthly IRA distributions, tax withholding, and cash-flow coverage.</p>
-        </div>`;
+      container.innerHTML = `<div class="panel empty-state"><p>No IRA or retirement funding sources configured for ${escapeHtml(activeYear)}.</p><p>Tap <strong>+ Source</strong> above whenever you are ready to track monthly IRA distributions, tax withholding, and cash-flow coverage.</p></div>`;
       return;
     }
 
@@ -777,7 +978,7 @@
         const md = src.monthlyDistributions || {};
         const cur = md[activeMonth] || null;
         let ytdGross = 0;
-        for (let i = 0; i < 12; i++) {
+        for (let i = 0; i <= mIdx; i++) {
           const r = md[MONTHS[i]];
           if (r && r.grossCents) ytdGross += r.grossCents;
         }
@@ -787,44 +988,26 @@
         const taxPct = ((src.defaultTaxWithholdingRate || 0) * 100).toFixed(1);
 
         return `
-          <article class="cat-card">
+          <div class="cat-card">
             <div class="cat-top">
               <div class="cat-title-wrap">
-                <h3 class="cat-name">
-                  ${escapeHtml(src.name)}
-                  <span class="badge-mini">${typeLabels[src.type] || 'Funding'}</span>
-                </h3>
-                <div class="cat-meta num">
-                  Annual Target: ${formatCents(target)} • YTD Gross: ${formatCents(ytdGross)} (${pct.toFixed(0)}%) • Withholding: ${taxPct}%
-                </div>
+                <h3 class="cat-name">${escapeHtml(src.name)} <span class="badge-mini">${typeLabels[src.type] || 'Funding'}</span></h3>
+                <div class="cat-meta num">Annual Target: ${formatCents(target)} • YTD Gross (${MONTH_SHORT[mIdx]}): ${formatCents(ytdGross)} (${pct.toFixed(0)}%) • Withholding: ${taxPct}%</div>
               </div>
-              <button class="icon-btn" data-edit-fund="${src.id}" title="Edit Source">✏</button>
+              <button type="button" class="icon-btn" data-edit-fund="${src.id}" title="Edit source">✏</button>
             </div>
-
             <div class="month-entry-row">
               <div class="entry-input-wrap">
                 <span class="entry-prefix">$</span>
-                <input
-                  type="text"
-                  inputmode="decimal"
-                  class="month-input num"
-                  data-ira-input="${src.id}"
-                  value="${grossVal}"
-                  placeholder="${mLabel} gross distribution"
-                />
+                <input type="text" class="month-input num" inputmode="decimal" data-ira-input="${src.id}" value="${escapeHtml(grossVal)}" placeholder="${mLabel} gross distribution">
               </div>
             </div>
-
-            <div class="progress-track">
-              <div class="progress-fill fill-good" style="width:${Math.min(100, pct).toFixed(1)}%"></div>
-            </div>
-
-            <div class="variance-row">
+            <div class="variance-row" style="margin-top:10px;">
               <span class="v-pill v-neutral num">Gross: ${cur ? formatCents(cur.grossCents) : '—'}</span>
               <span class="v-pill v-warn num">Tax Withheld: ${cur ? formatCents(cur.withheldCents) : '—'}</span>
               <span class="v-pill v-good num">Net Deposit: ${cur ? formatCents(cur.netCents) : '—'}</span>
             </div>
-          </article>`;
+          </div>`;
       })
       .join('');
   }
@@ -837,7 +1020,9 @@
       return;
     }
     const sel = $('wizSheetSelect');
-    sel.innerHTML = wb.sheetNames.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+    sel.innerHTML = wb.sheetNames
+      .map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`)
+      .join('');
     $('wizardStage1').style.display = 'block';
     onWizardSheetSelected();
   }
@@ -845,7 +1030,6 @@
   function onWizardSheetSelected() {
     const sheetName = $('wizSheetSelect').value;
     const rows = wizWorkbook.sheets[sheetName] || [];
-
     const yrMatch = /(20\d{2})/.exec(sheetName);
     $('wizYearInput').value = yrMatch ? yrMatch[1] : activeYear;
 
@@ -857,13 +1041,15 @@
       const textCells = row.map((c) => String(c.v ?? '').trim()).filter(Boolean);
       const preview = textCells.slice(0, 5).join(' | ').slice(0, 60) || '(empty row)';
       opts += `<option value="${r}">Row ${r + 1}: ${escapeHtml(preview)}</option>`;
-
       let score = 0;
       for (const t of textCells) {
         if (/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/i.test(t)) score += 3;
         if (/category|item|expense|budget|annual|allocation/i.test(t)) score += 4;
       }
-      if (score > bestScore) { bestScore = score; bestHeaderIdx = r; }
+      if (score > bestScore) {
+        bestScore = score;
+        bestHeaderIdx = r;
+      }
     }
     $('wizHeaderRow').innerHTML = opts;
     $('wizHeaderRow').value = String(bestHeaderIdx);
@@ -895,7 +1081,6 @@
     $('wizColCat').value = String(catGuess);
     $('wizColAnnual').value = String(annualGuess);
     $('wizColJan').value = String(janGuess);
-
     $('wizardStage2').style.display = 'block';
     buildWizardPreview();
   }
@@ -910,7 +1095,6 @@
 
     wizParsedRows = [];
     let currentGroup = 'General';
-
     for (let r = headerIdx + 1; r < rows.length; r++) {
       const row = rows[r] || [];
       const catCell = row[colCat] || { v: null, f: null };
@@ -919,7 +1103,6 @@
 
       const annualCell = row[colAnnual] || { v: null, f: null };
       const annualCents = XlsxEngine.parseCurrencyToCents(annualCell.v);
-
       const monthlyActualsCents = createEmptyMonthMap();
       const notes = {};
       let ytdCents = 0;
@@ -940,15 +1123,18 @@
         }
       }
 
-      if (!hasAnyNumeric) { currentGroup = rawName; continue; }
+      if (!hasAnyNumeric) {
+        currentGroup = rawName;
+        continue;
+      }
 
       const isTotalLabel = /^(total|subtotal|grand\s*total|sum|net|balance)\b/i.test(rawName);
       const excludeByDefault = hasSumFormula || isTotalLabel;
       const auditNote = hasSumFormula
         ? 'SUM/SUBTOTAL formula (excluded)'
         : isTotalLabel
-        ? 'Total label (excluded)'
-        : 'Ready';
+          ? 'Total label (excluded)'
+          : 'Ready';
 
       wizParsedRows.push({
         include: !excludeByDefault,
@@ -970,14 +1156,14 @@
     $('wizPreviewBody').innerHTML = wizParsedRows
       .map(
         (item, idx) => `
-      <tr class="${item.include ? '' : 'excluded-row'}">
-        <td><input type="checkbox" data-wiz-idx="${idx}" ${item.include ? 'checked' : ''} /></td>
-        <td><strong>${escapeHtml(item.name)}</strong></td>
-        <td>${escapeHtml(item.group)}</td>
-        <td class="num">${formatCents(item.annualBudgetCents)}</td>
-        <td class="num">${formatCents(item.ytdCents)}</td>
-        <td style="font-size:11px; color:var(--text-muted);">${escapeHtml(item.auditNote)}</td>
-      </tr>`
+        <tr class="${item.include ? '' : 'excluded-row'}">
+          <td><input type="checkbox" data-wiz-idx="${idx}"${item.include ? ' checked' : ''}></td>
+          <td>${escapeHtml(item.name)}</td>
+          <td>${escapeHtml(item.group)}</td>
+          <td class="num">${formatCents(item.annualBudgetCents)}</td>
+          <td class="num">${formatCents(item.ytdCents)}</td>
+          <td>${escapeHtml(item.auditNote)}</td>
+        </tr>`
       )
       .join('');
     updateWizardChecksum();
@@ -986,7 +1172,10 @@
   function updateWizardChecksum() {
     let sumAnnual = 0, sumYtd = 0;
     for (const r of wizParsedRows) {
-      if (r.include) { sumAnnual += r.annualBudgetCents; sumYtd += r.ytdCents; }
+      if (r.include) {
+        sumAnnual += r.annualBudgetCents;
+        sumYtd += r.ytdCents;
+      }
     }
     $('wizCheckAnnual').textContent = formatCents(sumAnnual);
     $('wizCheckYtd').textContent = formatCents(sumYtd);
@@ -995,6 +1184,7 @@
   async function confirmWizardImport() {
     const targetYear = ($('wizYearInput').value || activeYear).trim();
     const mergeMode = $('wizMergeMode').checked;
+    const dupAction = $('wizDuplicateAction').value || 'skip';
     const selected = wizParsedRows.filter((r) => r.include);
     if (selected.length === 0) {
       showToast('Select at least one category row to import.');
@@ -1002,6 +1192,55 @@
     }
 
     const yearObj = ensureYearObj(targetYear);
+
+    if (mergeMode) {
+      const existingByName = new Map();
+      for (const cat of yearObj.categories) {
+        existingByName.set((cat.name || '').trim().toLowerCase(), cat);
+      }
+
+      let added = 0, updated = 0, skipped = 0;
+      for (const r of selected) {
+        const key = r.name.trim().toLowerCase();
+        const existing = existingByName.get(key);
+        if (existing) {
+          if (dupAction === 'update') {
+            existing.group = r.group;
+            existing.annualBudgetCents = r.annualBudgetCents;
+            existing.monthlyActualsCents = r.monthlyActualsCents;
+            existing.notes = r.notes;
+            updated++;
+          } else {
+            skipped++;
+          }
+        } else {
+          const newCat = {
+            id: uid('cat'),
+            name: r.name,
+            group: r.group,
+            annualBudgetCents: r.annualBudgetCents,
+            rollover: false,
+            monthlyActualsCents: r.monthlyActualsCents,
+            subItems: [],
+            notes: r.notes
+          };
+          yearObj.categories.push(newCat);
+          existingByName.set(key, newCat);
+          added++;
+        }
+      }
+
+      activeYear = targetYear;
+      await persistState();
+      renderAll();
+      switchView('view-budget');
+      const parts = [`${added} added`];
+      if (updated > 0) parts.push(`${updated} updated`);
+      if (skipped > 0) parts.push(`${skipped} skipped`);
+      showToast(`Merged into ${targetYear}: ${parts.join(', ')}`);
+      return;
+    }
+
     const importedCats = selected.map((r) => ({
       id: uid('cat'),
       name: r.name,
@@ -1009,12 +1248,10 @@
       annualBudgetCents: r.annualBudgetCents,
       rollover: false,
       monthlyActualsCents: r.monthlyActualsCents,
+      subItems: [],
       notes: r.notes
     }));
-
-    if (mergeMode) yearObj.categories.push(...importedCats);
-    else yearObj.categories = importedCats;
-
+    yearObj.categories = importedCats;
     activeYear = targetYear;
     await persistState();
     renderAll();
@@ -1059,16 +1296,27 @@
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2500);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
+
+  let lastMainView = 'view-budget';
 
   function switchView(viewId) {
     document.querySelectorAll('.view-section').forEach((s) => s.classList.remove('active'));
     document.querySelectorAll('.nav-item').forEach((b) => b.classList.remove('active'));
     const target = $(viewId);
     if (target) target.classList.add('active');
-    const navBtn = document.querySelector(`.nav-item[data-view="${viewId}"]`);
-    if (navBtn) navBtn.classList.add('active');
+
+    const settingsBtn = $('btnOpenSettings');
+    if (viewId === 'view-settings') {
+      if (settingsBtn) settingsBtn.classList.add('active');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      lastMainView = viewId;
+      if (settingsBtn) settingsBtn.classList.remove('active');
+      const navBtn = document.querySelector(`.nav-item[data-view="${viewId}"]`);
+      if (navBtn) navBtn.classList.add('active');
+    }
     if (viewId === 'view-charts') renderChartsView();
     if (viewId === 'view-ira') renderIraView();
   }
@@ -1088,13 +1336,41 @@
       document.addEventListener(ev, resetInactivityTimer, { passive: true })
     );
 
+    // ---- Update Banner Actions ----
+    $('btnApplyUpdate').addEventListener('click', () => {
+      if (waitingWorker) {
+        waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+      } else {
+        window.location.reload();
+      }
+    });
+    $('btnDismissUpdate').addEventListener('click', () => {
+      $('updateBanner').classList.remove('show');
+    });
+    $('btnCheckUpdates').addEventListener('click', async () => {
+      if (!swRegistration) {
+        showToast('Offline mode active (updates check requires HTTPS hosting).');
+        return;
+      }
+      try {
+        await swRegistration.update();
+        if (swRegistration.waiting) {
+          showUpdateBanner(swRegistration.waiting);
+          showToast('Update found! Tap "Update Now" above.');
+        } else {
+          showToast(`Budget Master v${APP_VERSION} is up to date.`);
+        }
+      } catch {
+        showToast('Could not check for updates while offline.');
+      }
+    });
+
     // ---- Vault Gate: First-Time Setup ----
     $('btnCreateVault').addEventListener('click', async () => {
       const p1 = $('setupPass1').value;
       const p2 = $('setupPass2').value;
       const errEl = $('gateSetupError');
       errEl.style.display = 'none';
-
       if (p1.length < 8) {
         errEl.textContent = 'Master password must be at least 8 characters.';
         errEl.style.display = 'block';
@@ -1105,11 +1381,16 @@
         errEl.style.display = 'block';
         return;
       }
-
       try {
-        const seed = $('setupSeedSample').checked ? createSampleState() : createEmptyState();
+        const useSample = $('setupSeedSample').checked;
+        const seed = useSample ? createSampleState() : createEmptyState();
         const data = await CryptoStorage.initializeVault(p1, seed);
         hideGateAndEnterApp(data);
+        if (useSample) {
+          activeYear = '2026';
+          activeMonth = '12';
+          renderAll();
+        }
         showToast('AES-256-GCM Encrypted Vault Created');
       } catch (err) {
         errEl.textContent = err.message || 'Could not initialize encrypted vault.';
@@ -1117,7 +1398,6 @@
       }
     });
 
-    // Restore encrypted .vault.json directly from Setup Gate
     $('gateRestoreInput').addEventListener('change', async (e) => {
       const file = e.target.files[0];
       if (!file) return;
@@ -1126,7 +1406,7 @@
       try {
         const env = JSON.parse(await file.text());
         if (!env || !env.encrypted || !env.ciphertextB64) {
-          throw new Error('Selected file is not an encrypted RetireLedger .vault.json backup.');
+          throw new Error('Selected file is not an encrypted Budget Master .vault.json backup.');
         }
         openPassphraseModal({
           title: 'Decrypt & Initialize Vault',
@@ -1192,9 +1472,18 @@
       showToast('Local vault wiped');
     });
 
-    // ---- Bottom Nav & Header ----
+    // ---- Bottom Nav, Settings Gear & Header ----
     document.querySelectorAll('.nav-item').forEach((btn) => {
       btn.addEventListener('click', () => switchView(btn.dataset.view));
+    });
+
+    $('btnOpenSettings').addEventListener('click', () => {
+      const isSettingsOpen = $('view-settings').classList.contains('active');
+      switchView(isSettingsOpen ? lastMainView : 'view-settings');
+    });
+
+    $('btnCloseSettings').addEventListener('click', () => {
+      switchView(lastMainView);
     });
 
     $('btnThemeToggle').addEventListener('click', () => {
@@ -1202,8 +1491,11 @@
       const next = cur === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('rl_theme', next);
-      $('btnThemeToggle').textContent = next === 'dark' ? '☀️' : '🌙';
-      if (state) { state.theme = next; persistState(); }
+      $('btnThemeToggle').textContent = next === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode';
+      if (state) {
+        state.theme = next;
+        persistState();
+      }
       if ($('view-charts').classList.contains('active')) renderChartsView();
     });
 
@@ -1211,26 +1503,32 @@
       lockVaultToGate();
       showToast('Vault locked');
     });
-
     $('btnLockVaultNow').addEventListener('click', () => {
       lockVaultToGate();
       showToast('Vault locked');
     });
 
     // ---- Year & Month Selectors ----
-    $('selectYear').addEventListener('change', (e) => { activeYear = e.target.value; renderAll(); });
-    $('selectMonth').addEventListener('change', (e) => { activeMonth = e.target.value; renderAll(); });
+    $('selectYear').addEventListener('change', (e) => {
+      activeYear = e.target.value;
+      renderAll();
+    });
+    $('selectMonth').addEventListener('change', (e) => {
+      activeMonth = e.target.value;
+      renderAll();
+    });
 
     // ---- Budget Category Events ----
     $('categoryListContainer').addEventListener('change', async (e) => {
       const input = e.target.closest('input[data-month-input]');
-      if (!input) return;
+      if (!input || input.readOnly) return;
       const cat = ensureYearObj(activeYear).categories.find((c) => c.id === input.dataset.monthInput);
       if (!cat) return;
-
       const parsed = parseMathExpressionToCents(input.value);
-      if (parsed.error) { showToast(parsed.error); return; }
-
+      if (parsed.error) {
+        showToast(parsed.error);
+        return;
+      }
       if (!cat.monthlyActualsCents) cat.monthlyActualsCents = createEmptyMonthMap();
       cat.monthlyActualsCents[activeMonth] = parsed.cents;
       if (parsed.expr) {
@@ -1243,6 +1541,12 @@
     });
 
     $('categoryListContainer').addEventListener('click', async (e) => {
+      const subBtn = e.target.closest('[data-open-subitems]');
+      if (subBtn) {
+        openSubItemsModal(subBtn.dataset.openSubitems);
+        return;
+      }
+
       const toggleBtn = e.target.closest('[data-toggle-drawer]');
       if (toggleBtn) {
         const id = toggleBtn.dataset.toggleDrawer;
@@ -1253,20 +1557,9 @@
       }
 
       const jumpCell = e.target.closest('[data-jump-month]');
-      if (jumpCell) { activeMonth = jumpCell.dataset.jumpMonth; renderAll(); return; }
-
-      const billBtn = e.target.closest('[data-add-bill]');
-      if (billBtn) {
-        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === billBtn.dataset.addBill);
-        if (!cat) return;
-        const cur = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
-        $('billCatId').value = cat.id;
-        $('modalBillTitle').textContent = `Add Bill — ${cat.name}`;
-        $('billCurrentInfo').textContent = `${MONTH_NAMES[MONTHS.indexOf(activeMonth)]} current total: ${cur !== null ? formatCents(cur) : '$0.00'}`;
-        $('billAmountInput').value = '';
-        $('billNoteInput').value = '';
-        $('modalAddBill').classList.add('open');
-        setTimeout(() => $('billAmountInput').focus(), 60);
+      if (jumpCell) {
+        activeMonth = jumpCell.dataset.jumpMonth;
+        renderAll();
         return;
       }
 
@@ -1289,13 +1582,138 @@
       if (clearBtn) {
         const cat = ensureYearObj(activeYear).categories.find((c) => c.id === clearBtn.dataset.clearMonth);
         if (!cat) return;
-        cat.monthlyActualsCents[activeMonth] = null;
+        const subs = getCategorySubItems(cat);
+        if (subs.length > 0) {
+          for (const sub of subs) {
+            if (sub.monthlyActualsCents) sub.monthlyActualsCents[activeMonth] = null;
+          }
+          syncCategoryFromSubItems(cat);
+        } else {
+          cat.monthlyActualsCents[activeMonth] = null;
+        }
         if (cat.notes) delete cat.notes[activeMonth];
         await persistState();
         renderBudgetView();
         renderIraView();
         showToast(`Cleared ${MONTH_SHORT[MONTHS.indexOf(activeMonth)]} for ${cat.name}`);
       }
+    });
+
+    // ---- Sub-Items Modal Events ----
+    $('btnCloseSubItems').addEventListener('click', () => {
+      $('modalSubItems').classList.remove('open');
+    });
+
+    $('btnAddSubItem').addEventListener('click', async () => {
+      const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
+      if (!cat) return;
+      const name = $('newSubItemName').value.trim();
+      if (!name) {
+        showToast('Enter a name for the sub-item (e.g., Power, Phone).');
+        $('newSubItemName').focus();
+        return;
+      }
+      const rawAmt = $('newSubItemAmount').value.trim();
+      let amtCents = null;
+      if (rawAmt !== '') {
+        const parsed = parseMathExpressionToCents(rawAmt);
+        if (parsed.error) {
+          showToast(parsed.error);
+          return;
+        }
+        amtCents = parsed.cents;
+      }
+
+      const subs = getCategorySubItems(cat);
+      const monthMap = createEmptyMonthMap();
+      if (amtCents !== null) monthMap[activeMonth] = amtCents;
+
+      subs.push({
+        id: uid('sub'),
+        name,
+        monthlyActualsCents: monthMap
+      });
+
+      syncCategoryFromSubItems(cat);
+      $('newSubItemName').value = '';
+      $('newSubItemAmount').value = '';
+      await persistState();
+      renderSubItemsModal(cat);
+      renderBudgetView();
+      renderIraView();
+      if ($('view-charts').classList.contains('active')) renderChartsView();
+      showToast(`Added "${name}" to ${cat.name}`);
+      $('newSubItemName').focus();
+    });
+
+    $('newSubItemAmount').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') $('btnAddSubItem').click();
+    });
+
+    $('subItemsListContainer').addEventListener('change', async (e) => {
+      const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
+      if (!cat) return;
+      const subs = getCategorySubItems(cat);
+
+      const nameInp = e.target.closest('input[data-sub-name]');
+      if (nameInp) {
+        const sub = subs.find((s) => s.id === nameInp.dataset.subName);
+        if (!sub) return;
+        const trimmed = nameInp.value.trim();
+        if (!trimmed) {
+          nameInp.value = sub.name;
+          showToast('Sub-item name cannot be blank.');
+          return;
+        }
+        sub.name = trimmed;
+        await persistState();
+        renderBudgetView();
+        showToast(`Renamed to "${trimmed}"`);
+        return;
+      }
+
+      const amtInp = e.target.closest('input[data-sub-amt]');
+      if (amtInp) {
+        const sub = subs.find((s) => s.id === amtInp.dataset.subAmt);
+        if (!sub) return;
+        const parsed = parseMathExpressionToCents(amtInp.value);
+        if (parsed.error) {
+          showToast(parsed.error);
+          return;
+        }
+        if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
+        sub.monthlyActualsCents[activeMonth] = parsed.cents;
+        syncCategoryFromSubItems(cat);
+        await persistState();
+        renderSubItemsModal(cat);
+        renderBudgetView();
+        renderIraView();
+        if ($('view-charts').classList.contains('active')) renderChartsView();
+      }
+    });
+
+    $('subItemsListContainer').addEventListener('click', async (e) => {
+      const delBtn = e.target.closest('[data-sub-del]');
+      if (!delBtn) return;
+      const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
+      if (!cat) return;
+      const subs = getCategorySubItems(cat);
+      const sub = subs.find((s) => s.id === delBtn.dataset.subDel);
+      if (!sub) return;
+      if (!confirm(`Delete "${sub.name}" from ${cat.name}? Its amounts will be removed from the rolled-up totals.`)) return;
+
+      cat.subItems = subs.filter((s) => s.id !== sub.id);
+      if (cat.subItems.length > 0) {
+        syncCategoryFromSubItems(cat);
+      } else {
+        cat.monthlyActualsCents = createEmptyMonthMap();
+      }
+      await persistState();
+      renderSubItemsModal(cat);
+      renderBudgetView();
+      renderIraView();
+      if ($('view-charts').classList.contains('active')) renderChartsView();
+      showToast(`Deleted "${sub.name}"`);
     });
 
     // ---- Add / Edit Category Modal ----
@@ -1310,9 +1728,7 @@
       $('modalCategory').classList.add('open');
       setTimeout(() => $('catNameInput').focus(), 60);
     });
-
     $('btnCloseCatModal').addEventListener('click', () => $('modalCategory').classList.remove('open'));
-
     $('btnSaveCategory').addEventListener('click', async () => {
       const name = $('catNameInput').value.trim();
       const group = $('catGroupInput').value.trim() || 'General';
@@ -1326,11 +1742,22 @@
       const editId = $('catEditId').value;
       if (editId) {
         const cat = yearObj.categories.find((c) => c.id === editId);
-        if (cat) { cat.name = name; cat.group = group; cat.annualBudgetCents = annualCents; cat.rollover = rollover; }
+        if (cat) {
+          cat.name = name;
+          cat.group = group;
+          cat.annualBudgetCents = annualCents;
+          cat.rollover = rollover;
+        }
       } else {
         yearObj.categories.push({
-          id: uid('cat'), name, group, annualBudgetCents: annualCents,
-          rollover, monthlyActualsCents: createEmptyMonthMap(), notes: {}
+          id: uid('cat'),
+          name,
+          group,
+          annualBudgetCents: annualCents,
+          rollover,
+          monthlyActualsCents: createEmptyMonthMap(),
+          subItems: [],
+          notes: {}
         });
       }
       $('modalCategory').classList.remove('open');
@@ -1338,7 +1765,6 @@
       renderAll();
       showToast(editId ? 'Category updated' : 'Category added');
     });
-
     $('btnDeleteCategory').addEventListener('click', async () => {
       const editId = $('catEditId').value;
       if (!editId) return;
@@ -1348,27 +1774,6 @@
       await persistState();
       renderAll();
       showToast('Category deleted');
-    });
-
-    // ---- Itemized Bill Modal ----
-    $('btnCloseBillModal').addEventListener('click', () => $('modalAddBill').classList.remove('open'));
-    $('btnSaveBill').addEventListener('click', async () => {
-      const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('billCatId').value);
-      const addCents = XlsxEngine.parseCurrencyToCents($('billAmountInput').value);
-      const note = $('billNoteInput').value.trim();
-      if (!cat || addCents === null) { showToast('Enter a valid bill amount.'); return; }
-
-      const prev = cat.monthlyActualsCents[activeMonth] || 0;
-      cat.monthlyActualsCents[activeMonth] = prev + addCents;
-      if (!cat.notes) cat.notes = {};
-      const entryStr = `${formatCents(addCents)}${note ? ` (${note})` : ''}`;
-      cat.notes[activeMonth] = cat.notes[activeMonth] ? `${cat.notes[activeMonth]} + ${entryStr}` : entryStr;
-
-      $('modalAddBill').classList.remove('open');
-      await persistState();
-      renderBudgetView();
-      renderIraView();
-      showToast(`Added ${formatCents(addCents)} to ${cat.name}`);
     });
 
     // ---- IRA / Funding Source Events ----
@@ -1382,25 +1787,34 @@
       $('btnDeleteFund').style.display = 'none';
       $('modalFunding').classList.add('open');
     });
-
     $('btnCloseFundModal').addEventListener('click', () => $('modalFunding').classList.remove('open'));
-
     $('btnSaveFund').addEventListener('click', async () => {
       const name = $('fundNameInput').value.trim();
       const type = $('fundTypeInput').value;
       const targetCents = XlsxEngine.parseCurrencyToCents($('fundTargetInput').value) ?? 0;
       const taxRate = Math.max(0, Math.min(100, Number($('fundTaxInput').value) || 0)) / 100;
-      if (!name) { showToast('Enter a funding source name.'); return; }
-
+      if (!name) {
+        showToast('Enter a funding source name.');
+        return;
+      }
       const yearObj = ensureYearObj(activeYear);
       const editId = $('fundEditId').value;
       if (editId) {
         const src = yearObj.fundingSources.find((s) => s.id === editId);
-        if (src) { src.name = name; src.type = type; src.annualTargetCents = targetCents; src.defaultTaxWithholdingRate = taxRate; }
+        if (src) {
+          src.name = name;
+          src.type = type;
+          src.annualTargetCents = targetCents;
+          src.defaultTaxWithholdingRate = taxRate;
+        }
       } else {
         yearObj.fundingSources.push({
-          id: uid('src'), name, type, annualTargetCents: targetCents,
-          defaultTaxWithholdingRate: taxRate, monthlyDistributions: createEmptyMonthMap()
+          id: uid('src'),
+          name,
+          type,
+          annualTargetCents: targetCents,
+          defaultTaxWithholdingRate: taxRate,
+          monthlyDistributions: createEmptyMonthMap()
         });
       }
       $('modalFunding').classList.remove('open');
@@ -1408,7 +1822,6 @@
       renderIraView();
       showToast('Funding source saved');
     });
-
     $('btnDeleteFund').addEventListener('click', async () => {
       const yearObj = ensureYearObj(activeYear);
       yearObj.fundingSources = yearObj.fundingSources.filter((s) => s.id !== $('fundEditId').value);
@@ -1417,27 +1830,30 @@
       renderIraView();
       showToast('Funding source deleted');
     });
-
     $('fundingSourcesContainer').addEventListener('change', async (e) => {
       const inp = e.target.closest('input[data-ira-input]');
       if (!inp) return;
       const src = ensureYearObj(activeYear).fundingSources.find((s) => s.id === inp.dataset.iraInput);
       if (!src) return;
       const parsed = parseMathExpressionToCents(inp.value);
-      if (parsed.error) { showToast(parsed.error); return; }
+      if (parsed.error) {
+        showToast(parsed.error);
+        return;
+      }
       if (!src.monthlyDistributions) src.monthlyDistributions = createEmptyMonthMap();
       if (parsed.cents === null) {
         src.monthlyDistributions[activeMonth] = null;
       } else {
         const withheld = Math.round(parsed.cents * (src.defaultTaxWithholdingRate || 0));
         src.monthlyDistributions[activeMonth] = {
-          grossCents: parsed.cents, withheldCents: withheld, netCents: parsed.cents - withheld
+          grossCents: parsed.cents,
+          withheldCents: withheld,
+          netCents: parsed.cents - withheld
         };
       }
       await persistState();
       renderIraView();
     });
-
     $('fundingSourcesContainer').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-edit-fund]');
       if (!btn) return;
@@ -1471,22 +1887,21 @@
       }
       e.target.value = '';
     });
-
     $('btnTogglePaste').addEventListener('click', () => {
       const wrap = $('pasteAreaWrap');
       wrap.style.display = wrap.style.display === 'none' ? 'block' : 'none';
     });
-
     $('btnParsePaste').addEventListener('click', () => {
       const txt = $('excelPasteInput').value;
-      if (!txt.trim()) { showToast('Paste rows copied from Excel first.'); return; }
+      if (!txt.trim()) {
+        showToast('Paste rows copied from Excel first.');
+        return;
+      }
       initWizardWithWorkbook(XlsxEngine.parseDelimitedText(txt, false));
     });
-
     $('wizSheetSelect').addEventListener('change', onWizardSheetSelected);
     $('wizHeaderRow').addEventListener('change', populateColumnSelectors);
     $('btnBuildPreview').addEventListener('click', buildWizardPreview);
-
     $('wizPreviewBody').addEventListener('change', (e) => {
       const cb = e.target.closest('input[data-wiz-idx]');
       if (!cb) return;
@@ -1497,16 +1912,11 @@
         updateWizardChecksum();
       }
     });
-
-    $('btnConfirmImport').addEventListener('click', confirmWizardImport);
-    $('btnCancelImport').addEventListener('click', () => {
-      wizWorkbook = null;
-      wizParsedRows = [];
-      $('wizardStage1').style.display = 'none';
-      $('wizardStage2').style.display = 'none';
-      $('wizardStage3').style.display = 'none';
-      $('excelPasteInput').value = '';
+    $('wizMergeMode').addEventListener('change', (e) => {
+      $('wizDuplicateWrap').style.display = e.target.checked ? 'block' : 'none';
     });
+    $('btnConfirmImport').addEventListener('click', confirmWizardImport);
+    $('btnCancelImport').addEventListener('click', resetImportWizardUI);
 
     // ---- Vault: Encrypted-Only .vault.json Export & Import ----
     $('btnExportEncJson').addEventListener('click', () => {
@@ -1518,7 +1928,7 @@
         onConfirm: async (pass) => {
           const env = await CryptoStorage.encryptBackupPayload(state, pass);
           const blob = new Blob([JSON.stringify(env, null, 2)], { type: 'application/json' });
-          triggerLocalDownload(blob, `retireledger-encrypted-${activeYear}.vault.json`);
+          triggerLocalDownload(blob, `budget-master-encrypted-${activeYear}.vault.json`);
           closePassphraseModal();
           showToast('Encrypted .vault.json downloaded');
         }
@@ -1558,7 +1968,7 @@
     $('btnExportXlsx').addEventListener('click', () => {
       try {
         const blob = XlsxEngine.exportBudgetToXlsxBlob(state);
-        triggerLocalDownload(blob, `retireledger-${activeYear}.xlsx`);
+        triggerLocalDownload(blob, `budget-master-${activeYear}.xlsx`);
         showToast('Excel .xlsx workbook exported');
       } catch (err) {
         showToast(err.message);
@@ -1569,7 +1979,7 @@
     $('btnEnableBio').addEventListener('click', () => {
       openPassphraseModal({
         title: 'Enroll Fingerprint / Face ID',
-        desc: 'Confirm your Master Password once so the app can wrap a hardware-bound copy of your vault key using your device\'s biometric authenticator (WebAuthn PRF).',
+        desc: "Confirm your Master Password once so the app can wrap a hardware-bound copy of your vault key using your device's biometric authenticator (WebAuthn PRF).",
         label1: 'Current Master Password',
         buttonText: 'Continue to Biometrics',
         onConfirm: async (pass) => {
@@ -1626,16 +2036,18 @@
       if (e.key === 'Enter') $('btnConfirmPass').click();
     });
 
-    // ---- Year Cloning ----
+    // ---- Year Cloning (preserves sub-item names cleanly) ----
     $('btnCloneYear').addEventListener('click', async () => {
       const newYr = String($('cloneTargetYear').value || '').trim();
       const infl = Number($('cloneInflationPct').value) || 0;
-      if (!newYr || !/^\d{4}$/.test(newYr)) { showToast('Enter a valid 4-digit target year.'); return; }
+      if (!newYr || !/^\d{4}$/.test(newYr)) {
+        showToast('Enter a valid 4-digit target year.');
+        return;
+      }
       if (state.years[newYr] && !confirm(`Year ${newYr} already exists. Overwrite it?`)) return;
 
       const srcYear = ensureYearObj(activeYear);
       const mult = 1 + infl / 100;
-
       const clonedCats = srcYear.categories.map((c) => {
         const met = computeCategoryMetrics(c, '12');
         const baseNewBudget = Math.round((c.annualBudgetCents || 0) * mult);
@@ -1644,21 +2056,37 @@
         if (rolloverCarry > 0) {
           notes['01'] = `Includes ${formatCents(rolloverCarry)} sinking-fund rollover from ${activeYear}`;
         }
+        const clonedSubs = getCategorySubItems(c).map((sub) => ({
+          id: uid('sub'),
+          name: sub.name,
+          monthlyActualsCents: createEmptyMonthMap()
+        }));
         return {
-          id: uid('cat'), name: c.name, group: c.group,
+          id: uid('cat'),
+          name: c.name,
+          group: c.group,
           annualBudgetCents: baseNewBudget + rolloverCarry,
-          rollover: Boolean(c.rollover), monthlyActualsCents: createEmptyMonthMap(), notes
+          rollover: Boolean(c.rollover),
+          monthlyActualsCents: createEmptyMonthMap(),
+          subItems: clonedSubs,
+          notes
         };
       });
 
       const clonedSources = srcYear.fundingSources.map((s) => ({
-        id: uid('src'), name: s.name, type: s.type,
+        id: uid('src'),
+        name: s.name,
+        type: s.type,
         annualTargetCents: Math.round((s.annualTargetCents || 0) * mult),
         defaultTaxWithholdingRate: s.defaultTaxWithholdingRate,
         monthlyDistributions: createEmptyMonthMap()
       }));
 
-      state.years[newYr] = { label: `${newYr} Retirement Budget`, categories: clonedCats, fundingSources: clonedSources };
+      state.years[newYr] = {
+        label: `${newYr} Budget`,
+        categories: clonedCats,
+        fundingSources: clonedSources
+      };
       activeYear = newYr;
       activeMonth = '01';
       await persistState();
@@ -1669,7 +2097,7 @@
 
     // ---- Sample & Reset ----
     $('btnLoadSample').addEventListener('click', async () => {
-      if (!confirm('Load the sample 2026 retirement budget? This will replace current data inside your encrypted vault.')) return;
+      if (!confirm('Load the sample 2026 budget? This will replace current data inside your encrypted vault.')) return;
       state = createSampleState();
       activeYear = '2026';
       activeMonth = '12';
@@ -1690,16 +2118,19 @@
 
   // ---- Bootstrap ----
   async function init() {
-    const savedTheme = localStorage.getItem('rl_theme') ||
+    const savedTheme =
+      localStorage.getItem('rl_theme') ||
       (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     document.documentElement.setAttribute('data-theme', savedTheme);
-    $('btnThemeToggle').textContent = savedTheme === 'dark' ? '☀️' : '🌙';
+    $('btnThemeToggle').textContent = savedTheme === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode';
+    const verEl = $('appVersionDisplay');
+    if (verEl) verEl.textContent = `v${APP_VERSION}`;
+    const bidEl = $('appBuildIdDisplay');
+    if (bidEl) bidEl.textContent = APP_VERSION;
 
     bindEvents();
-
-    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-      navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('SW register:', err));
-    }
+    checkBuildIdTransition();
+    registerServiceWorkerUpdates();
 
     try {
       const inspection = await CryptoStorage.inspectVault();

@@ -1,10 +1,9 @@
 /**
- * RetireLedger — Zero-Dependency Offline Excel (.xlsx), CSV & TSV Engine
+ * Budget Master v3 — Zero-Dependency Offline Excel (.xlsx), CSV & TSV Engine
  * Parses real .xlsx workbooks (preserving both cached values and raw formulas)
  * and writes formatted 12-column .xlsx workbooks with live =SUM() formulas,
  * 100% client-side with zero external CDN dependencies.
  */
-
 const XlsxEngine = (() => {
   // ---- CRC-32 table for ZIP generation ----
   const CRC_TABLE = new Uint32Array(256);
@@ -42,7 +41,6 @@ const XlsxEngine = (() => {
     const bytes = new Uint8Array(arrayBuffer);
     const view = new DataView(arrayBuffer);
 
-    // Find End of Central Directory (signature 0x06054b50)
     let eocdOffset = -1;
     const minOffset = Math.max(0, bytes.length - 65557);
     for (let i = bytes.length - 22; i >= minOffset; i--) {
@@ -57,7 +55,6 @@ const XlsxEngine = (() => {
 
     const totalEntries = view.getUint16(eocdOffset + 10, true);
     const cdOffset = view.getUint32(eocdOffset + 16, true);
-
     const decoder = new TextDecoder('utf-8');
     const entries = new Map();
     let ptr = cdOffset;
@@ -71,7 +68,6 @@ const XlsxEngine = (() => {
       const commentLen = view.getUint16(ptr + 32, true);
       const localHeaderOffset = view.getUint32(ptr + 42, true);
       const name = decoder.decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen));
-
       entries.set(name, { method, compSize, localHeaderOffset });
       ptr += 46 + nameLen + extraLen + commentLen;
     }
@@ -85,7 +81,6 @@ const XlsxEngine = (() => {
       const lhExtraLen = view.getUint16(lh + 28, true);
       const dataStart = lh + 30 + lhNameLen + lhExtraLen;
       const slice = bytes.subarray(dataStart, dataStart + entry.compSize);
-
       let rawBytes;
       if (entry.method === 0) {
         rawBytes = slice;
@@ -122,10 +117,7 @@ const XlsxEngine = (() => {
   function parseCellRef(ref) {
     const m = /^([A-Z]+)(\d+)$/i.exec(ref || '');
     if (!m) return null;
-    return {
-      col: colLettersToIndex(m[1].toUpperCase()),
-      row: parseInt(m[2], 10) - 1
-    };
+    return { col: colLettersToIndex(m[1].toUpperCase()), row: parseInt(m[2], 10) - 1 };
   }
 
   function parseXml(xmlText) {
@@ -141,10 +133,6 @@ const XlsxEngine = (() => {
     return out;
   }
 
-  /**
-   * Parses an .xlsx ArrayBuffer into { sheetNames: string[], sheets: { [name]: Row[][] } }
-   * Each cell is { v: string|number|null, f: string|null }
-   */
   async function parseXlsx(arrayBuffer) {
     const zip = await unzipEntries(arrayBuffer);
     const wbXml = await zip.readText('xl/workbook.xml');
@@ -163,7 +151,6 @@ const XlsxEngine = (() => {
       }
     }
 
-    // Shared Strings
     const sharedStrings = [];
     const ssXml = await zip.readText('xl/sharedStrings.xml');
     if (ssXml) {
@@ -198,13 +185,12 @@ const XlsxEngine = (() => {
         const rAttr = rEl.getAttribute('r');
         const rowIdx = rAttr ? parseInt(rAttr, 10) - 1 : rows.length;
         while (rows.length <= rowIdx) rows.push([]);
-
         const cEls = getElementsByLocalName(rEl, 'c');
+
         for (const cEl of cEls) {
           const ref = parseCellRef(cEl.getAttribute('r'));
           const colIdx = ref ? ref.col : rows[rowIdx].length;
           if (colIdx > maxCol) maxCol = colIdx;
-
           const cellType = cEl.getAttribute('t') || 'n';
           let f = null;
           let v = null;
@@ -230,18 +216,15 @@ const XlsxEngine = (() => {
             const num = Number(v);
             v = Number.isFinite(num) ? num : v;
           }
-
           rows[rowIdx][colIdx] = { v, f };
         }
       }
 
-      // Normalize row lengths
       for (let r = 0; r < rows.length; r++) {
         for (let c = 0; c <= maxCol; c++) {
           if (!rows[r][c]) rows[r][c] = { v: null, f: null };
         }
       }
-
       sheetNames.push(name);
       sheets[name] = rows;
     }
@@ -249,16 +232,11 @@ const XlsxEngine = (() => {
     return { sheetNames, sheets };
   }
 
-  /**
-   * Parses CSV or Tab-Separated (Excel clipboard paste) text into the same grid structure.
-   */
   function parseDelimitedText(text, forceTab = false) {
     const clean = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
     if (!clean) return { sheetNames: ['Pasted Data'], sheets: { 'Pasted Data': [] } };
-
     const firstLine = clean.split('\n')[0] || '';
     const delimiter = forceTab || firstLine.includes('\t') ? '\t' : ',';
-
     const rows = [];
     let currentRow = [];
     let currentField = '';
@@ -293,21 +271,19 @@ const XlsxEngine = (() => {
         }
       }
     }
+
     currentRow.push({ v: parseScalarCell(currentField), f: null });
     rows.push(currentRow);
-
     const maxCol = rows.reduce((m, r) => Math.max(m, r.length), 0);
     for (const r of rows) {
       while (r.length < maxCol) r.push({ v: null, f: null });
     }
-
     return { sheetNames: ['Imported Sheet'], sheets: { 'Imported Sheet': rows } };
   }
 
   function parseScalarCell(raw) {
     const s = (raw || '').trim();
     if (s === '') return null;
-    // Detect currency / numeric formatting like "$1,250.00" or "($42.50)"
     const isParenNeg = /^\(.*\)$/.test(s);
     const stripped = s.replace(/[$,()\s]/g, '');
     if (/^-?\d+(\.\d+)?$/.test(stripped)) {
@@ -354,25 +330,22 @@ const XlsxEngine = (() => {
       const crc = crc32(dataBytes);
       const size = dataBytes.length;
 
-      // Local file header (30 bytes + name)
       const lh = new Uint8Array(30 + nameBytes.length);
       const lhv = new DataView(lh.buffer);
       lhv.setUint32(0, 0x04034b50, true);
-      lhv.setUint16(4, 20, true); // version needed
-      lhv.setUint16(6, 0, true);  // flags
-      lhv.setUint16(8, 0, true);  // method 0 = stored
-      lhv.setUint16(10, 0, true); // mod time
-      lhv.setUint16(12, 0x5421, true); // mod date
+      lhv.setUint16(4, 20, true);
+      lhv.setUint16(6, 0, true);
+      lhv.setUint16(8, 0, true);
+      lhv.setUint16(10, 0, true);
+      lhv.setUint16(12, 0x5421, true);
       lhv.setUint32(14, crc, true);
       lhv.setUint32(18, size, true);
       lhv.setUint32(22, size, true);
       lhv.setUint16(26, nameBytes.length, true);
       lhv.setUint16(28, 0, true);
       lh.set(nameBytes, 30);
-
       localParts.push(lh, dataBytes);
 
-      // Central directory header (46 bytes + name)
       const ch = new Uint8Array(46 + nameBytes.length);
       const chv = new DataView(ch.buffer);
       chv.setUint32(0, 0x02014b50, true);
@@ -393,14 +366,13 @@ const XlsxEngine = (() => {
       chv.setUint32(38, 0, true);
       chv.setUint32(42, offset, true);
       ch.set(nameBytes, 46);
-
       centralParts.push(ch);
+
       offset += lh.length + dataBytes.length;
     }
 
     const cdStart = offset;
     const cdSize = centralParts.reduce((s, p) => s + p.length, 0);
-
     const eocd = new Uint8Array(22);
     const eocdv = new DataView(eocd.buffer);
     eocdv.setUint32(0, 0x06054b50, true);
@@ -449,11 +421,9 @@ const XlsxEngine = (() => {
         `<Relationship Id="rId${sheetNum}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${sheetNum}.xml"/>`
       );
 
-      // Build rows
       const headers = ['Category', 'Group', 'Annual Budget', ...MONTH_LABELS, 'YTD Spent', 'Remaining'];
       const rowXmls = [];
 
-      // Header row (Row 1, style 1 = bold)
       let hCells = '';
       headers.forEach((h, cIdx) => {
         const ref = `${indexToColLetters(cIdx)}1`;
@@ -477,14 +447,11 @@ const XlsxEngine = (() => {
           }
         });
 
-        // Column P (15) = YTD Spent = SUM(D{r}:O{r})
         cells += `<c r="P${rNum}" s="2"><f>SUM(D${rNum}:O${rNum})</f></c>`;
-        // Column Q (16) = Remaining = C{r}-P{r}
         cells += `<c r="Q${rNum}" s="2"><f>C${rNum}-P${rNum}</f></c>`;
         rowXmls.push(`<row r="${rNum}">${cells}</row>`);
       });
 
-      // Grand Total row with live SUM formulas
       const totalRow = cats.length + 2;
       const lastDataRow = Math.max(2, cats.length + 1);
       let tCells = `<c r="A${totalRow}" t="inlineStr" s="1"><is><t>TOTAL</t></is></c>`;
@@ -494,16 +461,16 @@ const XlsxEngine = (() => {
       }
       rowXmls.push(`<row r="${totalRow}">${tCells}</row>`);
 
-      const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <cols>
-    <col min="1" max="1" width="24" customWidth="1"/>
-    <col min="2" max="2" width="18" customWidth="1"/>
-    <col min="3" max="17" width="13" customWidth="1"/>
-  </cols>
-  <sheetData>${rowXmls.join('')}</sheetData>
-</worksheet>`;
-
+      const sheetXml =
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+        `<cols>` +
+        `<col min="1" max="1" width="26" customWidth="1"/>` +
+        `<col min="2" max="2" width="20" customWidth="1"/>` +
+        `<col min="3" max="17" width="13" customWidth="1"/>` +
+        `</cols>` +
+        `<sheetData>${rowXmls.join('')}</sheetData>` +
+        `</worksheet>`;
       files.push({ name: `xl/worksheets/sheet${sheetNum}.xml`, content: sheetXml });
     });
 
@@ -514,65 +481,67 @@ const XlsxEngine = (() => {
 
     files.push({
       name: '[Content_Types].xml',
-      content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-  ${contentTypeOverrides.join('\n  ')}
-</Types>`
+      content:
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
+        `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n` +
+        `  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n` +
+        `  <Default Extension="xml" ContentType="application/xml"/>\n` +
+        `  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>\n` +
+        `  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>\n` +
+        `  ${contentTypeOverrides.join('\n  ')}\n` +
+        `</Types>`
     });
 
     files.push({
       name: '_rels/.rels',
-      content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
-</Relationships>`
+      content:
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
+        `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n` +
+        `  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>\n` +
+        `</Relationships>`
     });
 
     files.push({
       name: 'xl/workbook.xml',
-      content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <sheets>${workbookSheets.join('')}</sheets>
-</workbook>`
+      content:
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
+        `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">\n` +
+        `  <sheets>${workbookSheets.join('')}</sheets>\n` +
+        `</workbook>`
     });
 
     files.push({
       name: 'xl/_rels/workbook.xml.rels',
-      content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  ${workbookRels.join('\n  ')}
-</Relationships>`
+      content:
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
+        `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n` +
+        `  ${workbookRels.join('\n  ')}\n` +
+        `</Relationships>`
     });
 
-    // Style 0: default, Style 1: bold header, Style 2: currency, Style 3: bold currency
     files.push({
       name: 'xl/styles.xml',
-      content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <numFmts count="1">
-    <numFmt numFmtId="164" formatCode="$#,##0.00;($#,##0.00);&quot;-&quot;"/>
-  </numFmts>
-  <fonts count="2">
-    <font><sz val="11"/><name val="Calibri"/></font>
-    <font><b/><sz val="11"/><name val="Calibri"/></font>
-  </fonts>
-  <fills count="2">
-    <fill><patternFill patternType="none"/></fill>
-    <fill><patternFill patternType="gray125"/></fill>
-  </fills>
-  <borders count="1"><border/></borders>
-  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="4">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
-    <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
-    <xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/>
-  </cellXfs>
-</styleSheet>`
+      content:
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
+        `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">\n` +
+        `  <numFmts count="1"><numFmt numFmtId="164" formatCode="$#,##0.00;($#,##0.00);&quot;-&quot;"/></numFmts>\n` +
+        `  <fonts count="2">\n` +
+        `    <font><sz val="11"/><name val="Calibri"/></font>\n` +
+        `    <font><b/><sz val="11"/><name val="Calibri"/></font>\n` +
+        `  </fonts>\n` +
+        `  <fills count="2">\n` +
+        `    <fill><patternFill patternType="none"/></fill>\n` +
+        `    <fill><patternFill patternType="gray125"/></fill>\n` +
+        `  </fills>\n` +
+        `  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>\n` +
+        `  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>\n` +
+        `  <cellXfs count="4">\n` +
+        `    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>\n` +
+        `    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>\n` +
+        `    <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>\n` +
+        `    <xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/>\n` +
+        `  </cellXfs>\n` +
+        `</styleSheet>`
     });
 
     return buildZipStored(files);

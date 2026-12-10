@@ -1,26 +1,24 @@
 /**
- * RetireLedger v2.0 — Zero-Knowledge Key-Wrapped Vault
+ * Budget Master v3 — Zero-Knowledge Key-Wrapped Vault
  *
  * Cryptographic Design ("Two Ways In, Never Zero"):
- *  - Every financial record in IndexedDB is ALWAYS encrypted with a random 256-bit
- *    Data Encryption Key (DEK) using AES-256-GCM and a fresh 12-byte IV per write.
- *  - Keyslot 1 (Mandatory): Master Password -> PBKDF2-SHA256 (250,000 iters) -> Password KEK -> wraps DEK.
- *  - Keyslot 2 (Optional):  Fingerprint / Face ID -> WebAuthn PRF Extension -> HKDF-SHA256 -> Biometric KEK -> wraps DEK.
- *  - Exported JSON backups are ALWAYS AES-256-GCM encrypted (.vault.json); no plaintext JSON is ever exported.
- *  - Keys exist strictly in volatile RAM and are wiped on lock or 15-minute inactivity.
+ * - Every financial record in IndexedDB is ALWAYS encrypted with a random 256-bit
+ *   Data Encryption Key (DEK) using AES-256-GCM and a fresh 12-byte IV per write.
+ * - Keyslot 1 (Mandatory): Master Password -> PBKDF2-SHA256 (250,000 iters) -> Password KEK -> wraps DEK.
+ * - Keyslot 2 (Optional): Fingerprint / Face ID -> WebAuthn PRF Extension -> HKDF-SHA256 -> Biometric KEK -> wraps DEK.
+ * - Exported JSON backups are ALWAYS AES-256-GCM encrypted (.vault.json); no plaintext JSON is ever exported.
+ * - Keys exist strictly in volatile RAM and are wiped on lock or 15-minute inactivity.
  */
-
 const CryptoStorage = (() => {
   const DB_NAME = 'RetireLedgerDB';
   const DB_VERSION = 2;
   const STORE_NAME = 'vault';
   const META_KEY = 'vault_meta_v2';
   const DATA_KEY = 'vault_payload_v2';
-  const LEGACY_KEY = 'primary_ledger';
   const KDF_ITERATIONS = 250000;
 
-  let activeDek = null;       // CryptoKey (AES-GCM 256) held strictly in volatile RAM
-  let activeMeta = null;      // Cached keyslots metadata (contains NO plaintext secrets)
+  let activeDek = null;   // CryptoKey (AES-GCM 256) held strictly in volatile RAM
+  let activeMeta = null;  // Cached keyslots metadata (contains NO plaintext secrets)
 
   function hasWebCrypto() {
     return Boolean(window.crypto && window.crypto.subtle);
@@ -100,12 +98,7 @@ const CryptoStorage = (() => {
       ['deriveKey']
     );
     return crypto.subtle.deriveKey(
-      {
-        name: 'PBKDF2',
-        salt: saltBytes,
-        iterations: KDF_ITERATIONS,
-        hash: 'SHA-256'
-      },
+      { name: 'PBKDF2', salt: saltBytes, iterations: KDF_ITERATIONS, hash: 'SHA-256' },
       baseKey,
       { name: 'AES-GCM', length: 256 },
       false,
@@ -193,17 +186,9 @@ const CryptoStorage = (() => {
         hasBiometric: Boolean(meta.biometricSlot && meta.biometricSlot.credentialIdB64)
       };
     }
-    // Check if there is an older v1 unencrypted record to migrate
-    const legacy = await idbGet(LEGACY_KEY);
-    if (legacy) {
-      return { status: 'setup_required', hasBiometric: false, hasLegacy: true };
-    }
-    return { status: 'setup_required', hasBiometric: false, hasLegacy: false };
+    return { status: 'setup_required', hasBiometric: false };
   }
 
-  /**
-   * Initializes a brand-new encrypted vault with a mandatory Master Password.
-   */
   async function initializeVault(passphrase, initialState) {
     if (!hasWebCrypto()) {
       throw new Error('Web Crypto requires HTTPS (GitHub Pages) or localhost.');
@@ -211,7 +196,6 @@ const CryptoStorage = (() => {
     if (!passphrase || passphrase.length < 8) {
       throw new Error('Master password must be at least 8 characters.');
     }
-
     const dekBytes = await generateDekBytes();
     const pwdSalt = crypto.getRandomValues(new Uint8Array(16));
     const pwdKek = await derivePasswordKek(passphrase, pwdSalt);
@@ -231,21 +215,16 @@ const CryptoStorage = (() => {
     };
 
     const dekKey = await importDek(dekBytes);
-    // Wipe raw DEK buffer from JS memory immediately
     dekBytes.fill(0);
 
     const encPayload = await encryptJsonWithKey(initialState, dekKey);
     await idbPut(META_KEY, meta);
     await idbPut(DATA_KEY, encPayload);
-
     activeMeta = meta;
     activeDek = dekKey;
     return initialState;
   }
 
-  /**
-   * Unlocks the vault using the Master Password.
-   */
   async function unlockWithPassword(passphrase) {
     if (!hasWebCrypto()) {
       throw new Error('Web Crypto requires HTTPS (GitHub Pages) or localhost.');
@@ -255,7 +234,6 @@ const CryptoStorage = (() => {
     if (!meta || !meta.passwordSlot || !payload) {
       throw new Error('Encrypted vault not found.');
     }
-
     const salt = b64ToBytes(meta.passwordSlot.saltB64);
     const pwdKek = await derivePasswordKek(passphrase, salt);
     let dekBytes;
@@ -264,26 +242,20 @@ const CryptoStorage = (() => {
     } catch {
       throw new Error('Incorrect master password.');
     }
-
     const dekKey = await importDek(dekBytes);
     dekBytes.fill(0);
-
     const data = await decryptJsonWithKey(payload, dekKey);
     activeMeta = meta;
     activeDek = dekKey;
     return data;
   }
 
-  /**
-   * Changes the Master Password by re-wrapping the existing DEK.
-   */
   async function changeMasterPassword(currentPassword, newPassword) {
     if (!newPassword || newPassword.length < 8) {
       throw new Error('New password must be at least 8 characters.');
     }
     const meta = await idbGet(META_KEY);
     if (!meta || !meta.passwordSlot) throw new Error('Vault not initialized.');
-
     const oldSalt = b64ToBytes(meta.passwordSlot.saltB64);
     const oldKek = await derivePasswordKek(currentPassword, oldSalt);
     let dekBytes;
@@ -292,7 +264,6 @@ const CryptoStorage = (() => {
     } catch {
       throw new Error('Current master password is incorrect.');
     }
-
     const newSalt = crypto.getRandomValues(new Uint8Array(16));
     const newKek = await derivePasswordKek(newPassword, newSalt);
     const wrapped = await wrapDekBytes(dekBytes, newKek);
@@ -305,12 +276,11 @@ const CryptoStorage = (() => {
       ivB64: wrapped.ivB64,
       wrappedDekB64: wrapped.wrappedDekB64
     };
-
     await idbPut(META_KEY, meta);
     activeMeta = meta;
   }
 
-  // ---- WebAuthn PRF Biometric Enrollment & Unlock (Fingerprint / Face ID) ----
+  // ---- WebAuthn PRF Biometric Enrollment & Unlock ----
   async function isPlatformAuthenticatorAvailable() {
     if (!hasWebAuthn()) return false;
     try {
@@ -320,10 +290,6 @@ const CryptoStorage = (() => {
     }
   }
 
-  /**
-   * Enrolls Fingerprint / Face ID using WebAuthn PRF extension.
-   * Requires current Master Password once to unwrap the DEK and wrap a biometric keyslot.
-   */
   async function enableBiometricUnlock(currentPassword) {
     if (!hasWebAuthn() || !hasWebCrypto()) {
       throw new Error('Biometric WebAuthn requires HTTPS (GitHub Pages) on a supported device.');
@@ -331,7 +297,6 @@ const CryptoStorage = (() => {
     const meta = await idbGet(META_KEY);
     if (!meta || !meta.passwordSlot) throw new Error('Vault not initialized.');
 
-    // Step 1: Verify password and unwrap DEK bytes temporarily
     const pwdSalt = b64ToBytes(meta.passwordSlot.saltB64);
     const pwdKek = await derivePasswordKek(currentPassword, pwdSalt);
     let dekBytes;
@@ -348,19 +313,18 @@ const CryptoStorage = (() => {
       const prfSalt = crypto.getRandomValues(new Uint8Array(32));
       const hkdfSalt = crypto.getRandomValues(new Uint8Array(16));
 
-      // Step 2: Create platform passkey requesting PRF extension
       const cred = await navigator.credentials.create({
         publicKey: {
           challenge,
-          rp: { name: 'RetireLedger Vault', id: rpId },
+          rp: { name: 'Budget Master Vault', id: rpId },
           user: {
             id: userId,
-            name: 'vault@retireledger.local',
-            displayName: 'RetireLedger Vault Owner'
+            name: 'vault@budgetmaster.local',
+            displayName: 'Budget Master Vault Owner'
           },
           pubKeyCredParams: [
-            { type: 'public-key', alg: -7 },   // ES256
-            { type: 'public-key', alg: -257 }  // RS256
+            { type: 'public-key', alg: -7 },
+            { type: 'public-key', alg: -257 }
           ],
           authenticatorSelection: {
             authenticatorAttachment: 'platform',
@@ -368,20 +332,14 @@ const CryptoStorage = (() => {
             userVerification: 'required'
           },
           timeout: 60000,
-          extensions: {
-            prf: {
-              eval: { first: prfSalt }
-            }
-          }
+          extensions: { prf: { eval: { first: prfSalt } } }
         }
       });
 
       if (!cred) throw new Error('Biometric registration was canceled.');
-
       const extRes = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
       let prfOutput = extRes?.prf?.results?.first || null;
 
-      // Some browsers (e.g. Safari/older Chrome) report prf.enabled=true on create and return the PRF output on get()
       if (!prfOutput) {
         if (extRes?.prf && extRes.prf.enabled === false) {
           throw new Error('This device/password manager does not support WebAuthn PRF key derivation. Use your Master Password.');
@@ -394,11 +352,7 @@ const CryptoStorage = (() => {
             allowCredentials: [{ type: 'public-key', id: new Uint8Array(cred.rawId) }],
             userVerification: 'required',
             timeout: 60000,
-            extensions: {
-              prf: {
-                eval: { first: prfSalt }
-              }
-            }
+            extensions: { prf: { eval: { first: prfSalt } } }
           }
         });
         const assertExt = assertion?.getClientExtensionResults ? assertion.getClientExtensionResults() : {};
@@ -409,10 +363,8 @@ const CryptoStorage = (() => {
         throw new Error('Your browser or authenticator did not return PRF encryption key material. Ensure Google Password Manager (Android) or Apple Passwords / iCloud Keychain (iOS 18.4+) is active.');
       }
 
-      // Step 3: Derive Biometric KEK via HKDF and wrap the DEK
       const bioKek = await derivePrfKek(prfOutput, hkdfSalt);
       const bioWrapped = await wrapDekBytes(dekBytes, bioKek);
-
       meta.biometricSlot = {
         credentialIdB64: bytesToB64(new Uint8Array(cred.rawId)),
         prfSaltB64: bytesToB64(prfSalt),
@@ -421,7 +373,6 @@ const CryptoStorage = (() => {
         wrappedDekB64: bioWrapped.wrappedDekB64,
         enrolledAt: new Date().toISOString()
       };
-
       await idbPut(META_KEY, meta);
       activeMeta = meta;
     } finally {
@@ -429,9 +380,6 @@ const CryptoStorage = (() => {
     }
   }
 
-  /**
-   * Unlocks the vault with Fingerprint / Face ID via WebAuthn PRF.
-   */
   async function unlockWithBiometric() {
     if (!hasWebAuthn() || !hasWebCrypto()) {
       throw new Error('Biometric unlock is unavailable in this browser.');
@@ -441,7 +389,6 @@ const CryptoStorage = (() => {
     if (!meta || !meta.biometricSlot || !payload) {
       throw new Error('Biometric unlock is not configured for this vault.');
     }
-
     const slot = meta.biometricSlot;
     const credId = b64ToBytes(slot.credentialIdB64);
     const prfSalt = b64ToBytes(slot.prfSaltB64);
@@ -455,11 +402,7 @@ const CryptoStorage = (() => {
         allowCredentials: [{ type: 'public-key', id: credId }],
         userVerification: 'required',
         timeout: 60000,
-        extensions: {
-          prf: {
-            eval: { first: prfSalt }
-          }
-        }
+        extensions: { prf: { eval: { first: prfSalt } } }
       }
     });
 
@@ -476,10 +419,8 @@ const CryptoStorage = (() => {
     } catch {
       throw new Error('Biometric key could not unwrap vault. Please unlock with your Master Password.');
     }
-
     const dekKey = await importDek(dekBytes);
     dekBytes.fill(0);
-
     const data = await decryptJsonWithKey(payload, dekKey);
     activeMeta = meta;
     activeDek = dekKey;
@@ -534,7 +475,7 @@ const CryptoStorage = (() => {
     const enc = await encryptJsonWithKey(obj, key);
     return {
       encrypted: true,
-      format: 'RetireLedger-Encrypted-Vault-v2',
+      format: 'BudgetMaster-Encrypted-Vault-v2',
       warning: 'Contents are AES-256-GCM encrypted. Unreadable without passphrase.',
       cipher: 'AES-256-GCM',
       kdf: 'PBKDF2-SHA256',
