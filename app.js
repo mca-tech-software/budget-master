@@ -1,5 +1,5 @@
 /**
- * Budget Master v15 — Main Application Controller
+ * Budget Master v16 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '15';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '16';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -433,6 +433,10 @@
       monthKey
     );
   }
+  function isLoanCategory(cat) {
+    return Boolean(cat && cat.financePlan && cat.financePlan.principalCents > 0 && cat.financePlan.termMonths > 0);
+  }
+
   // ---- Financing / Installment Loan & Zero-Interest Payoff Warning Engine ----
   function computeFinancePlanStatus(plan, activeYrStr, activeMoKey) {
     if (!plan || !plan.principalCents || plan.principalCents <= 0 || !plan.termMonths || plan.termMonths <= 0) {
@@ -1096,6 +1100,7 @@
     resetAllPasswordVisibility();
 
     $('categoryListContainer').innerHTML = '';
+    $('loansListContainer').innerHTML = '';
     $('fundingSourcesContainer').innerHTML = '';
     $('categoryBarsContainer').innerHTML = '';
     $('subItemsListContainer').innerHTML = '';
@@ -1348,7 +1353,9 @@
 
   function renderBudgetView() {
     const yearObj = ensureYearObj(activeYear);
-    const cats = yearObj.categories;
+    const allCats = yearObj.categories;
+    const cats = allCats.filter((c) => !isLoanCategory(c));
+    const loanCatsCount = allCats.length - cats.length;
     const mIdx = MONTHS.indexOf(activeMonth);
     const mLabel = MONTH_NAMES[mIdx];
     const totals = getYearBudgetTotals(yearObj, activeMonth);
@@ -1404,7 +1411,10 @@
       const prevPrompt = hasPrev
         ? `<div style="margin-bottom:14px;"><button type="button" class="btn btn-primary" data-quick-analyze="${escapeHtml(prevYr)}" data-quick-target="${escapeHtml(activeYear)}">📊 Analyze ${escapeHtml(prevYr)} Budget &amp; Set Up ${escapeHtml(activeYear)}</button></div>`
         : '';
-      container.innerHTML = `<div class="panel empty-state">${prevPrompt}<p>No budget categories for ${escapeHtml(activeYear)} yet.</p><p>Tap <strong>+ Category</strong> above, import your Excel file, or load the sample budget in <strong>Settings (⚙️)</strong>.</p></div>`;
+      const loanHint = loanCatsCount > 0
+        ? `<p>You have <strong>${loanCatsCount}</strong> active financing ${loanCatsCount === 1 ? 'item' : 'items'} in the <strong>💳 Loans / 0%</strong> tab below.</p>`
+        : '';
+      container.innerHTML = `<div class="panel empty-state">${prevPrompt}<p>No regular budget categories for ${escapeHtml(activeYear)} yet.</p>${loanHint}<p>Tap <strong>+ Category</strong> above, import your Excel file, or load the sample budget in <strong>Settings (⚙️)</strong>.</p></div>`;
       return;
     }
 
@@ -1556,62 +1566,9 @@
               ${currentNote ? `<div class="drawer-note">📝 ${mLabel} note: ${escapeHtml(currentNote)}</div>` : ''}
               <div class="drawer-actions">
                 ${!hasSubs ? `<button type="button" class="btn btn-outline btn-sm" data-open-entries="${cat.id}">📅 Bill / Receipts (${entriesCount})</button>` : ''}
-                <button type="button" class="btn btn-outline btn-sm" data-open-finance="${cat.id}">💳 Financing / Loan</button>
                 <button type="button" class="btn btn-outline btn-sm" data-open-subitems="${cat.id}">📂 Manage Sub-Items</button>
                 <button type="button" class="btn btn-outline btn-sm" data-edit-cat="${cat.id}">✏ Edit Category</button>
                 <button type="button" class="btn btn-outline btn-sm" data-clear-month="${cat.id}">Clear ${MONTH_SHORT[mIdx]}</button>
-              </div>
-            </div>`;
-        }
-
-        // Financing / Installment Loan & Zero-Interest Warning Strip
-        const finStatus = computeFinancePlanStatus(cat.financePlan, activeYear, activeMonth);
-        let financeCardHtml = '';
-        let financeHeaderBadge = '';
-        if (finStatus) {
-          const aprBadge = finStatus.apr === 0
-            ? `<span class="fin-pill is-zero num">0% APR</span>`
-            : `<span class="fin-pill num">${finStatus.apr.toFixed(2).replace(/\.00$/, '')}% APR</span>`;
-
-          const termPillText = finStatus.isCompletedAfterEnd
-            ? `Paid off (${finStatus.termMonths} mos)`
-            : finStatus.isBeforeStart
-              ? `Starts ${finStatus.schedule[0].label} (${finStatus.termMonths} mos)`
-              : `Mo ${finStatus.currentRow.installmentNum} of ${finStatus.termMonths} (${finStatus.monthsUntilDeadline} left)`;
-
-          let warnPillHtml = '';
-          let panelAlertClass = '';
-          if (finStatus.warningLevel === 'urgent') {
-            panelAlertClass = ' is-promo-urgent';
-            warnPillHtml = `<span class="fin-pill is-urgent num">⚠️ ${escapeHtml(finStatus.warningText)}</span>`;
-            financeHeaderBadge = ` <span class="badge-manual-overdue">⚠️ Payoff Due</span>`;
-          } else if (finStatus.warningLevel === 'warn') {
-            panelAlertClass = ' is-promo-warn';
-            warnPillHtml = `<span class="fin-pill is-warn num">⏰ ${escapeHtml(finStatus.warningText)}</span>`;
-            financeHeaderBadge = ` <span class="badge-manual-due">⏰ Payoff Soon</span>`;
-          } else if (finStatus.warningLevel === 'paid_off') {
-            warnPillHtml = `<span class="fin-pill is-paid-off">✓ Paid Off</span>`;
-          }
-
-          const row = finStatus.currentRow;
-          const prinIntPills = finStatus.apr === 0
-            ? `<span class="fin-pill is-prin num">Principal: ${formatCents(row.principalCents)}</span><span class="fin-pill is-zero num">Interest: $0.00</span>`
-            : `<span class="fin-pill is-prin num">Principal: ${formatCents(row.principalCents)}</span><span class="fin-pill is-int num">Interest: ${formatCents(row.interestCents)}</span>`;
-
-          financeCardHtml = `
-            <div class="finance-card-panel${panelAlertClass}">
-              <div class="finance-card-header">
-                <div class="finance-card-title num">
-                  <span>💳 ${escapeHtml(termPillText)}</span>
-                  ${aprBadge}
-                  ${warnPillHtml}
-                </div>
-                <button type="button" class="entries-pill-btn num" data-open-finance="${cat.id}" title="View amortization schedule or edit financing terms">Edit Terms</button>
-              </div>
-              <div class="finance-split-row num">
-                ${prinIntPills}
-                <span class="fin-pill num">Bal: ${formatCents(row.remainingBalanceCents)}</span>
-                <span class="fin-pill num">Ends ${escapeHtml(finStatus.payoffLabel)}</span>
               </div>
             </div>`;
         }
@@ -1636,14 +1593,9 @@
                 </span>
                 ${itemDueBadgeHtml}
               </div>
-              <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-                <button type="button" class="entries-pill-btn num" data-open-finance="${cat.id}" title="Set up or view 0% promo or interest installment plan">
-                  ${finStatus ? '💳 Plan' : '+ Loan / 0%'}
-                </button>
-                <button type="button" class="entries-pill-btn${itemOverdue ? ' is-overdue' : ''} num" data-open-entries="${cat.id}" title="Set Amount Due, Due Date, Paid, or Receipts">
-                  ${entriesCount > 0 ? `📅 Bill / Paid (${entriesCount})` : '📅 Bill / Paid'}
-                </button>
-              </div>
+              <button type="button" class="entries-pill-btn${itemOverdue ? ' is-overdue' : ''} num" data-open-entries="${cat.id}" title="Set Amount Due, Due Date, Paid, or Receipts">
+                ${entriesCount > 0 ? `📅 Bill / Paid (${entriesCount})` : '📅 Bill / Paid'}
+              </button>
             </div>
             <div class="quick-entry-row">
               <div class="entry-input-wrap">
@@ -1659,17 +1611,238 @@
           <div class="cat-card">
             <div class="cat-top">
               <div class="cat-title-wrap">
-                <h3 class="cat-name">${escapeHtml(cat.name)}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${hasSubs ? ` <span class="badge-mini${hasOverdueSub ? ' is-overdue' : ''}">${subs.length} sub-items</span>` : ''}${financeHeaderBadge}${hasOverdueSub ? ` <span class="badge-manual-overdue">${overdueSubCount} overdue</span>` : (itemOverdue ? ` <span class="badge-manual-overdue">Overdue</span>` : (unpaidManualCount > 0 ? ` <span class="badge-manual-due">${unpaidManualCount} manual due</span>` : ''))}</h3>
+                <h3 class="cat-name">${escapeHtml(cat.name)}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${hasSubs ? ` <span class="badge-mini${hasOverdueSub ? ' is-overdue' : ''}">${subs.length} sub-items</span>` : ''}${hasOverdueSub ? ` <span class="badge-manual-overdue">${overdueSubCount} overdue</span>` : (itemOverdue ? ` <span class="badge-manual-overdue">Overdue</span>` : (unpaidManualCount > 0 ? ` <span class="badge-manual-due">${unpaidManualCount} manual due</span>` : ''))}</h3>
                 <div class="cat-meta num">Annual: ${formatCents(met.annual)} • Mo target: ${formatCents(met.monthlyTarget)} • YTD Paid: ${formatCents(met.ytdActual)}</div>
               </div>
               <button type="button" class="icon-btn" data-toggle-drawer="${cat.id}" aria-label="Toggle 12-month audit">${isOpen ? '▲' : '▼'}</button>
             </div>
             ${entryControlsHtml}
-            ${financeCardHtml}
             <div class="progress-track">
               <div class="progress-fill ${fillClass}" style="width:${barW}%;"></div>
             </div>
             <div class="variance-row">${moPill}${ytdPill}${remPill}${adjPill}</div>
+            ${drawerHtml}
+          </div>`;
+      }
+      html += `</div>`;
+    }
+    container.innerHTML = html;
+  }
+
+
+  // ---- Dedicated Loans / 0% Financing Tab View ----
+  function renderLoansView() {
+    const yearObj = ensureYearObj(activeYear);
+    const loanCats = yearObj.categories.filter((c) => isLoanCategory(c));
+    const mIdx = MONTHS.indexOf(activeMonth);
+    const mLabel = MONTH_NAMES[mIdx];
+
+    let totalBalanceCents = 0;
+    let activePlanCount = 0;
+    let monthDueCents = 0;
+    let monthPrinCents = 0;
+    let monthIntCents = 0;
+    let alertCount = 0;
+    let hasUrgent = false;
+
+    const evaluated = loanCats.map((cat) => {
+      const fin = computeFinancePlanStatus(cat.financePlan, activeYear, activeMonth);
+      if (fin) {
+        if (!fin.isCompletedAfterEnd) {
+          activePlanCount++;
+          totalBalanceCents += fin.currentRow.remainingBalanceCents;
+        }
+        if (!fin.isBeforeStart && !fin.isCompletedAfterEnd) {
+          monthDueCents += fin.currentRow.paymentCents;
+          monthPrinCents += fin.currentRow.principalCents;
+          monthIntCents += fin.currentRow.interestCents;
+        }
+        if (fin.warningLevel === 'urgent') {
+          alertCount++;
+          hasUrgent = true;
+        } else if (fin.warningLevel === 'warn') {
+          alertCount++;
+        }
+      }
+      return { cat, fin };
+    });
+
+    $('loansTotalBalance').textContent = formatCents(totalBalanceCents);
+    $('loansActiveCount').textContent = `${activePlanCount} active ${activePlanCount === 1 ? 'plan' : 'plans'}`;
+    $('loansMonthMoLabel').textContent = `${MONTH_SHORT[mIdx]} ${activeYear} Payment`;
+    $('loansMonthDue').textContent = formatCents(monthDueCents);
+    $('loansMonthSplit').textContent = `Prin: ${formatCompact(monthPrinCents)} • Int: ${formatCompact(monthIntCents)}`;
+
+    const alertEl = $('loansAlertCount');
+    alertEl.textContent = String(alertCount);
+    alertEl.className = `v num ${hasUrgent ? 'text-bad' : alertCount > 0 ? 'text-warn' : 'text-good'}`;
+    $('loansAlertHint').textContent = alertCount > 0
+      ? `${alertCount} ${alertCount === 1 ? 'item' : 'items'} nearing payoff deadline`
+      : 'All schedules on track';
+
+    // Update bottom navigation tab alert highlight
+    const navBtn = $('navLoansBtn');
+    if (navBtn) {
+      navBtn.classList.toggle('has-alert', hasUrgent);
+      navBtn.classList.toggle('has-warn', !hasUrgent && alertCount > 0);
+    }
+
+    const container = $('loansListContainer');
+    if (evaluated.length === 0) {
+      container.innerHTML = `<div class="panel empty-state">
+        <p>No loans or 0% promotional financing items for <strong>${escapeHtml(activeYear)}</strong> yet.</p>
+        <p>Tap <strong>+ Category</strong> (at the top of this tab or on the Budget tab) and select <strong>💳 Loan / 0% Financing</strong> to add an item like a 0% refrigerator or 3% auto loan.</p>
+      </div>`;
+      return;
+    }
+
+    // Group loans by Section / Group
+    const groups = new Map();
+    for (const entry of evaluated) {
+      const g = (entry.cat.group || 'Financing & Loans').trim() || 'Financing & Loans';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(entry);
+    }
+
+    let html = '';
+    for (const [groupName, groupEntries] of groups.entries()) {
+      const gBal = groupEntries.reduce((s, e) => s + (e.fin && !e.fin.isCompletedAfterEnd ? e.fin.currentRow.remainingBalanceCents : 0), 0);
+      html += `<div class="group-heading"><span>${escapeHtml(groupName)}</span><span class="num">Bal: ${formatCents(gBal)}</span></div><div class="group-cards-grid">`;
+
+      for (const { cat, fin } of groupEntries) {
+        const met = computeCategoryMetrics(cat, activeMonth);
+        const isOpen = expandedCards.has(cat.id);
+        const monthEntries = getMonthEntries(cat, activeMonth);
+        const entriesCount = monthEntries.length;
+        const itemOverdue = isItemOverdue(cat, activeYear, activeMonth);
+
+        const itemDueCents = cat.monthlyDueCents ? cat.monthlyDueCents[activeMonth] : null;
+        const itemPaidCents = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
+        const itemIsPaid = itemPaidCents !== null && itemPaidCents !== undefined;
+        const itemDueFormatted = formatDueDateForMonth(cat.dueDay, activeYear, activeMonth);
+        const currentMonthDisplay = itemIsPaid ? formatCents(itemPaidCents) : '$0.00';
+
+        let itemDueBadgeHtml = '';
+        if (itemOverdue) {
+          itemDueBadgeHtml = `<span class="due-pill-badge is-overdue num">Overdue${itemDueCents ? ` ${formatCents(itemDueCents)}` : ''}${itemDueFormatted ? ` • ${itemDueFormatted}` : ''}</span>`;
+        } else if (itemIsPaid) {
+          itemDueBadgeHtml = `<span class="due-pill-badge is-paid num">Paid ${formatCents(itemPaidCents)}${itemDueFormatted ? ` • Due ${itemDueFormatted}` : ''}</span>`;
+        } else if (itemDueCents !== null && itemDueCents !== undefined && itemDueCents > 0) {
+          itemDueBadgeHtml = `<span class="due-pill-badge num">Due ${formatCents(itemDueCents)}${itemDueFormatted ? ` • ${itemDueFormatted}` : ''}</span>`;
+        } else if (itemDueFormatted) {
+          const mLbl = normalizePaymentMethod(cat.paymentMethod) === 'auto' ? 'Auto' : 'Manual';
+          itemDueBadgeHtml = `<span class="due-pill-badge is-neutral">${mLbl} • Due ${itemDueFormatted}</span>`;
+        }
+
+        const aprBadge = fin.apr === 0
+          ? `<span class="fin-pill is-zero num">0% APR</span>`
+          : `<span class="fin-pill num">${fin.apr.toFixed(2).replace(/\.00$/, '')}% APR</span>`;
+
+        const termPillText = fin.isCompletedAfterEnd
+          ? `Paid off (${fin.termMonths} mos)`
+          : fin.isBeforeStart
+            ? `Starts ${fin.schedule[0].label} (${fin.termMonths} mos)`
+            : `Mo ${fin.currentRow.installmentNum} of ${fin.termMonths} (${fin.monthsUntilDeadline} left)`;
+
+        let warnPillHtml = '';
+        let panelAlertClass = '';
+        let headerAlertBadge = '';
+        if (fin.warningLevel === 'urgent') {
+          panelAlertClass = ' is-promo-urgent';
+          warnPillHtml = `<span class="fin-pill is-urgent num">⚠️ ${escapeHtml(fin.warningText)}</span>`;
+          headerAlertBadge = ` <span class="badge-manual-overdue">⚠️ Payoff Due</span>`;
+        } else if (fin.warningLevel === 'warn') {
+          panelAlertClass = ' is-promo-warn';
+          warnPillHtml = `<span class="fin-pill is-warn num">⏰ ${escapeHtml(fin.warningText)}</span>`;
+          headerAlertBadge = ` <span class="badge-manual-due">⏰ Payoff Soon</span>`;
+        } else if (fin.warningLevel === 'paid_off') {
+          warnPillHtml = `<span class="fin-pill is-paid-off">✓ Paid Off</span>`;
+        }
+
+        const row = fin.currentRow;
+        const prinIntPills = fin.apr === 0
+          ? `<span class="fin-pill is-prin num">Principal: ${formatCents(row.principalCents)}</span><span class="fin-pill is-zero num">Interest: $0.00</span>`
+          : `<span class="fin-pill is-prin num">Principal: ${formatCents(row.principalCents)}</span><span class="fin-pill is-int num">Interest: ${formatCents(row.interestCents)}</span>`;
+
+        const paidPct = fin.principalCents > 0
+          ? Math.min(100, Math.max(0, ((fin.principalCents - row.remainingBalanceCents) / fin.principalCents) * 100))
+          : 0;
+
+        let drawerHtml = '';
+        if (isOpen) {
+          const cells = MONTHS.map((mk, idx) => {
+            const v = cat.monthlyActualsCents ? cat.monthlyActualsCents[mk] : null;
+            const isAct = mk === activeMonth ? ' active-month' : '';
+            return `<button type="button" class="m-cell${isAct}" data-jump-month="${mk}"><span class="ml">${MONTH_SHORT[idx]}</span><span class="mv num">${v !== null && v !== undefined ? formatCents(v) : '—'}</span></button>`;
+          }).join('');
+
+          drawerHtml = `
+            <div class="audit-drawer">
+              <div class="drawer-header">
+                <span>12-Month Payment History (tap any month to jump)</span>
+                <span class="num">${paidPct.toFixed(0)}% principal paid</span>
+              </div>
+              <div class="month-grid-12">${cells}</div>
+              <div class="drawer-actions">
+                <button type="button" class="btn btn-outline btn-sm" data-open-finance="${cat.id}">💳 Schedule &amp; Terms</button>
+                <button type="button" class="btn btn-outline btn-sm" data-open-entries="${cat.id}">📅 Bill / Paid (${entriesCount})</button>
+                <button type="button" class="btn btn-outline btn-sm" data-edit-cat="${cat.id}">✏ Edit Item</button>
+                <button type="button" class="btn btn-outline btn-sm" data-clear-month="${cat.id}">Clear ${MONTH_SHORT[mIdx]}</button>
+              </div>
+            </div>`;
+        }
+
+        html += `
+          <div class="cat-card">
+            <div class="cat-top">
+              <div class="cat-title-wrap">
+                <h3 class="cat-name">${escapeHtml(cat.name)}${headerAlertBadge}${itemOverdue ? ` <span class="badge-manual-overdue">Overdue</span>` : ''}</h3>
+                <div class="cat-meta num">Original: ${formatCents(fin.principalCents)} • Monthly: ${formatCents(fin.paymentCents)} • YTD Paid: ${formatCents(met.ytdActual)}</div>
+              </div>
+              <button type="button" class="icon-btn" data-toggle-drawer="${cat.id}" aria-label="Toggle 12-month history">${isOpen ? '▲' : '▼'}</button>
+            </div>
+
+            <div class="finance-card-panel${panelAlertClass}">
+              <div class="finance-card-header">
+                <div class="finance-card-title num">
+                  <span>💳 ${escapeHtml(termPillText)}</span>
+                  ${aprBadge}
+                  ${warnPillHtml}
+                </div>
+                <button type="button" class="entries-pill-btn num" data-open-finance="${cat.id}" title="View full amortization schedule or edit loan terms">Schedule / Edit</button>
+              </div>
+              <div class="finance-split-row num">
+                ${prinIntPills}
+                <span class="fin-pill num">Bal: ${formatCents(row.remainingBalanceCents)}</span>
+                <span class="fin-pill num">Ends ${escapeHtml(fin.payoffLabel)}</span>
+              </div>
+            </div>
+
+            <div class="cat-current-total-row">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span>
+                  <span class="cat-current-total-label">${MONTH_SHORT[mIdx]} Paid: </span>
+                  <span class="cat-current-total-val num">${currentMonthDisplay}</span>
+                </span>
+                ${itemDueBadgeHtml}
+              </div>
+              <button type="button" class="entries-pill-btn${itemOverdue ? ' is-overdue' : ''} num" data-open-entries="${cat.id}" title="Set Amount Due, Due Date, or Paid">
+                ${entriesCount > 0 ? `📅 Bill / Paid (${entriesCount})` : '📅 Bill / Paid'}
+              </button>
+            </div>
+
+            <div class="quick-entry-row">
+              <div class="entry-input-wrap">
+                <span class="entry-prefix">$</span>
+                <input type="text" class="month-input num" inputmode="decimal" data-quick-entry-input="${cat.id}" placeholder="Payment amount...">
+              </div>
+              <button type="button" class="btn-quick-add" data-quick-add="${cat.id}" title="Record ${MONTH_SHORT[mIdx]} payment">+ Pay</button>
+              <button type="button" class="btn-quick-sub" data-quick-sub="${cat.id}" title="Subtract from ${MONTH_SHORT[mIdx]} Paid">− Sub</button>
+            </div>
+
+            <div class="progress-track">
+              <div class="progress-fill fill-good" style="width:${paidPct.toFixed(1)}%;"></div>
+            </div>
             ${drawerHtml}
           </div>`;
       }
@@ -3817,6 +3990,7 @@
       const navBtn = document.querySelector(`.nav-item[data-view="${viewId}"]`);
       if (navBtn) navBtn.classList.add('active');
     }
+    if (viewId === 'view-loans') renderLoansView();
     if (viewId === 'view-charts') renderChartsView();
     if (viewId === 'view-ira') renderIraView();
   }
@@ -3826,6 +4000,7 @@
     renderYearAndMonthSelectors();
     renderIncomePanels();
     renderBudgetView();
+    renderLoansView();
     renderIraView();
     if ($('view-charts').classList.contains('active')) renderChartsView();
     updateSecurityUI();
@@ -4334,6 +4509,7 @@
       inp.value = '';
       await persistState();
       renderBudgetView();
+      renderLoansView();
       renderIraView();
       if ($('view-charts').classList.contains('active')) renderChartsView();
 
@@ -4346,15 +4522,19 @@
       );
     }
 
-    $('categoryListContainer').addEventListener('keydown', async (e) => {
-      if (e.key !== 'Enter') return;
-      const inp = e.target.closest('input[data-quick-entry-input]');
-      if (!inp) return;
-      e.preventDefault();
-      await handleQuickEntryAction(inp.dataset.quickEntryInput, false);
-    });
+    ['categoryListContainer', 'loansListContainer'].forEach((listId) => {
+      const listEl = $(listId);
+      if (!listEl) return;
 
-    $('categoryListContainer').addEventListener('click', async (e) => {
+      listEl.addEventListener('keydown', async (e) => {
+        if (e.key !== 'Enter') return;
+        const inp = e.target.closest('input[data-quick-entry-input]');
+        if (!inp) return;
+        e.preventDefault();
+        await handleQuickEntryAction(inp.dataset.quickEntryInput, false);
+      });
+
+      listEl.addEventListener('click', async (e) => {
       const quickAddBtn = e.target.closest('[data-quick-add]');
       if (quickAddBtn) {
         await handleQuickEntryAction(quickAddBtn.dataset.quickAdd, false);
@@ -4417,17 +4597,36 @@
         $('catGroupInput').value = cat.group || '';
         $('catNameInput').value = cat.name;
         $('catAnnualInput').value = ((cat.annualBudgetCents || 0) / 100).toFixed(2);
-        const cFreq = normalizeFrequency(cat.frequency);
-        $('catPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
-        $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
-        $('catFreqInput').value = cFreq;
-        if (cFreq === 'monthly') {
-          $('catBillMonthWrap').style.display = 'none';
+        if (isLoanCategory(cat)) {
+          const p = cat.financePlan;
+          $('catFinPrincipalInput').value = (p.principalCents / 100).toFixed(2);
+          $('catFinAprInput').value = String(p.apr ?? 0);
+          $('catFinTermInput').value = String(p.termMonths || 18);
+          $('catFinWarnInput').value = String(p.warnMonths ?? 3);
+          $('catFinStartMonthInput').innerHTML = MONTHS.map(
+            (mk, idx) => `<option value="${mk}">${MONTH_NAMES[idx]}</option>`
+          ).join('');
+          $('catFinStartMonthInput').value = normalizeBillMonth(p.startMonth) || activeMonth;
+          $('catFinStartYearInput').value = String(p.startYear || activeYear);
+          $('catFinPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
+          $('catFinDueDayInput').innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
+          $('catFinOverrideInput').value = p.overridePaymentCents ? (p.overridePaymentCents / 100).toFixed(2) : '';
+          $('catFinAnnualInput').value = ((cat.annualBudgetCents || 0) / 100).toFixed(2);
+          setCategoryModalMode('finance');
         } else {
-          $('catBillMonthInput').innerHTML = buildBillMonthOptionsHtml(cat.billMonth || activeMonth, cFreq);
-          $('catBillMonthWrap').style.display = 'block';
+          const cFreq = normalizeFrequency(cat.frequency);
+          $('catPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
+          $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
+          $('catFreqInput').value = cFreq;
+          if (cFreq === 'monthly') {
+            $('catBillMonthWrap').style.display = 'none';
+          } else {
+            $('catBillMonthInput').innerHTML = buildBillMonthOptionsHtml(cat.billMonth || activeMonth, cFreq);
+            $('catBillMonthWrap').style.display = 'block';
+          }
+          $('catRolloverInput').checked = Boolean(cat.rollover);
+          setCategoryModalMode('standard');
         }
-        $('catRolloverInput').checked = Boolean(cat.rollover);
         $('btnDeleteCategory').style.display = 'inline-flex';
         $('modalCategory').classList.add('open');
         setTimeout(() => $('catGroupInput').focus(), 60);
@@ -4454,9 +4653,11 @@
         await persistState();
         renderBudgetView();
         renderIraView();
+        renderLoansView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
         showToast(`Cleared ${MONTH_SHORT[MONTHS.indexOf(activeMonth)]} for ${cat.name}`);
       }
+    });
     });
 
     // ---- Month Entries / Receipts Log Modal Events ----
@@ -4516,6 +4717,7 @@
       $('modalItemFinance').classList.remove('open');
       await persistState();
       renderBudgetView();
+      renderLoansView();
       showToast(`Saved financing plan for ${cat.name}`);
     });
 
@@ -4527,6 +4729,7 @@
       $('modalItemFinance').classList.remove('open');
       await persistState();
       renderBudgetView();
+      renderLoansView();
       showToast(`Removed financing plan from ${cat.name}`);
     });
 
@@ -4555,6 +4758,8 @@
       await persistState();
       renderEntriesModal(cat);
       renderBudgetView();
+      renderLoansView();
+      renderLoansView();
       renderIraView();
       if ($('view-charts').classList.contains('active')) renderChartsView();
       showToast(isSubtract ? `Subtracted −${formatCents(magCents)}` : `Added +${formatCents(magCents)}`);
@@ -4620,6 +4825,8 @@
       await persistState();
       renderEntriesModal(cat);
       renderBudgetView();
+      renderLoansView();
+      renderLoansView();
       renderIraView();
       if ($('view-charts').classList.contains('active')) renderChartsView();
       showToast(`Removed ${formatCents(ent.amountCents)} entry`);
@@ -4645,6 +4852,7 @@
       await persistState();
       renderEntriesModal(cat);
       renderBudgetView();
+      renderLoansView();
       showToast('Amount Due updated');
     });
 
@@ -4679,6 +4887,8 @@
       await persistState();
       renderEntriesModal(cat);
       renderBudgetView();
+      renderLoansView();
+      renderLoansView();
       renderIraView();
       if ($('view-charts').classList.contains('active')) renderChartsView();
     }
@@ -4732,6 +4942,7 @@
       await persistState();
       renderEntriesModal(cat);
       renderBudgetView();
+      renderLoansView();
       const dueLbl = formatDueDateForMonth(cat.dueDay, activeYear, activeMonth);
       showToast(dueLbl ? `${cat.name} due date set to ${dueLbl}` : `Cleared due date for ${cat.name}`);
     });
@@ -4749,6 +4960,7 @@
       await persistState();
       renderEntriesModal(cat);
       renderBudgetView();
+      renderLoansView();
       showToast(`${cat.name}: ${FREQ_LABELS[nextFreq] || 'Monthly'} billing`);
     });
 
@@ -4759,6 +4971,7 @@
       await persistState();
       renderEntriesModal(cat);
       renderBudgetView();
+      renderLoansView();
       const mIdxB = MONTHS.indexOf(cat.billMonth);
       showToast(`${cat.name}: Billing month set to ${mIdxB >= 0 ? MONTH_NAMES[mIdxB] : cat.billMonth}`);
     });
@@ -4858,6 +5071,7 @@
       await persistState();
       renderSubItemsModal(cat);
       renderBudgetView();
+      renderLoansView();
       renderIraView();
       if ($('view-charts').classList.contains('active')) renderChartsView();
       showToast(`Added "${name}" to ${cat.name}`);
@@ -5038,17 +5252,64 @@
       await persistState();
       renderSubItemsModal(cat);
       renderBudgetView();
+      renderLoansView();
       renderIraView();
       if ($('view-charts').classList.contains('active')) renderChartsView();
       showToast(`Deleted "${sub.name}"`);
     });
 
-    // ---- Add / Edit Category Modal (Group/Section first, then Category, then Annual Budget) ----
-    $('btnAddCategory').addEventListener('click', () => {
+    // ---- Add / Edit Category Modal (Budget Category OR Loan / 0% Financing Item) ----
+    function setCategoryModalMode(mode) {
+      const isFin = mode === 'finance';
+      $('catEntryMode').value = isFin ? 'finance' : 'standard';
+      $('btnCatModeStandard').classList.toggle('active', !isFin);
+      $('btnCatModeFinance').classList.toggle('active', isFin);
+      $('catStandardFields').style.display = isFin ? 'none' : 'block';
+      $('catFinanceFields').style.display = isFin ? 'block' : 'none';
+      $('catNameLabel').textContent = isFin ? 'Item / Loan Name' : 'Category Name';
+      $('catNameInput').placeholder = isFin ? 'e.g., Refrigerator (0% Promo), Auto Loan' : 'e.g., Utilities';
+      const isEdit = Boolean($('catEditId').value);
+      $('modalCatTitle').textContent = isEdit
+        ? (isFin ? 'Edit Loan / 0% Financing' : 'Edit Budget Category')
+        : (isFin ? 'Add Loan / 0% Financing' : 'Add Budget Category');
+      $('btnSaveCategory').textContent = isFin ? 'Save Loan / 0% Item' : 'Save Category';
+      if (isFin) updateCatModalFinancePreview();
+    }
+
+    function updateCatModalFinancePreview() {
+      const parsedPrin = parseMathExpressionToCents($('catFinPrincipalInput').value);
+      const principalCents = (!parsedPrin.error && parsedPrin.cents && parsedPrin.cents > 0) ? parsedPrin.cents : 0;
+      const apr = Math.max(0, Number($('catFinAprInput').value) || 0);
+      const termMonths = Math.max(0, Math.min(360, Math.trunc(Number($('catFinTermInput').value) || 0)));
+      const warnMonths = Math.max(0, Math.min(36, Math.trunc(Number($('catFinWarnInput').value) || 0)));
+      const startMonth = normalizeBillMonth($('catFinStartMonthInput').value) || activeMonth;
+      const rawYr = ($('catFinStartYearInput').value || '').trim();
+      const startYear = /^\d{4}$/.test(rawYr) ? rawYr : activeYear;
+      const parsedOv = parseMathExpressionToCents($('catFinOverrideInput').value);
+      const overridePaymentCents = (!parsedOv.error && parsedOv.cents && parsedOv.cents > 0) ? parsedOv.cents : null;
+
+      if (!principalCents || !termMonths) {
+        $('catFinPrevMonthly').textContent = '$0.00';
+        $('catFinPrevSplit').textContent = '$0.00 / $0.00';
+        $('catFinPrevPayoff').textContent = '—';
+        return;
+      }
+
+      const status = computeFinancePlanStatus(
+        { principalCents, apr, termMonths, warnMonths, startMonth, startYear, overridePaymentCents },
+        startYear,
+        startMonth
+      );
+      if (!status) return;
+      $('catFinPrevMonthly').textContent = formatCents(status.paymentCents);
+      $('catFinPrevSplit').textContent = `${formatCents(status.currentRow.principalCents)} / ${formatCents(status.currentRow.interestCents)}`;
+      $('catFinPrevPayoff').textContent = `${status.payoffLabel} (${status.termMonths}m)`;
+    }
+
+    function openAddCategoryModal(defaultMode = 'standard') {
       populateExistingGroupsDatalist();
-      $('modalCatTitle').textContent = 'Add Budget Category';
       $('catEditId').value = '';
-      $('catGroupInput').value = 'Essential Living';
+      $('catGroupInput').value = defaultMode === 'finance' ? 'Loans & 0% Financing' : 'Essential Living';
       $('catNameInput').value = '';
       $('catAnnualInput').value = '';
       $('catPayMethodInput').value = 'manual';
@@ -5056,17 +5317,157 @@
       $('catFreqInput').value = 'monthly';
       $('catBillMonthWrap').style.display = 'none';
       $('catRolloverInput').checked = false;
+
+      // Reset financing fields
+      $('catFinPrincipalInput').value = '';
+      $('catFinAprInput').value = '0';
+      $('catFinTermInput').value = '18';
+      $('catFinWarnInput').value = '3';
+      $('catFinStartMonthInput').innerHTML = MONTHS.map(
+        (mk, idx) => `<option value="${mk}">${MONTH_NAMES[idx]}</option>`
+      ).join('');
+      $('catFinStartMonthInput').value = activeMonth;
+      $('catFinStartYearInput').value = activeYear;
+      $('catFinPayMethodInput').value = 'auto';
+      $('catFinDueDayInput').innerHTML = buildDueDayOptionsHtml(15, activeYear, activeMonth);
+      $('catFinOverrideInput').value = '';
+      $('catFinAnnualInput').value = '';
+
+      setCategoryModalMode(defaultMode);
       $('btnDeleteCategory').style.display = 'none';
       $('modalCategory').classList.add('open');
       setTimeout(() => {
         $('catGroupInput').focus();
         $('catGroupInput').select();
       }, 60);
+    }
+
+    $('btnAddCategory').addEventListener('click', () => {
+      const startInFinance = $('view-loans').classList.contains('active');
+      openAddCategoryModal(startInFinance ? 'finance' : 'standard');
     });
+    $('btnAddLoanFromTab').addEventListener('click', () => openAddCategoryModal('finance'));
+
+    [$('btnCatModeStandard'), $('btnCatModeFinance')].forEach((btn) => {
+      btn.addEventListener('click', () => setCategoryModalMode(btn.dataset.catMode));
+    });
+
+    [
+      'catFinPrincipalInput',
+      'catFinAprInput',
+      'catFinTermInput',
+      'catFinWarnInput',
+      'catFinStartMonthInput',
+      'catFinStartYearInput',
+      'catFinOverrideInput'
+    ].forEach((id) => {
+      const el = $(id);
+      if (el) {
+        el.addEventListener('input', updateCatModalFinancePreview);
+        el.addEventListener('change', updateCatModalFinancePreview);
+      }
+    });
+
     $('btnCloseCatModal').addEventListener('click', () => $('modalCategory').classList.remove('open'));
     $('btnSaveCategory').addEventListener('click', async () => {
-      const group = $('catGroupInput').value.trim() || 'General';
+      const mode = $('catEntryMode').value || 'standard';
+      const group = $('catGroupInput').value.trim() || (mode === 'finance' ? 'Loans & 0% Financing' : 'General');
       const name = $('catNameInput').value.trim();
+      const yearObj = ensureYearObj(activeYear);
+      const editId = $('catEditId').value;
+
+      if (mode === 'finance') {
+        const parsedPrin = parseMathExpressionToCents($('catFinPrincipalInput').value);
+        if (!name || parsedPrin.error || !parsedPrin.cents || parsedPrin.cents <= 0) {
+          showToast(parsedPrin.error || 'Enter an item/loan name and valid principal amount.');
+          return;
+        }
+        const termMonths = Math.trunc(Number($('catFinTermInput').value) || 0);
+        if (termMonths < 1 || termMonths > 360) {
+          showToast('Enter a valid term between 1 and 360 months.');
+          return;
+        }
+        const apr = Math.max(0, Number($('catFinAprInput').value) || 0);
+        const warnMonths = Math.max(0, Math.min(36, Math.trunc(Number($('catFinWarnInput').value) || 0)));
+        const startMonth = normalizeBillMonth($('catFinStartMonthInput').value) || activeMonth;
+        const rawYr = ($('catFinStartYearInput').value || '').trim();
+        const startYear = /^\d{4}$/.test(rawYr) ? rawYr : activeYear;
+        const payMethod = normalizePaymentMethod($('catFinPayMethodInput').value);
+        const dueDay = normalizeDueDay($('catFinDueDayInput').value);
+        const parsedOv = parseMathExpressionToCents($('catFinOverrideInput').value);
+        const overridePaymentCents = (!parsedOv.error && parsedOv.cents && parsedOv.cents > 0) ? parsedOv.cents : null;
+
+        const plan = {
+          principalCents: parsedPrin.cents,
+          apr,
+          termMonths,
+          warnMonths,
+          startMonth,
+          startYear,
+          overridePaymentCents,
+          syncAmountDue: true
+        };
+
+        const finStatus = computeFinancePlanStatus(plan, activeYear, activeMonth);
+        const parsedAnnual = XlsxEngine.parseCurrencyToCents($('catFinAnnualInput').value);
+        let annualCents = parsedAnnual !== null && parsedAnnual >= 0 ? parsedAnnual : 0;
+        if (parsedAnnual === null && finStatus) {
+          // Sum scheduled payments falling inside activeYear
+          annualCents = finStatus.schedule
+            .filter((r) => r.yearStr === activeYear)
+            .reduce((s, r) => s + r.paymentCents, 0);
+        }
+
+        if (editId) {
+          const cat = yearObj.categories.find((c) => c.id === editId);
+          if (cat) {
+            cat.group = group;
+            cat.name = name;
+            cat.annualBudgetCents = annualCents;
+            cat.paymentMethod = payMethod;
+            cat.dueDay = dueDay;
+            cat.financePlan = plan;
+            if (finStatus && !finStatus.isBeforeStart && !finStatus.isCompletedAfterEnd && finStatus.currentRow.paymentCents > 0) {
+              if (!cat.monthlyDueCents) cat.monthlyDueCents = createEmptyMonthMap();
+              cat.monthlyDueCents[activeMonth] = finStatus.currentRow.paymentCents;
+            }
+          }
+        } else {
+          const monthlyDueMap = createEmptyMonthMap();
+          if (finStatus) {
+            for (const row of finStatus.schedule) {
+              if (row.yearStr === activeYear && row.paymentCents > 0) {
+                monthlyDueMap[row.monthKey] = row.paymentCents;
+              }
+            }
+          }
+          yearObj.categories.push({
+            id: uid('cat'),
+            name,
+            group,
+            annualBudgetCents: annualCents,
+            paymentMethod: payMethod,
+            frequency: 'monthly',
+            billMonth: null,
+            dueDay,
+            rollover: false,
+            financePlan: plan,
+            monthlyDueCents: monthlyDueMap,
+            monthlyActualsCents: createEmptyMonthMap(),
+            subItems: [],
+            notes: {}
+          });
+        }
+
+        $('modalCategory').classList.remove('open');
+        await persistState();
+        renderAll();
+        switchView('view-loans');
+        showToast(editId ? `Updated "${name}"` : `Added "${name}" to Loans / 0% tab`);
+        return;
+      }
+
+      // Standard Budget Category
       const annualCents = XlsxEngine.parseCurrencyToCents($('catAnnualInput').value);
       const payMethod = normalizePaymentMethod($('catPayMethodInput').value);
       const dueDay = normalizeDueDay($('catDueDayInput').value);
@@ -5079,8 +5480,6 @@
         showToast('Enter a category name and valid annual budget.');
         return;
       }
-      const yearObj = ensureYearObj(activeYear);
-      const editId = $('catEditId').value;
       if (editId) {
         const cat = yearObj.categories.find((c) => c.id === editId);
         if (cat) {

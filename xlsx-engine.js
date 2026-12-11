@@ -1,5 +1,5 @@
 /**
- * Budget Master v15 — Zero-Dependency Offline Excel (.xlsx), CSV & TSV Engine
+ * Budget Master v16 — Zero-Dependency Offline Excel (.xlsx), CSV & TSV Engine
  * Parses real .xlsx workbooks (preserving both cached values and raw formulas)
  * and writes formatted 12-column .xlsx workbooks with live =SUM() formulas,
  * 100% client-side with zero external CDN dependencies.

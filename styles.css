@@ -1,4 +1,4 @@
-/* Budget Master v15 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v16 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -2271,4 +2271,49 @@ table.audit-table tr.excluded-row {
 
 .finance-schedule-table tr.is-deadline-mo {
   background: var(--bad-bg);
+}
+
+
+/* Dedicated Loans / 0% Financing Tab & Clean + Category Switcher */
+.cat-type-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 4px;
+  margin-bottom: 12px;
+}
+
+.cat-type-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.cat-type-btn.active {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.nav-item.has-alert {
+  color: var(--bad);
+}
+
+.nav-item.has-warn {
+  color: var(--warn);
 }
