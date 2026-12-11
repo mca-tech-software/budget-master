@@ -1,4 +1,4 @@
-/* Budget Master v16 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v19 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -2316,4 +2316,49 @@ table.audit-table tr.excluded-row {
 
 .nav-item.has-warn {
   color: var(--warn);
+}
+
+
+/* Loan Pre-Calculator Panel & Total Cost Summary Grid */
+.finance-preview-box.is-four {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+@media (min-width: 600px) {
+  .finance-preview-box.is-four {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.loan-calc-panel {
+  border-style: dashed;
+  border-width: 1.5px;
+  border-color: rgba(13, 148, 136, 0.42);
+}
+
+.loan-calc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.loan-calc-grid .form-field {
+  margin-bottom: 0;
+}
+
+.loan-calc-grid input {
+  min-height: 40px;
+  padding: 7px 10px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.loan-calc-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
 }

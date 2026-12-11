@@ -1,5 +1,5 @@
 /**
- * Budget Master v16 — Main Application Controller
+ * Budget Master v19 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '16';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '19';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -358,14 +358,12 @@
     return mShort ? `${mShort} ${clampedDay}` : getOrdinalSuffix(d);
   }
 
-  function buildDueDayOptionsHtml(selectedDueDay, yearStr, monthKey) {
+  function buildDueDayOptionsHtml(selectedDueDay) {
     const cur = normalizeDueDay(selectedDueDay);
     let opts = `<option value=""${cur === null ? ' selected' : ''}>No due date</option>`;
     for (let d = 1; d <= 31; d++) {
       const ord = getOrdinalSuffix(d);
-      const datePreview = formatDueDateForMonth(d, yearStr, monthKey);
-      const label = datePreview ? `Due ${ord} (${datePreview})` : `Due ${ord}`;
-      opts += `<option value="${d}"${cur === d ? ' selected' : ''}>${label}</option>`;
+      opts += `<option value="${d}"${cur === d ? ' selected' : ''}>Due ${ord}</option>`;
     }
     return opts;
   }
@@ -561,6 +559,7 @@
       startMonthKey,
       paymentCents,
       totalInterestCents,
+      totalRepaymentCents: principalCents + totalInterestCents,
       payoffLabel,
       schedule,
       currentRow,
@@ -1630,8 +1629,44 @@
   }
 
 
+  // ---- Standalone What-If Loan Pre-Calculator ----
+  function updateLoanPreCalculator() {
+    const parsedPrin = parseMathExpressionToCents($('calcLoanPrincipal').value);
+    const principalCents = (!parsedPrin.error && parsedPrin.cents && parsedPrin.cents > 0) ? parsedPrin.cents : 0;
+    const apr = Math.max(0, Number($('calcLoanApr').value) || 0);
+    const termMonths = Math.max(0, Math.min(360, Math.trunc(Number($('calcLoanTerm').value) || 0)));
+
+    if (!principalCents || !termMonths) {
+      $('calcLoanMonthly').textContent = '$0.00';
+      $('calcLoanTotalInt').textContent = '$0.00';
+      $('calcLoanTotalCost').textContent = '$0.00';
+      $('calcLoanMo1Split').textContent = '$0.00 / $0.00';
+      $('calcLoanSummaryNote').textContent = 'Enter a loan amount, APR, and number of months to calculate total cost.';
+      return;
+    }
+
+    const status = computeFinancePlanStatus(
+      { principalCents, apr, termMonths, warnMonths: 0, startMonth: activeMonth, startYear: activeYear },
+      activeYear,
+      activeMonth
+    );
+    if (!status) return;
+
+    const mo1 = status.schedule[0];
+    $('calcLoanMonthly').textContent = formatCents(status.paymentCents);
+    $('calcLoanTotalInt').textContent = formatCents(status.totalInterestCents);
+    $('calcLoanTotalCost').textContent = formatCents(status.totalRepaymentCents);
+    $('calcLoanMo1Split').textContent = `${formatCents(mo1.principalCents)} / ${formatCents(mo1.interestCents)}`;
+
+    const extraPct = principalCents > 0 ? (status.totalInterestCents / principalCents) * 100 : 0;
+    $('calcLoanSummaryNote').textContent = apr === 0
+      ? `0% APR: ${termMonths} payments of ${formatCents(status.paymentCents)} = ${formatCents(status.totalRepaymentCents)} ($0.00 interest).`
+      : `${formatCents(principalCents)} + ${formatCents(status.totalInterestCents)} interest (+${extraPct.toFixed(1)}%) = ${formatCents(status.totalRepaymentCents)} total over ${termMonths} mos.`;
+  }
+
   // ---- Dedicated Loans / 0% Financing Tab View ----
   function renderLoansView() {
+    updateLoanPreCalculator();
     const yearObj = ensureYearObj(activeYear);
     const loanCats = yearObj.categories.filter((c) => isLoanCategory(c));
     const mIdx = MONTHS.indexOf(activeMonth);
@@ -1814,6 +1849,7 @@
               <div class="finance-split-row num">
                 ${prinIntPills}
                 <span class="fin-pill num">Bal: ${formatCents(row.remainingBalanceCents)}</span>
+                <span class="fin-pill num">Total Cost: ${formatCents(fin.totalRepaymentCents)} (Int: ${formatCents(fin.totalInterestCents)})</span>
                 <span class="fin-pill num">Ends ${escapeHtml(fin.payoffLabel)}</span>
               </div>
             </div>
@@ -2576,18 +2612,17 @@
 
     if (!status) {
       $('finPrevMonthly').textContent = '$0.00';
-      $('finPrevSplitLabel').textContent = 'This Mo (Prin / Int)';
-      $('finPrevSplit').textContent = '$0.00 / $0.00';
+      $('finPrevTotalInt').textContent = '$0.00';
+      $('finPrevTotalCost').textContent = '$0.00';
       $('finPrevPayoffDate').textContent = '—';
       $('finScheduleWrap').style.display = 'none';
       bannerEl.style.display = 'none';
       return;
     }
 
-    const row = status.currentRow;
     $('finPrevMonthly').textContent = formatCents(status.paymentCents);
-    $('finPrevSplitLabel').textContent = `${row.label} (Prin / Int)`;
-    $('finPrevSplit').textContent = `${formatCents(row.principalCents)} / ${formatCents(row.interestCents)}`;
+    $('finPrevTotalInt').textContent = formatCents(status.totalInterestCents);
+    $('finPrevTotalCost').textContent = formatCents(status.totalRepaymentCents);
     $('finPrevPayoffDate').textContent = `${status.payoffLabel} (${status.termMonths}m)`;
 
     if (status.warningLevel === 'urgent' || status.warningLevel === 'warn') {
@@ -5290,7 +5325,8 @@
 
       if (!principalCents || !termMonths) {
         $('catFinPrevMonthly').textContent = '$0.00';
-        $('catFinPrevSplit').textContent = '$0.00 / $0.00';
+        $('catFinPrevTotalInt').textContent = '$0.00';
+        $('catFinPrevTotalCost').textContent = '$0.00';
         $('catFinPrevPayoff').textContent = '—';
         return;
       }
@@ -5302,7 +5338,8 @@
       );
       if (!status) return;
       $('catFinPrevMonthly').textContent = formatCents(status.paymentCents);
-      $('catFinPrevSplit').textContent = `${formatCents(status.currentRow.principalCents)} / ${formatCents(status.currentRow.interestCents)}`;
+      $('catFinPrevTotalInt').textContent = formatCents(status.totalInterestCents);
+      $('catFinPrevTotalCost').textContent = formatCents(status.totalRepaymentCents);
       $('catFinPrevPayoff').textContent = `${status.payoffLabel} (${status.termMonths}m)`;
     }
 
@@ -5347,6 +5384,33 @@
       openAddCategoryModal(startInFinance ? 'finance' : 'standard');
     });
     $('btnAddLoanFromTab').addEventListener('click', () => openAddCategoryModal('finance'));
+
+    $('btnToggleLoanCalc').addEventListener('click', () => {
+      const body = $('loanCalcBody');
+      const isHidden = body.style.display === 'none';
+      body.style.display = isHidden ? 'block' : 'none';
+      $('btnToggleLoanCalc').textContent = isHidden ? 'Hide' : 'Show';
+    });
+
+    ['calcLoanPrincipal', 'calcLoanApr', 'calcLoanTerm'].forEach((id) => {
+      const el = $(id);
+      if (el) {
+        el.addEventListener('input', updateLoanPreCalculator);
+        el.addEventListener('change', updateLoanPreCalculator);
+      }
+    });
+
+    $('btnConvertCalcToLoan').addEventListener('click', () => {
+      const prinVal = $('calcLoanPrincipal').value.trim();
+      const aprVal = $('calcLoanApr').value.trim();
+      const termVal = $('calcLoanTerm').value.trim();
+      openAddCategoryModal('finance');
+      if (prinVal) $('catFinPrincipalInput').value = prinVal;
+      if (aprVal !== '') $('catFinAprInput').value = aprVal;
+      if (termVal) $('catFinTermInput').value = termVal;
+      updateCatModalFinancePreview();
+      $('catNameInput').focus();
+    });
 
     [$('btnCatModeStandard'), $('btnCatModeFinance')].forEach((btn) => {
       btn.addEventListener('click', () => setCategoryModalMode(btn.dataset.catMode));
