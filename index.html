@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="14">
+<html lang="en" data-app-version="15">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="14">
+  <meta id="appBuildId" name="app-build-id" content="15">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v14 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v15 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -290,8 +290,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v14</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">14</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v15</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">15</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -839,6 +839,123 @@
           <button id="btnAddSubItem" class="btn btn-accent btn-sm" type="button">+ Add Sub-Item</button>
           <button id="btnCloseSubItems" class="btn btn-primary btn-sm" type="button" style="margin-left:auto;">Done</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Modal: Financing / Installment Loan & Zero-Interest Payoff Window -->
+  <div id="modalItemFinance" class="modal-backdrop">
+    <div class="modal-card modal-wide">
+      <h3 id="finModalTitle">💳 Financing &amp; Installment Plan</h3>
+      <p class="muted" style="margin-top:0; font-size:13px;">
+        Track an installment purchase (such as a <strong>0% promo</strong> refrigerator or a <strong>3% APR</strong> auto loan) with principal &amp; interest breakdown, remaining months, and an early payoff warning before a zero-interest deadline expires.
+      </p>
+      <input id="finCatId" type="hidden">
+
+      <div id="finLiveBanner" class="compare-notice" style="display:none;"></div>
+
+      <div class="finance-modal-box">
+        <div class="subitem-amounts-grid">
+          <div class="mini-field-box">
+            <label class="mini-field-label" for="finPrincipalInput">Purchase / Loan Principal ($)</label>
+            <div class="subitem-amt-wrap">
+              <span class="entry-prefix" style="left:8px;">$</span>
+              <input id="finPrincipalInput" type="text" class="subitem-amt-input num" inputmode="decimal" placeholder="2400.00">
+            </div>
+          </div>
+          <div class="mini-field-box">
+            <label class="mini-field-label" for="finAprInput">Annual Interest Rate (% APR)</label>
+            <input id="finAprInput" type="number" step="0.01" min="0" max="100" class="subitem-freq-select num" placeholder="0 for 0% promo, or 3.0">
+          </div>
+        </div>
+
+        <div class="subitem-amounts-grid">
+          <div class="mini-field-box">
+            <label class="mini-field-label" for="finTermMonthsInput">Total Term (Months)</label>
+            <input id="finTermMonthsInput" type="number" step="1" min="1" max="360" class="subitem-freq-select num" placeholder="e.g., 18 or 60">
+          </div>
+          <div class="mini-field-box">
+            <label class="mini-field-label" for="finWarnMonthsInput">Zero-Interest Warning (Mos Before Due)</label>
+            <select id="finWarnMonthsInput" class="subitem-freq-select">
+              <option value="0">Off (No early warning)</option>
+              <option value="1">1 month before payoff due</option>
+              <option value="2">2 months before payoff due</option>
+              <option value="3" selected>3 months before payoff due</option>
+              <option value="4">4 months before payoff due</option>
+              <option value="5">5 months before payoff due</option>
+              <option value="6">6 months before payoff due</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="subitem-amounts-grid">
+          <div class="mini-field-box">
+            <label class="mini-field-label" for="finStartMonthInput">First Payment Month</label>
+            <select id="finStartMonthInput" class="subitem-freq-select"></select>
+          </div>
+          <div class="mini-field-box">
+            <label class="mini-field-label" for="finStartYearInput">First Payment Year</label>
+            <input id="finStartYearInput" type="text" inputmode="numeric" maxlength="4" class="subitem-freq-select num" placeholder="2026">
+          </div>
+        </div>
+
+        <div class="mini-field-box">
+          <label class="mini-field-label" for="finOverridePaymentInput">Monthly Payment Override ($, optional — leave blank to auto-calculate)</label>
+          <div class="subitem-amt-wrap">
+            <span class="entry-prefix" style="left:8px;">$</span>
+            <input id="finOverridePaymentInput" type="text" class="subitem-amt-input num" inputmode="decimal" placeholder="Auto-calculated from Principal, APR & Term">
+          </div>
+        </div>
+
+        <label class="checkbox-row" style="margin:2px 0 0;">
+          <input id="finSyncDueCheckbox" type="checkbox" checked>
+          <span>Auto-fill this month's <strong>Amount Due ($)</strong> on the item card with the calculated monthly payment</span>
+        </label>
+      </div>
+
+      <!-- Live Payment, Principal & Interest, and Payoff Summary -->
+      <div class="finance-preview-box">
+        <div class="finance-preview-cell">
+          <span class="k">Monthly Payment</span>
+          <span id="finPrevMonthly" class="v num">$0.00</span>
+        </div>
+        <div class="finance-preview-cell">
+          <span class="k" id="finPrevSplitLabel">This Mo (Prin / Int)</span>
+          <span id="finPrevSplit" class="v num">$0.00 / $0.00</span>
+        </div>
+        <div class="finance-preview-cell">
+          <span class="k">Payoff By</span>
+          <span id="finPrevPayoffDate" class="v num">—</span>
+        </div>
+      </div>
+
+      <div id="finScheduleWrap" style="margin-top:10px; display:none;">
+        <div class="income-sub-heading" style="margin-top:0;">
+          <span>Month-by-Month Principal &amp; Interest Schedule</span>
+          <span id="finTotalInterestBadge" class="num" style="font-size:11px;">Total Interest: $0.00</span>
+        </div>
+        <div class="finance-schedule-table-wrap">
+          <table class="finance-schedule-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Month</th>
+                <th>Payment</th>
+                <th>Principal</th>
+                <th>Interest</th>
+                <th>Balance</th>
+              </tr>
+            </thead>
+            <tbody id="finScheduleBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="btn-row" style="margin-top:14px;">
+        <button id="btnSaveFinancePlan" class="btn btn-primary" type="button">✅ Save Financing Plan</button>
+        <button id="btnRemoveFinancePlan" class="btn btn-danger" type="button" style="display:none;">Remove Plan</button>
+        <button id="btnCloseFinanceModal" class="btn btn-outline" type="button" style="margin-left:auto;">Cancel</button>
       </div>
     </div>
   </div>

@@ -1,4 +1,4 @@
-/* Budget Master v14 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v15 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -2087,4 +2087,188 @@ table.audit-table tr.excluded-row {
   border: 1px solid var(--border);
   color: var(--text-muted);
   font-weight: 500;
+}
+
+
+/* Financing / Installment Loan & Zero-Interest Promo Payoff Tracking */
+.finance-card-panel {
+  margin-top: 9px;
+  padding: 9px 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.finance-card-panel.is-promo-warn {
+  border-color: rgba(217, 119, 6, 0.5);
+  background: var(--warn-bg);
+}
+
+.finance-card-panel.is-promo-urgent {
+  border-color: rgba(220, 38, 38, 0.5);
+  background: var(--bad-bg);
+}
+
+.finance-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.finance-card-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.finance-split-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+}
+
+.fin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.fin-pill.is-prin {
+  color: var(--accent);
+  border-color: rgba(13, 148, 136, 0.35);
+}
+
+.fin-pill.is-int {
+  color: var(--warn);
+  border-color: rgba(217, 119, 6, 0.35);
+}
+
+.fin-pill.is-zero {
+  color: var(--good);
+  border-color: rgba(5, 150, 105, 0.35);
+}
+
+.fin-pill.is-warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-color: rgba(217, 119, 6, 0.45);
+}
+
+.fin-pill.is-urgent {
+  background: var(--bad-bg);
+  color: var(--bad);
+  border-color: rgba(220, 38, 38, 0.45);
+}
+
+.fin-pill.is-paid-off {
+  background: var(--good-bg);
+  color: var(--good);
+  border-color: rgba(5, 150, 105, 0.4);
+}
+
+.finance-modal-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.finance-preview-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 10px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.finance-preview-cell .k {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  display: block;
+}
+
+.finance-preview-cell .v {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+  display: block;
+  margin-top: 2px;
+}
+
+.finance-schedule-table-wrap {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.finance-schedule-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.finance-schedule-table th,
+.finance-schedule-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.finance-schedule-table th:first-child,
+.finance-schedule-table td:first-child,
+.finance-schedule-table th:nth-child(2),
+.finance-schedule-table td:nth-child(2) {
+  text-align: left;
+}
+
+.finance-schedule-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-alt);
+  font-weight: 700;
+  color: var(--text-muted);
+  z-index: 1;
+}
+
+.finance-schedule-table tr.is-active-mo {
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+
+.finance-schedule-table tr.is-warn-zone {
+  background: var(--warn-bg);
+}
+
+.finance-schedule-table tr.is-deadline-mo {
+  background: var(--bad-bg);
 }
