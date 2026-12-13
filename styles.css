@@ -1,4 +1,4 @@
-/* Budget Master v21 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v22 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -614,7 +614,6 @@ table.audit-table tr.excluded-row {
   inset: 0;
   z-index: 100;
   background: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(4px);
   display: none;
   align-items: center;
   justify-content: center;
@@ -2626,4 +2625,144 @@ table.audit-table tr.excluded-row {
   grid-template-columns: 1fr auto;
   gap: 8px;
   align-items: end;
+}
+
+
+/* Inline Editable Receipt Pills & Sub-Item Pills (Direct Editing on Card Without Pop-Up) */
+.inline-pills-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  align-items: center;
+}
+
+.inline-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  min-height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.inline-pill-btn:hover {
+  border-color: var(--accent);
+}
+
+.inline-pill-btn.is-paid {
+  background: var(--good-bg);
+  border-color: rgba(5, 150, 105, 0.35);
+  color: var(--good);
+}
+
+.inline-pill-btn.is-overdue {
+  background: var(--bad-bg);
+  border-color: rgba(220, 38, 38, 0.4);
+  color: var(--bad);
+  font-weight: 700;
+}
+
+.inline-pill-btn.is-offcycle {
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.inline-pill-btn.is-add-pill {
+  border-style: dashed;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.inline-pill-editor {
+  width: 100%;
+  background: var(--surface-alt);
+  border: 1.5px solid var(--accent);
+  border-radius: 11px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.inline-pill-editor-grid {
+  display: grid;
+  grid-template-columns: 1fr 112px;
+  gap: 6px;
+  align-items: center;
+}
+
+.inline-pill-editor-grid.is-sub-grid {
+  grid-template-columns: 1fr 104px 104px;
+}
+
+@media (max-width: 520px) {
+  .inline-pill-editor-grid.is-sub-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .inline-pill-editor-grid.is-sub-grid .inline-pill-name-inp {
+    grid-column: 1 / -1;
+  }
+}
+
+.inline-pill-editor input,
+.inline-pill-editor select {
+  min-height: 36px !important;
+  padding: 5px 8px !important;
+  font-size: 13px !important;
+  background: var(--surface) !important;
+  border-radius: 8px !important;
+}
+
+.inline-pill-amt-wrap {
+  position: relative;
+}
+
+.inline-pill-amt-wrap input {
+  padding-left: 19px !important;
+  font-weight: 700;
+}
+
+.inline-pill-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.inline-pill-mini-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.inline-pill-mini-btn.is-save {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.inline-pill-mini-btn.is-del {
+  background: var(--bad-bg);
+  border-color: rgba(220, 38, 38, 0.3);
+  color: var(--bad);
 }
