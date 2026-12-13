@@ -1,5 +1,5 @@
 /**
- * Budget Master v22 — Main Application Controller
+ * Budget Master v23 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '22';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '23';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -190,6 +190,59 @@
     syncCategoryFromEntries(cat, monthKey);
     return true;
   }
+
+  function getRememberedStoresForCategory(cat) {
+    if (!cat) return [];
+    const counts = new Map();
+    const displayMap = new Map();
+    const skipGeneric = new Set(['payment', 'prior balance']);
+
+    const recordLabel = (raw) => {
+      const cleaned = String(raw || '').trim();
+      if (!cleaned) return;
+      const key = cleaned.toLowerCase();
+      if (skipGeneric.has(key) || /^receipt\s*#?\d+$/i.test(cleaned)) return;
+      counts.set(key, (counts.get(key) || 0) + 1);
+      if (!displayMap.has(key)) displayMap.set(key, cleaned);
+    };
+
+    // Scan current category across all 12 months in the active year
+    if (cat.monthlyEntries && typeof cat.monthlyEntries === 'object') {
+      for (const mk of MONTHS) {
+        const list = cat.monthlyEntries[mk];
+        if (Array.isArray(list)) {
+          for (const ent of list) recordLabel(ent.label);
+        }
+      }
+    }
+
+    // Also include stores from matching category name in any other fiscal years
+    const targetNameKey = String(cat.name || '').trim().toLowerCase();
+    if (state && state.years && targetNameKey) {
+      for (const yrKey of Object.keys(state.years)) {
+        const yrObj = state.years[yrKey];
+        if (!yrObj || !Array.isArray(yrObj.categories)) continue;
+        for (const otherCat of yrObj.categories) {
+          if (otherCat.id === cat.id) continue;
+          if (String(otherCat.name || '').trim().toLowerCase() !== targetNameKey) continue;
+          if (otherCat.monthlyEntries && typeof otherCat.monthlyEntries === 'object') {
+            for (const mk of MONTHS) {
+              const list = otherCat.monthlyEntries[mk];
+              if (Array.isArray(list)) {
+                for (const ent of list) recordLabel(ent.label);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 16)
+      .map(([key]) => displayMap.get(key));
+  }
+
 
   // ---- Sub-Items Roll-Up & Bill Schedule Engine ----
   function getOrdinalSuffix(n) {
@@ -1884,6 +1937,18 @@
             });
           }
 
+          const rememberedStores = getRememberedStoresForCategory(cat);
+          const datalistId = `storeList_${cat.id}`;
+          const storeDatalistHtml = rememberedStores.length > 0
+            ? `<datalist id="${datalistId}">${rememberedStores.map((st) => `<option value="${escapeHtml(st)}"></option>`).join('')}</datalist>`
+            : '';
+          const storeChipsRowHtml = rememberedStores.length > 0
+            ? `<div class="store-suggest-row">
+                <span class="store-suggest-label">Recent:</span>
+                ${rememberedStores.map((st) => `<button type="button" class="store-pick-chip" data-pick-store="${escapeHtml(st)}">${escapeHtml(st)}</button>`).join('')}
+              </div>`
+            : '';
+
           const pillsList = monthEntries.map((ent, eIdx) => {
             const entLabel = (ent.label || '').trim() || `Receipt #${eIdx + 1}`;
             const entAmt = ent.amountCents || 0;
@@ -1895,13 +1960,15 @@
             if (isEditingThisEnt) {
               return `
                 <div class="inline-pill-editor" data-inline-editor="entry" data-cat-id="${cat.id}" data-ent-id="${ent.id}">
+                  ${storeDatalistHtml}
                   <div class="inline-pill-editor-grid">
-                    <input type="text" class="inline-pill-name-inp" data-inl-ent-label value="${escapeHtml(ent.label || '')}" placeholder="Store / receipt name" aria-label="Receipt name">
+                    <input type="text" class="inline-pill-name-inp" data-inl-ent-label list="${datalistId}" value="${escapeHtml(ent.label || '')}" placeholder="Store / receipt name" aria-label="Receipt name">
                     <div class="inline-pill-amt-wrap">
                       <span class="entry-prefix" style="left:7px;">$</span>
                       <input type="text" class="num" inputmode="decimal" data-inl-ent-amt value="${escapeHtml((entAmt / 100).toFixed(2))}" placeholder="0.00" aria-label="Receipt amount">
                     </div>
                   </div>
+                  ${storeChipsRowHtml}
                   <div class="inline-pill-editor-actions">
                     <button type="button" class="inline-pill-mini-btn is-save" data-inl-save-ent="${cat.id}" data-ent-id="${ent.id}">✓ Save</button>
                     <button type="button" class="inline-pill-mini-btn" data-inl-cancel>Cancel</button>
@@ -1920,13 +1987,15 @@
           const addEntInlineHtml = isAddingNewEnt
             ? `
               <div class="inline-pill-editor" data-inline-editor="new-entry" data-cat-id="${cat.id}">
+                ${storeDatalistHtml}
                 <div class="inline-pill-editor-grid">
-                  <input type="text" class="inline-pill-name-inp" data-inl-newent-label placeholder="Store / receipt name" aria-label="New receipt name">
+                  <input type="text" class="inline-pill-name-inp" data-inl-newent-label list="${datalistId}" placeholder="Store / receipt name" aria-label="New receipt name">
                   <div class="inline-pill-amt-wrap">
                     <span class="entry-prefix" style="left:7px;">$</span>
                     <input type="text" class="num" inputmode="decimal" data-inl-newent-amt placeholder="0.00" aria-label="New receipt amount">
                   </div>
                 </div>
+                ${storeChipsRowHtml}
                 <div class="inline-pill-editor-actions">
                   <button type="button" class="inline-pill-mini-btn is-save" data-inl-create-ent="${cat.id}">+ Add Receipt</button>
                   <button type="button" class="inline-pill-mini-btn" data-inl-cancel>Cancel</button>
@@ -5042,6 +5111,21 @@
 
       listEl.addEventListener('click', async (e) => {
       // ---- Inline Editable Receipt & Sub-Item Pills (No Pop-Up Needed) ----
+      const pickStoreBtn = e.target.closest('[data-pick-store]');
+      if (pickStoreBtn) {
+        const editor = pickStoreBtn.closest('[data-inline-editor]');
+        if (!editor) return;
+        const nameInp = editor.querySelector('[data-inl-newent-label], [data-inl-ent-label]');
+        const amtInp = editor.querySelector('[data-inl-newent-amt], [data-inl-ent-amt]');
+        if (nameInp) nameInp.value = pickStoreBtn.dataset.pickStore;
+        if (amtInp) {
+          amtInp.focus();
+          amtInp.select();
+        }
+        return;
+      }
+
+
       const editEntPill = e.target.closest('[data-edit-ent-pill]');
       if (editEntPill) {
         activeInlinePill = {
