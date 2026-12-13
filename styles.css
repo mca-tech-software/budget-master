@@ -1,4 +1,4 @@
-/* Budget Master v23 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v24 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -2805,4 +2805,77 @@ table.audit-table tr.excluded-row {
 
 .store-pick-chip:active {
   transform: scale(0.97);
+}
+
+
+/* Manage / Edit / Delete Remembered Recent Store Chips */
+.store-manage-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.store-manage-toggle:hover,
+.store-manage-toggle.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.store-manage-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.store-manage-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 5px;
+  align-items: center;
+}
+
+.store-manage-row input {
+  min-height: 32px !important;
+  padding: 4px 8px !important;
+  font-size: 12.5px !important;
+  background: var(--surface-alt) !important;
+}
+
+.store-manage-btn {
+  min-height: 32px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.store-manage-btn.is-rename {
+  border-color: rgba(13, 148, 136, 0.35);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.store-manage-btn.is-remove {
+  border-color: rgba(220, 38, 38, 0.3);
+  color: var(--bad);
+  background: var(--bad-bg);
 }

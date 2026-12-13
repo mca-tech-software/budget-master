@@ -1,5 +1,5 @@
 /**
- * Budget Master v23 — Main Application Controller
+ * Budget Master v24 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '23';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '24';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -47,6 +47,7 @@
   let compareScope = 'full'; // 'full' | 'ytd'
   let inspectedOverMonth = null; // monthKey when user clicks a month to view over-budget categories
   let activeInlinePill = null; // { kind: 'entry'|'new-entry'|'sub'|'new-sub', catId, itemId }
+  let managingRecentStoresCatId = null; // catId when editing/deleting Recent store names
 
   // Passphrase modal callback
   let passModalCallback = null;
@@ -242,6 +243,85 @@
       .slice(0, 16)
       .map(([key]) => displayMap.get(key));
   }
+
+  function renameRememberedStoreAcrossCategory(cat, oldStoreName, newStoreName) {
+    if (!cat) return 0;
+    const oldKey = String(oldStoreName || '').trim().toLowerCase();
+    const cleanedNew = String(newStoreName || '').trim();
+    if (!oldKey || !cleanedNew) return 0;
+
+    let updatedCount = 0;
+    const targetNameKey = String(cat.name || '').trim().toLowerCase();
+
+    const scanCategory = (c) => {
+      if (!c || !c.monthlyEntries || typeof c.monthlyEntries !== 'object') return;
+      for (const mk of MONTHS) {
+        const list = c.monthlyEntries[mk];
+        if (!Array.isArray(list)) continue;
+        for (const ent of list) {
+          if (String(ent.label || '').trim().toLowerCase() === oldKey) {
+            ent.label = cleanedNew;
+            updatedCount++;
+          }
+        }
+      }
+    };
+
+    scanCategory(cat);
+    if (state && state.years && targetNameKey) {
+      for (const yrKey of Object.keys(state.years)) {
+        const yrObj = state.years[yrKey];
+        if (!yrObj || !Array.isArray(yrObj.categories)) continue;
+        for (const otherCat of yrObj.categories) {
+          if (otherCat.id === cat.id) continue;
+          if (String(otherCat.name || '').trim().toLowerCase() === targetNameKey) {
+            scanCategory(otherCat);
+          }
+        }
+      }
+    }
+    return updatedCount;
+  }
+
+  function removeRememberedStoreAcrossCategory(cat, storeNameToRemove) {
+    if (!cat) return 0;
+    const targetKey = String(storeNameToRemove || '').trim().toLowerCase();
+    if (!targetKey) return 0;
+
+    // Also add to category-level hidden stores list so even if a user wants to hide a label without deleting receipts, or clear typo labels cleanly
+    let clearedCount = 0;
+    const targetNameKey = String(cat.name || '').trim().toLowerCase();
+
+    const cleanCategory = (c) => {
+      if (!c || !c.monthlyEntries || typeof c.monthlyEntries !== 'object') return;
+      for (const mk of MONTHS) {
+        const list = c.monthlyEntries[mk];
+        if (!Array.isArray(list)) continue;
+        for (const ent of list) {
+          if (String(ent.label || '').trim().toLowerCase() === targetKey) {
+            ent.label = '';
+            clearedCount++;
+          }
+        }
+      }
+    };
+
+    cleanCategory(cat);
+    if (state && state.years && targetNameKey) {
+      for (const yrKey of Object.keys(state.years)) {
+        const yrObj = state.years[yrKey];
+        if (!yrObj || !Array.isArray(yrObj.categories)) continue;
+        for (const otherCat of yrObj.categories) {
+          if (otherCat.id === cat.id) continue;
+          if (String(otherCat.name || '').trim().toLowerCase() === targetNameKey) {
+            cleanCategory(otherCat);
+          }
+        }
+      }
+    }
+    return clearedCount;
+  }
+
 
 
   // ---- Sub-Items Roll-Up & Bill Schedule Engine ----
@@ -1162,6 +1242,7 @@
     $('analysisCatList').innerHTML = '';
     inspectedOverMonth = null;
     activeInlinePill = null;
+    managingRecentStoresCatId = null;
     $('compareCatList').innerHTML = '';
     $('finScheduleBody').innerHTML = '';
     $('yearMonthsGrid12').innerHTML = '';
@@ -1942,11 +2023,26 @@
           const storeDatalistHtml = rememberedStores.length > 0
             ? `<datalist id="${datalistId}">${rememberedStores.map((st) => `<option value="${escapeHtml(st)}"></option>`).join('')}</datalist>`
             : '';
+          const isManagingStores = managingRecentStoresCatId === cat.id;
+          const storeManageBoxHtml = (rememberedStores.length > 0 && isManagingStores)
+            ? `<div class="store-manage-box" data-store-manage-box="${cat.id}">
+                <div class="muted" style="font-size:11px;">Fix a typo or remove an unwanted name from <strong>Recent</strong> (updates matching receipts in ${escapeHtml(cat.name)}):</div>
+                ${rememberedStores.map((st) => `
+                  <div class="store-manage-row" data-store-row>
+                    <input type="text" data-store-rename-inp value="${escapeHtml(st)}" aria-label="Edit store name ${escapeHtml(st)}">
+                    <button type="button" class="store-manage-btn is-rename" data-rename-store-cat="${cat.id}" data-old-store="${escapeHtml(st)}">✓ Save</button>
+                    <button type="button" class="store-manage-btn is-remove" data-remove-store-cat="${cat.id}" data-old-store="${escapeHtml(st)}" title="Remove from Recent list">🗑</button>
+                  </div>`).join('')}
+              </div>`
+            : '';
+
           const storeChipsRowHtml = rememberedStores.length > 0
             ? `<div class="store-suggest-row">
                 <span class="store-suggest-label">Recent:</span>
                 ${rememberedStores.map((st) => `<button type="button" class="store-pick-chip" data-pick-store="${escapeHtml(st)}">${escapeHtml(st)}</button>`).join('')}
-              </div>`
+                <button type="button" class="store-manage-toggle${isManagingStores ? ' is-active' : ''}" data-toggle-manage-stores="${cat.id}">${isManagingStores ? 'Done' : '✎ Edit List'}</button>
+              </div>
+              ${storeManageBoxHtml}`
             : '';
 
           const pillsList = monthEntries.map((ent, eIdx) => {
@@ -5111,6 +5207,49 @@
 
       listEl.addEventListener('click', async (e) => {
       // ---- Inline Editable Receipt & Sub-Item Pills (No Pop-Up Needed) ----
+      const toggleManageStoresBtn = e.target.closest('[data-toggle-manage-stores]');
+      if (toggleManageStoresBtn) {
+        const cId = toggleManageStoresBtn.dataset.toggleManageStores;
+        managingRecentStoresCatId = managingRecentStoresCatId === cId ? null : cId;
+        renderBudgetView();
+        return;
+      }
+
+      const renameStoreBtn = e.target.closest('[data-rename-store-cat]');
+      if (renameStoreBtn) {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === renameStoreBtn.dataset.renameStoreCat);
+        if (!cat) return;
+        const row = renameStoreBtn.closest('[data-store-row]');
+        const inp = row ? row.querySelector('[data-store-rename-inp]') : null;
+        const oldName = renameStoreBtn.dataset.oldStore;
+        const newName = inp ? inp.value.trim() : '';
+        if (!newName) {
+          showToast('Store name cannot be blank.');
+          return;
+        }
+        if (newName === oldName) {
+          showToast('No changes to save.');
+          return;
+        }
+        const count = renameRememberedStoreAcrossCategory(cat, oldName, newName);
+        await persistState();
+        renderBudgetView();
+        showToast(`Renamed "${oldName}" → "${newName}" (${count} ${count === 1 ? 'receipt' : 'receipts'})`);
+        return;
+      }
+
+      const removeStoreBtn = e.target.closest('[data-remove-store-cat]');
+      if (removeStoreBtn) {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === removeStoreBtn.dataset.removeStoreCat);
+        if (!cat) return;
+        const oldName = removeStoreBtn.dataset.oldStore;
+        const count = removeRememberedStoreAcrossCategory(cat, oldName);
+        await persistState();
+        renderBudgetView();
+        showToast(`Removed "${oldName}" from Recent list (${count} ${count === 1 ? 'receipt' : 'receipts'} cleared)`);
+        return;
+      }
+
       const pickStoreBtn = e.target.closest('[data-pick-store]');
       if (pickStoreBtn) {
         const editor = pickStoreBtn.closest('[data-inline-editor]');
@@ -5398,6 +5537,7 @@
 
       if (e.target.closest('[data-inl-cancel]')) {
         activeInlinePill = null;
+        managingRecentStoresCatId = null;
         renderBudgetView();
         return;
       }
