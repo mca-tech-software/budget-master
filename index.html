@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="24">
+<html lang="en" data-app-version="25">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="24">
+  <meta id="appBuildId" name="app-build-id" content="25">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v24 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v25 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -226,6 +226,15 @@
             <select id="selectMonthCategoriesPage"></select>
           </div>
           <div id="categoriesPageCountBadge" class="muted num" style="font-size:12px; padding-bottom:8px;">0 categories</div>
+        </div>
+
+        <!-- Credit Card Unpaid Charges & Month-End Statement Payoff Strip -->
+        <div id="ccStatementBar" class="cc-statement-bar" style="display:none;">
+          <div class="cc-statement-info">
+            <span id="ccStatementTitle" class="cc-statement-title num">💳 Credit Card Unpaid: $0.00</span>
+            <span id="ccStatementSub" class="cc-statement-sub num">0 card charges awaiting end-of-month card payment</span>
+          </div>
+          <button id="btnPayCreditCardBill" class="btn-pay-cc-bill num" type="button">✓ Mark Card Paid</button>
         </div>
       </div>
 
@@ -439,8 +448,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v24</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">24</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v25</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">25</code> • Offline-First PWA</span>
         </div>
       </div>
 

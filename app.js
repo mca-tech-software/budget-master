@@ -1,5 +1,5 @@
 /**
- * Budget Master v24 — Main Application Controller
+ * Budget Master v25 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '24';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '25';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -171,7 +171,57 @@
     cat.monthlyActualsCents[monthKey] = sum;
   }
 
-  function applyDeltaToCategoryMonth(cat, monthKey, deltaCents, label = '') {
+  function normalizeEntryPayType(raw) {
+    return raw === 'card' ? 'card' : 'paid';
+  }
+
+  function getCategoryMonthCardUnpaidCents(cat, monthKey) {
+    const entries = getMonthEntries(cat, monthKey);
+    let unpaid = 0;
+    let count = 0;
+    for (const ent of entries) {
+      if (normalizeEntryPayType(ent.payType) === 'card') {
+        unpaid += ent.amountCents || 0;
+        count++;
+      }
+    }
+    return { unpaidCents: unpaid, count };
+  }
+
+  function getYearMonthCreditCardSummary(yearObj, monthKey) {
+    const cats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    let totalUnpaidCents = 0;
+    let totalCount = 0;
+    const catNames = [];
+    for (const cat of cats) {
+      const { unpaidCents, count } = getCategoryMonthCardUnpaidCents(cat, monthKey);
+      if (count > 0) {
+        totalUnpaidCents += unpaidCents;
+        totalCount += count;
+        catNames.push(cat.name);
+      }
+    }
+    return { totalUnpaidCents, totalCount, catNames };
+  }
+
+  function markAllCardReceiptsPaidForMonth(yearObj, monthKey) {
+    const cats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    let markedCount = 0;
+    let markedCents = 0;
+    for (const cat of cats) {
+      const entries = getMonthEntries(cat, monthKey);
+      for (const ent of entries) {
+        if (normalizeEntryPayType(ent.payType) === 'card') {
+          ent.payType = 'paid';
+          markedCount++;
+          markedCents += ent.amountCents || 0;
+        }
+      }
+    }
+    return { markedCount, markedCents };
+  }
+
+  function applyDeltaToCategoryMonth(cat, monthKey, deltaCents, label = '', payType = 'card') {
     if (!deltaCents || Number.isNaN(deltaCents)) return false;
     if (!cat.monthlyActualsCents) cat.monthlyActualsCents = createEmptyMonthMap();
     const entries = getMonthEntries(cat, monthKey);
@@ -180,13 +230,15 @@
       entries.push({
         id: uid('ent'),
         amountCents: existingVal,
-        label: 'Prior Balance'
+        label: 'Prior Balance',
+        payType: 'paid'
       });
     }
     entries.push({
       id: uid('ent'),
       amountCents: deltaCents,
-      label: String(label || '').trim()
+      label: String(label || '').trim(),
+      payType: normalizeEntryPayType(payType)
     });
     syncCategoryFromEntries(cat, monthKey);
     return true;
@@ -1671,7 +1723,11 @@
         .join('');
     } else {
       inspectBtn.style.display = 'none';
-      chipsEl.innerHTML = `<span class="muted num" style="font-size:12px;">Spent: ${formatCents(activeSpent)} of ${formatCents(monthlyTarget)} monthly target • No categories over budget</span>`;
+      const ccMain = getYearMonthCreditCardSummary(yearObj, activeMonth);
+      const ccNote = ccMain.totalCount > 0
+        ? ` • 💳 Card Owed: ${formatCents(ccMain.totalUnpaidCents)}`
+        : '';
+      chipsEl.innerHTML = `<span class="muted num" style="font-size:12px;">Spent: ${formatCents(activeSpent)} of ${formatCents(monthlyTarget)} monthly target${ccNote}</span>`;
     }
 
     // 2. Full-Year Trajectory Chart on Main Page
@@ -1746,6 +1802,19 @@
     const countBadge = $('categoriesPageCountBadge');
     if (countBadge) {
       countBadge.textContent = `${activeCatCount} ${activeCatCount === 1 ? 'category' : 'categories'}`;
+    }
+
+    const ccSummary = getYearMonthCreditCardSummary(yearObj, activeMonth);
+    const ccBar = $('ccStatementBar');
+    if (ccBar) {
+      if (ccSummary.totalCount > 0) {
+        ccBar.style.display = 'flex';
+        $('ccStatementTitle').textContent = `💳 Credit Card Unpaid (${mLabel}): ${formatCents(ccSummary.totalUnpaidCents)}`;
+        $('ccStatementSub').textContent = `${ccSummary.totalCount} card ${ccSummary.totalCount === 1 ? 'receipt' : 'receipts'} (${ccSummary.catNames.join(', ')}) awaiting end-of-month card payment`;
+        $('btnPayCreditCardBill').textContent = `✓ Mark Card Paid (${formatCents(ccSummary.totalUnpaidCents)})`;
+      } else {
+        ccBar.style.display = 'none';
+      }
     }
   }
 
@@ -2048,6 +2117,8 @@
           const pillsList = monthEntries.map((ent, eIdx) => {
             const entLabel = (ent.label || '').trim() || `Receipt #${eIdx + 1}`;
             const entAmt = ent.amountCents || 0;
+            const entPayType = normalizeEntryPayType(ent.payType);
+            const isCardUnpaid = entPayType === 'card';
             const isEditingThisEnt = activeInlinePill
               && activeInlinePill.kind === 'entry'
               && activeInlinePill.catId === cat.id
@@ -2064,6 +2135,11 @@
                       <input type="text" class="num" inputmode="decimal" data-inl-ent-amt value="${escapeHtml((entAmt / 100).toFixed(2))}" placeholder="0.00" aria-label="Receipt amount">
                     </div>
                   </div>
+                  <div class="pay-type-toggle-row" data-paytype-group>
+                    <input type="hidden" data-inl-ent-paytype value="${entPayType}">
+                    <button type="button" class="pay-type-pill${isCardUnpaid ? ' active-card' : ''}" data-set-paytype="card">💳 Credit Card (Unpaid)</button>
+                    <button type="button" class="pay-type-pill${!isCardUnpaid ? ' active-paid' : ''}" data-set-paytype="paid">✓ Paid (Cash/Bank)</button>
+                  </div>
                   ${storeChipsRowHtml}
                   <div class="inline-pill-editor-actions">
                     <button type="button" class="inline-pill-mini-btn is-save" data-inl-save-ent="${cat.id}" data-ent-id="${ent.id}">✓ Save</button>
@@ -2073,7 +2149,10 @@
                 </div>`;
             }
 
-            return `<button type="button" class="inline-pill-btn is-paid num" data-edit-ent-pill="${cat.id}" data-ent-id="${ent.id}" title="Tap to edit receipt name & amount inline">${escapeHtml(entLabel)}: ${formatCents(entAmt)} ✎</button>`;
+            const pillStateCls = isCardUnpaid ? 'is-card-unpaid' : 'is-paid';
+            const pillIcon = isCardUnpaid ? '💳 ' : '✓ ';
+            const pillHint = isCardUnpaid ? 'Credit Card charge (unpaid) — tap to edit or mark paid' : 'Paid — tap to edit inline';
+            return `<button type="button" class="inline-pill-btn ${pillStateCls} num" data-edit-ent-pill="${cat.id}" data-ent-id="${ent.id}" title="${pillHint}">${pillIcon}${escapeHtml(entLabel)}: ${formatCents(entAmt)} ✎</button>`;
           }).join('');
 
           const isAddingNewEnt = activeInlinePill
@@ -2090,6 +2169,11 @@
                     <span class="entry-prefix" style="left:7px;">$</span>
                     <input type="text" class="num" inputmode="decimal" data-inl-newent-amt placeholder="0.00" aria-label="New receipt amount">
                   </div>
+                </div>
+                <div class="pay-type-toggle-row" data-paytype-group>
+                  <input type="hidden" data-inl-newent-paytype value="card">
+                  <button type="button" class="pay-type-pill active-card" data-set-paytype="card">💳 Credit Card (Unpaid)</button>
+                  <button type="button" class="pay-type-pill" data-set-paytype="paid">✓ Paid (Cash/Bank)</button>
                 </div>
                 ${storeChipsRowHtml}
                 <div class="inline-pill-editor-actions">
@@ -2145,10 +2229,24 @@
           : `
             <div class="cat-current-total-row">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                <span>
-                  <span class="cat-current-total-label">${MONTH_SHORT[mIdx]} Paid: </span>
-                  <span class="cat-current-total-val num">${currentMonthDisplay}</span>
-                </span>
+                ${(() => {
+                  const ccCat = getCategoryMonthCardUnpaidCents(cat, activeMonth);
+                  const totalChargedCents = (met.monthActual !== null && met.monthActual !== undefined) ? met.monthActual : 0;
+                  const cashPaidCents = Math.max(0, totalChargedCents - ccCat.unpaidCents);
+                  if (ccCat.count > 0) {
+                    return `
+                      <span>
+                        <span class="cat-current-total-label">${MONTH_SHORT[mIdx]} Spent: </span>
+                        <span class="cat-current-total-val num">${formatCents(totalChargedCents)}</span>
+                      </span>
+                      <span class="cat-cc-unpaid-tag num">💳 Card Due: ${formatCents(ccCat.unpaidCents)}${cashPaidCents > 0 ? ` • Paid: ${formatCents(cashPaidCents)}` : ''}</span>`;
+                  }
+                  return `
+                    <span>
+                      <span class="cat-current-total-label">${MONTH_SHORT[mIdx]} Paid: </span>
+                      <span class="cat-current-total-val num">${currentMonthDisplay}</span>
+                    </span>`;
+                })()}
                 ${itemDueBadgeHtml}
               </div>
               <button type="button" class="entries-pill-btn${itemOverdue ? ' is-overdue' : ''} num" data-open-entries="${cat.id}" title="Set Amount Due, Due Date, or Billing Frequency">
@@ -5020,6 +5118,20 @@
       renderAll();
     });
 
+    $('btnPayCreditCardBill').addEventListener('click', async () => {
+      const yearObj = ensureYearObj(activeYear);
+      const mLabel = MONTH_NAMES[MONTHS.indexOf(activeMonth)] || activeMonth;
+      const summary = getYearMonthCreditCardSummary(yearObj, activeMonth);
+      if (summary.totalCount === 0) {
+        showToast('No unpaid credit card receipts for this month.');
+        return;
+      }
+      const { markedCount, markedCents } = markAllCardReceiptsPaidForMonth(yearObj, activeMonth);
+      await persistState();
+      renderAll();
+      showToast(`Marked ${markedCount} ${mLabel} credit card ${markedCount === 1 ? 'receipt' : 'receipts'} (${formatCents(markedCents)}) as Paid`);
+    });
+
     // ---- Previous-Year Analysis & New-Year Adjustment Events ----
     $('btnOpenYearAnalysis').addEventListener('click', () => {
       const btn = $('btnOpenYearAnalysis');
@@ -5295,6 +5407,22 @@
         return;
       }
 
+      const setPayTypeBtn = e.target.closest('[data-set-paytype]');
+      if (setPayTypeBtn) {
+        const group = setPayTypeBtn.closest('[data-paytype-group]');
+        if (!group) return;
+        const chosen = setPayTypeBtn.dataset.setPaytype === 'card' ? 'card' : 'paid';
+        const hiddenInp = group.querySelector('input[type="hidden"]');
+        if (hiddenInp) hiddenInp.value = chosen;
+        group.querySelectorAll('[data-set-paytype]').forEach((btn) => {
+          btn.classList.remove('active-card', 'active-paid');
+          if (btn.dataset.setPaytype === chosen) {
+            btn.classList.add(chosen === 'card' ? 'active-card' : 'active-paid');
+          }
+        });
+        return;
+      }
+
       const saveEntBtn = e.target.closest('[data-inl-save-ent]');
       if (saveEntBtn) {
         const cat = ensureYearObj(activeYear).categories.find((c) => c.id === saveEntBtn.dataset.inlSaveEnt);
@@ -5310,8 +5438,10 @@
           showToast(parsed.error || 'Enter a valid dollar amount.');
           return;
         }
+        const payTypeInp = editor.querySelector('[data-inl-ent-paytype]');
         ent.label = newLabel;
         ent.amountCents = parsed.cents;
+        if (payTypeInp) ent.payType = normalizeEntryPayType(payTypeInp.value);
         syncCategoryFromEntries(cat, activeMonth);
         activeInlinePill = null;
         await persistState();
@@ -5335,13 +5465,15 @@
           showToast(parsed.error || 'Enter a non-zero dollar amount.');
           return;
         }
-        applyDeltaToCategoryMonth(cat, activeMonth, parsed.cents, label);
+        const payTypeInp = editor.querySelector('[data-inl-newent-paytype]');
+        const chosenPayType = payTypeInp ? normalizeEntryPayType(payTypeInp.value) : 'card';
+        applyDeltaToCategoryMonth(cat, activeMonth, parsed.cents, label, chosenPayType);
         activeInlinePill = null;
         await persistState();
         renderBudgetView();
         renderIraView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
-        showToast(`Added ${label || 'receipt'}: ${formatCents(parsed.cents)}`);
+        showToast(`Added ${label || 'receipt'} (${chosenPayType === 'card' ? 'Credit Card - Unpaid' : 'Paid'}): ${formatCents(parsed.cents)}`);
         return;
       }
 

@@ -1,4 +1,4 @@
-/* Budget Master v24 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v25 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -2878,4 +2878,106 @@ table.audit-table tr.excluded-row {
   border-color: rgba(220, 38, 38, 0.3);
   color: var(--bad);
   background: var(--bad-bg);
+}
+
+
+/* Credit Card (Unpaid) vs. Cash/Checking (Paid) Receipt Pills & Monthly Card Payoff Bar */
+.inline-pill-btn.is-card-unpaid {
+  background: var(--warn-bg);
+  border-color: rgba(217, 119, 6, 0.45);
+  color: var(--warn);
+}
+
+.pay-type-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pay-type-pill {
+  min-height: 30px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pay-type-pill.active-card {
+  background: var(--warn-bg);
+  border-color: rgba(217, 119, 6, 0.5);
+  color: var(--warn);
+}
+
+.pay-type-pill.active-paid {
+  background: var(--good-bg);
+  border-color: rgba(5, 150, 105, 0.45);
+  color: var(--good);
+}
+
+.cc-statement-bar {
+  background: var(--warn-bg);
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cc-statement-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cc-statement-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--warn);
+}
+
+.cc-statement-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.btn-pay-cc-bill {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(5, 150, 105, 0.45);
+  background: var(--good);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.btn-pay-cc-bill:active {
+  transform: scale(0.98);
+}
+
+.cat-cc-unpaid-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  border: 1px solid rgba(217, 119, 6, 0.35);
 }
