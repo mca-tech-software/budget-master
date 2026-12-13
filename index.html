@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="20">
+<html lang="en" data-app-version="21">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="20">
+  <meta id="appBuildId" name="app-build-id" content="21">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v20 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v21 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -200,6 +200,32 @@
             <button id="btnCloseOverDrilldown" class="btn btn-outline btn-sm" type="button">Close</button>
           </div>
           <div id="overDrilldownList" class="over-drilldown-list"></div>
+        </div>
+
+        <!-- Pill Button to Open Separate Categories Page for Selected Month -->
+        <div class="view-cats-cta-row">
+          <button id="btnOpenCategoriesPage" class="view-cats-pill-btn num" type="button">
+            <span>📂 View Categories for December</span>
+            <span>→</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SUB-PAGE: CATEGORIES FOR SELECTED MONTH (Opened via "View Categories for <Month>" Pill) -->
+    <section id="view-categories" class="view-section">
+      <div class="categories-page-topbar">
+        <div class="categories-page-header-row">
+          <button id="btnBackToBudgetSummary" class="btn btn-outline btn-sm" type="button">← Summary</button>
+          <h2 id="categoriesPageTitle" class="categories-page-title num">December 2026 Categories</h2>
+          <button id="btnAddCategoryFromSubpage" class="btn btn-accent btn-sm" type="button">+ Category</button>
+        </div>
+        <div class="categories-page-controls">
+          <div class="select-wrap">
+            <label for="selectMonthCategoriesPage">Active Month</label>
+            <select id="selectMonthCategoriesPage"></select>
+          </div>
+          <div id="categoriesPageCountBadge" class="muted num" style="font-size:12px; padding-bottom:8px;">0 categories</div>
         </div>
       </div>
 
@@ -413,8 +439,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v20</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">20</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v21</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">21</code> • Offline-First PWA</span>
         </div>
       </div>
 

@@ -1,5 +1,5 @@
 /**
- * Budget Master v20 — Main Application Controller
+ * Budget Master v21 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '20';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '21';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -1319,10 +1319,12 @@
       .map((y) => `<option value="${escapeHtml(y)}"${y === activeYear ? ' selected' : ''}>${escapeHtml(y)}</option>`)
       .join('');
 
-    const selM = $('selectMonth');
-    selM.innerHTML = MONTHS.map(
+    const monthOptsHtml = MONTHS.map(
       (m, i) => `<option value="${m}"${m === activeMonth ? ' selected' : ''}>${MONTH_NAMES[i]}</option>`
     ).join('');
+    $('selectMonth').innerHTML = monthOptsHtml;
+    const selMCats = $('selectMonthCategoriesPage');
+    if (selMCats) selMCats.innerHTML = monthOptsHtml;
 
     $('cloneTargetYear').value = String((parseInt(activeYear, 10) || new Date().getFullYear()) + 1);
   }
@@ -1595,6 +1597,20 @@
     }).join('');
 
     renderMonthOverDrilldown(yearObj, activeMonth);
+
+    const activeCatCount = (yearObj.categories || []).filter((c) => !isLoanCategory(c)).length;
+    const pillBtn = $('btnOpenCategoriesPage');
+    if (pillBtn) {
+      pillBtn.innerHTML = `<span>📂 View Categories for ${escapeHtml(mLabel)} (${activeCatCount})</span><span>→</span>`;
+    }
+    const subTitle = $('categoriesPageTitle');
+    if (subTitle) {
+      subTitle.textContent = `${mLabel} ${activeYear} Categories`;
+    }
+    const countBadge = $('categoriesPageCountBadge');
+    if (countBadge) {
+      countBadge.textContent = `${activeCatCount} ${activeCatCount === 1 ? 'category' : 'categories'}`;
+    }
   }
 
   function renderBudgetView() {
@@ -4270,7 +4286,8 @@
     } else {
       lastMainView = viewId;
       if (settingsBtn) settingsBtn.classList.remove('active');
-      const navBtn = document.querySelector(`.nav-item[data-view="${viewId}"]`);
+      const navTargetId = viewId === 'view-categories' ? 'view-budget' : viewId;
+      const navBtn = document.querySelector(`.nav-item[data-view="${navTargetId}"]`);
       if (navBtn) navBtn.classList.add('active');
     }
     if (viewId === 'view-loans') renderLoansView();
@@ -4681,6 +4698,30 @@
     $('btnCloseOverDrilldown').addEventListener('click', () => {
       inspectedOverMonth = null;
       $('monthOverDrilldown').style.display = 'none';
+    });
+
+    $('btnOpenCategoriesPage').addEventListener('click', () => {
+      renderBudgetView();
+      switchView('view-categories');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    $('btnBackToBudgetSummary').addEventListener('click', () => {
+      switchView('view-budget');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    $('btnAddCategoryFromSubpage').addEventListener('click', () => {
+      openAddCategoryModal('standard');
+    });
+
+    $('selectMonthCategoriesPage').addEventListener('change', async (e) => {
+      activeMonth = e.target.value;
+      if (inspectedOverMonth && inspectedOverMonth !== activeMonth) {
+        inspectedOverMonth = null;
+      }
+      await persistState();
+      renderAll();
     });
 
     // ---- Previous-Year Analysis & New-Year Adjustment Events ----

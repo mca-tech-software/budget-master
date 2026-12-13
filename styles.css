@@ -1,4 +1,4 @@
-/* Budget Master v20 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v21 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -2562,4 +2562,68 @@ table.audit-table tr.excluded-row {
   background: var(--surface-alt);
   border: 1px solid var(--border);
   flex-wrap: wrap;
+}
+
+
+/* View Categories Pill Button & Separate Categories Page */
+.view-cats-cta-row {
+  margin-top: 10px;
+  display: flex;
+  justify-content: center;
+}
+
+.view-cats-pill-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 13.5px;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: transform 0.12s ease, background-color 0.15s ease;
+}
+
+.view-cats-pill-btn:active {
+  transform: scale(0.985);
+}
+
+.categories-page-topbar {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.categories-page-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.categories-page-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.categories-page-controls {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: end;
 }
