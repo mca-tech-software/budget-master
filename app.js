@@ -1,5 +1,5 @@
 /**
- * Budget Master v19 — Main Application Controller
+ * Budget Master v20 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '19';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '20';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -45,6 +45,7 @@
 
   // Year-vs-Year Comparison ephemeral state
   let compareScope = 'full'; // 'full' | 'ytd'
+  let inspectedOverMonth = null; // monthKey when user clicks a month to view over-budget categories
 
   // Passphrase modal callback
   let passModalCallback = null;
@@ -1105,8 +1106,13 @@
     $('subItemsListContainer').innerHTML = '';
     $('entriesListContainer').innerHTML = '';
     $('analysisCatList').innerHTML = '';
+    inspectedOverMonth = null;
     $('compareCatList').innerHTML = '';
     $('finScheduleBody').innerHTML = '';
+    $('yearMonthsGrid12').innerHTML = '';
+    $('overDrilldownList').innerHTML = '';
+    $('monthOverDrilldown').style.display = 'none';
+    clearCanvas($('canvasMainTrajectory'));
     $('settingsIncomeSourcesList').innerHTML = '';
     $('settingsExtraIncomeList').innerHTML = '';
     $('modalIncomeSourcesList').innerHTML = '';
@@ -1350,6 +1356,247 @@
     }
   }
 
+
+  // ---- Main Page Monthly Summaries, Over-Budget Drilldown & Full-Year Trajectory Chart ----
+  function getOverBudgetCategoriesForMonth(yearObj, monthKey) {
+    const cats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    const overList = [];
+    for (const cat of cats) {
+      const met = computeCategoryMetrics(cat, monthKey);
+      if (met.monthActual !== null && met.monthActual !== undefined && met.monthActual > met.monthlyTarget) {
+        overList.push({
+          cat,
+          met,
+          overCents: met.monthActual - met.monthlyTarget
+        });
+      }
+    }
+    overList.sort((a, b) => b.overCents - a.overCents);
+    return overList;
+  }
+
+  function renderMonthOverDrilldown(yearObj, monthKey) {
+    const panel = $('monthOverDrilldown');
+    if (!inspectedOverMonth || inspectedOverMonth !== monthKey) {
+      panel.style.display = 'none';
+      return;
+    }
+    const mIdx = MONTHS.indexOf(monthKey);
+    const mLabel = MONTH_NAMES[mIdx] || monthKey;
+    const overList = getOverBudgetCategoriesForMonth(yearObj, monthKey);
+    const totals = getYearBudgetTotals(yearObj, monthKey);
+    const moTarget = Math.round(totals.effectiveAnnualBudgetCents / 12);
+    const moSpent = totals.monthSpentCents;
+
+    panel.style.display = 'block';
+    $('overDrilldownTitle').textContent = `${mLabel} ${activeYear} — Over-Budget Categories (${overList.length})`;
+    $('overDrilldownSub').textContent = `Month Spent: ${formatCents(moSpent)} vs. Monthly Target: ${formatCents(moTarget)}`;
+
+    if (overList.length === 0) {
+      $('overDrilldownList').innerHTML = `<div class="muted" style="font-size:12.5px; padding:4px 0;">No individual categories are over their monthly target in ${escapeHtml(mLabel)}.</div>`;
+      return;
+    }
+
+    $('overDrilldownList').innerHTML = overList
+      .map(({ cat, met, overCents }) => `
+        <div class="over-drilldown-row num">
+          <div>
+            <strong>${escapeHtml(cat.name)}</strong>
+            <div class="muted" style="font-size:11px;">Paid: ${formatCents(met.monthActual)} • Target: ${formatCents(met.monthlyTarget)}</div>
+          </div>
+          <span class="v-pill v-bad">+${formatCents(overCents)} over</span>
+        </div>`)
+      .join('');
+  }
+
+  function drawMainTrajectoryChart(canvas, monthlyActuals, monthlyTarget, totalAnnual, selectedMonthKey, textCol, gridCol) {
+    const { ctx, w, h } = setupHiDPICanvas(canvas);
+    ctx.clearRect(0, 0, w, h);
+
+    const padL = 48, padR = 14, padT = 16, padB = 28;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+
+    const cumActuals = [];
+    const cumTargets = [];
+    let runAct = 0;
+    for (let i = 0; i < 12; i++) {
+      runAct += (monthlyActuals[i] || 0);
+      cumActuals.push(runAct);
+      const targetAtMonth = (i === 11)
+        ? totalAnnual
+        : Math.round((totalAnnual * (i + 1)) / 12);
+      cumTargets.push(targetAtMonth);
+    }
+
+    const maxVal = Math.max(totalAnnual * 1.05, ...cumActuals, ...cumTargets, monthlyTarget * 1.2, 10000);
+
+    ctx.strokeStyle = gridCol;
+    ctx.fillStyle = textCol;
+    ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.lineWidth = 1;
+
+    for (let i = 0; i <= 4; i++) {
+      const val = (maxVal * i) / 4;
+      const y = padT + plotH - (val / maxVal) * plotH;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(w - padR, y);
+      ctx.stroke();
+      ctx.textAlign = 'right';
+      ctx.fillText(formatCompact(val), padL - 6, y + 4);
+    }
+
+    const xFor = (idx) => padL + (idx / 11) * plotW;
+    const yFor = (val) => padT + plotH - (val / maxVal) * plotH;
+
+    // Budget trajectory line
+    ctx.beginPath();
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    for (let i = 0; i < 12; i++) {
+      const x = xFor(i);
+      const y = yFor(cumTargets[i]);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Actual spending trajectory colored by below/on vs above budget trajectory
+    for (let i = 0; i < 12; i++) {
+      const x = xFor(i);
+      const y = yFor(cumActuals[i]);
+      const isAbove = cumActuals[i] > cumTargets[i];
+      const segColor = isAbove ? '#dc2626' : '#059669';
+
+      if (i > 0) {
+        const prevX = xFor(i - 1);
+        const prevY = yFor(cumActuals[i - 1]);
+        ctx.beginPath();
+        ctx.strokeStyle = segColor;
+        ctx.lineWidth = 2.5;
+        ctx.moveTo(prevX, prevY);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+      }
+
+      const isSel = MONTHS[i] === selectedMonthKey;
+      ctx.beginPath();
+      ctx.fillStyle = segColor;
+      ctx.arc(x, y, isSel ? 5.5 : 4, 0, Math.PI * 2);
+      ctx.fill();
+      if (isSel) {
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = isSel ? (document.documentElement.getAttribute('data-theme') === 'dark' ? '#f1f5f9' : '#0f172a') : textCol;
+      ctx.font = isSel ? 'bold 11px -apple-system, BlinkMacSystemFont, sans-serif' : '11px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(MONTH_SHORT[i], x, h - 8);
+    }
+  }
+
+  function renderMainPageMonthSummaries(yearObj, totals) {
+    const mIdx = MONTHS.indexOf(activeMonth);
+    const mLabel = MONTH_NAMES[mIdx] || activeMonth;
+    const totalAnnual = totals.effectiveAnnualBudgetCents;
+    const monthlyTarget = Math.round(totalAnnual / 12);
+
+    // 1. Active Month On-Track Summary & Over-Budget Categories
+    const activeOverList = getOverBudgetCategoriesForMonth(yearObj, activeMonth);
+    const activeSpent = totals.monthSpentCents;
+    const activeDiff = monthlyTarget - activeSpent;
+    const isActiveOver = activeSpent > monthlyTarget || activeOverList.length > 0;
+
+    const statusBox = $('mainMonthStatusBox');
+    statusBox.className = `main-month-status-box ${isActiveOver ? 'is-over' : 'is-on-track'}`;
+
+    const statusBadgeText = isActiveOver
+      ? `${activeDiff < 0 ? `${formatCents(Math.abs(activeDiff))} over mo target` : 'Over in category'}`
+      : `${formatCents(Math.max(0, activeDiff))} under mo target`;
+
+    $('mainMonthStatusTitle').innerHTML =
+      `<span>${isActiveOver ? '⚠️' : '✓'} ${escapeHtml(mLabel)} ${escapeHtml(activeYear)}: ${isActiveOver ? 'Not Tracking / Over Budget' : 'On Track'}</span>` +
+      `<span class="v-pill ${isActiveOver ? 'v-bad' : 'v-good'} num">${escapeHtml(statusBadgeText)}</span>`;
+
+    const inspectBtn = $('btnInspectMonthOver');
+    const chipsEl = $('mainMonthOverChips');
+    if (activeOverList.length > 0) {
+      inspectBtn.style.display = 'inline-flex';
+      inspectBtn.textContent = inspectedOverMonth === activeMonth ? 'Hide Over-Budget' : `Over-Budget (${activeOverList.length})`;
+      chipsEl.innerHTML = activeOverList
+        .map(({ cat, overCents }) => `<button type="button" class="over-cat-chip num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)}</button>`)
+        .join('');
+    } else {
+      inspectBtn.style.display = 'none';
+      chipsEl.innerHTML = `<span class="muted num" style="font-size:12px;">Spent: ${formatCents(activeSpent)} of ${formatCents(monthlyTarget)} monthly target • No categories over budget</span>`;
+    }
+
+    // 2. Full-Year Trajectory Chart on Main Page
+    const monthlyActuals = MONTHS.map((mk) => {
+      let sum = 0;
+      for (const c of (yearObj.categories || [])) {
+        if (isLoanCategory(c)) continue;
+        const v = c.monthlyActualsCents ? c.monthlyActualsCents[mk] : null;
+        if (v !== null && v !== undefined) sum += v;
+      }
+      return sum;
+    });
+
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const textCol = isDark ? '#94a3b8' : '#526071';
+    const gridCol = isDark ? '#263452' : '#e2e8f0';
+    $('mainTrajectoryTitle').textContent = `Full-Year Budget Trajectory (${activeYear})`;
+    drawMainTrajectoryChart($('canvasMainTrajectory'), monthlyActuals, monthlyTarget, totalAnnual, activeMonth, textCol, gridCol);
+
+    // 3. All 12 Months Summary Grid
+    let cumActual = 0;
+    $('yearMonthsGrid12').innerHTML = MONTHS.map((mk, idx) => {
+      const moSpent = monthlyActuals[idx] || 0;
+      cumActual += moSpent;
+      const cumTarget = idx === 11 ? totalAnnual : Math.round((totalAnnual * (idx + 1)) / 12);
+      const overCats = getOverBudgetCategoriesForMonth(yearObj, mk);
+      const isOffTrajectory = moSpent > monthlyTarget || cumActual > cumTarget || overCats.length > 0;
+      const hasAnyData = moSpent > 0 || overCats.length > 0;
+      const isSelected = mk === activeMonth;
+
+      const tileCls = isOffTrajectory
+        ? 'is-over'
+        : hasAnyData
+          ? 'is-on-track'
+          : '';
+
+      let subLabel = 'On track';
+      if (overCats.length > 0) {
+        subLabel = `${overCats.length} over • tap`;
+      } else if (moSpent > monthlyTarget) {
+        subLabel = `+${formatCompact(moSpent - monthlyTarget)} over • tap`;
+      } else if (cumActual > cumTarget) {
+        subLabel = `Above pace • tap`;
+      } else if (moSpent > 0) {
+        subLabel = `Below pace`;
+      } else {
+        subLabel = `Target ${formatCompact(monthlyTarget)}`;
+      }
+
+      return `
+        <button type="button" class="yr-mo-tile ${tileCls}${isSelected ? ' is-selected' : ''}" data-summary-month="${mk}" data-has-over="${isOffTrajectory ? '1' : '0'}">
+          <div class="yr-mo-tile-head">
+            <span>${MONTH_SHORT[idx]}</span>
+            <span>${isOffTrajectory ? '⚠️' : (hasAnyData ? '✓' : '•')}</span>
+          </div>
+          <div class="yr-mo-tile-val num">${formatCompact(moSpent)}</div>
+          <div class="yr-mo-tile-sub num">${escapeHtml(subLabel)}</div>
+        </button>`;
+    }).join('');
+
+    renderMonthOverDrilldown(yearObj, activeMonth);
+  }
+
   function renderBudgetView() {
     const yearObj = ensureYearObj(activeYear);
     const allCats = yearObj.categories;
@@ -1360,6 +1607,7 @@
     const totals = getYearBudgetTotals(yearObj, activeMonth);
 
     updateFiscalReviewBar();
+    renderMainPageMonthSummaries(yearObj, totals);
 
     // Tile 1: Total Budget (Income Sources + Additional Income, or Category Allocations fallback)
     $('sumAnnualLabel').textContent = totals.hasIncomeBudget ? 'Total Budget' : 'Annual Budget';
@@ -4392,9 +4640,47 @@
       }
     });
 
-    $('selectMonth').addEventListener('change', (e) => {
+    $('selectMonth').addEventListener('change', async (e) => {
       activeMonth = e.target.value;
+      if (inspectedOverMonth && inspectedOverMonth !== activeMonth) {
+        inspectedOverMonth = null;
+      }
+      await persistState();
       renderAll();
+    });
+
+    $('yearMonthsGrid12').addEventListener('click', async (e) => {
+      const tile = e.target.closest('[data-summary-month]');
+      if (!tile) return;
+      const clickedMonth = tile.dataset.summaryMonth;
+      const hasOver = tile.dataset.hasOver === '1';
+      activeMonth = clickedMonth;
+      $('selectMonth').value = activeMonth;
+      if (hasOver) {
+        inspectedOverMonth = inspectedOverMonth === clickedMonth ? null : clickedMonth;
+      } else {
+        inspectedOverMonth = null;
+      }
+      await persistState();
+      renderAll();
+    });
+
+    $('mainMonthOverChips').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-over-chip-month]');
+      if (!chip) return;
+      const mKey = chip.dataset.overChipMonth;
+      inspectedOverMonth = inspectedOverMonth === mKey ? null : mKey;
+      renderMonthOverDrilldown(ensureYearObj(activeYear), activeMonth);
+    });
+
+    $('btnInspectMonthOver').addEventListener('click', () => {
+      inspectedOverMonth = inspectedOverMonth === activeMonth ? null : activeMonth;
+      renderMonthOverDrilldown(ensureYearObj(activeYear), activeMonth);
+    });
+
+    $('btnCloseOverDrilldown').addEventListener('click', () => {
+      inspectedOverMonth = null;
+      $('monthOverDrilldown').style.display = 'none';
     });
 
     // ---- Previous-Year Analysis & New-Year Adjustment Events ----

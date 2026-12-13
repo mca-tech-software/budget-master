@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="19">
+<html lang="en" data-app-version="20">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="19">
+  <meta id="appBuildId" name="app-build-id" content="20">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v19 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v20 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -162,6 +162,44 @@
             <button id="btnOpenYearCompare" class="btn btn-outline btn-sm" type="button">⚖️ Compare Years</button>
             <button id="btnOpenYearAnalysis" class="btn btn-outline btn-sm" type="button">📊 Prior-Year Review &amp; Adjust</button>
           </div>
+        </div>
+
+        <!-- Current Month On-Track Status & Over-Budget Categories -->
+        <div id="mainMonthStatusBox" class="main-month-status-box">
+          <div class="main-month-status-top">
+            <div id="mainMonthStatusTitle" class="main-month-status-title num">December Summary: Loading...</div>
+            <button id="btnInspectMonthOver" class="btn btn-outline btn-sm" type="button" style="display:none;">View Over-Budget</button>
+          </div>
+          <div id="mainMonthOverChips" class="main-month-over-chips"></div>
+        </div>
+
+        <!-- Full-Year Trajectory Chart (Below / Above / On Trajectory per Month) -->
+        <div class="main-trajectory-panel">
+          <div class="main-trajectory-header">
+            <span id="mainTrajectoryTitle" class="main-trajectory-title num">Full-Year Budget Trajectory (Jan–Dec)</span>
+            <span id="mainTrajectoryLegendText" class="muted num" style="font-size:11px;">Tap any month below to select &amp; inspect</span>
+          </div>
+          <canvas id="canvasMainTrajectory" class="main-trajectory-canvas"></canvas>
+          <div class="chart-legend" style="margin-top:6px;">
+            <span><span class="legend-dot" style="background:#64748b;"></span>Budget Trajectory</span>
+            <span><span class="legend-dot" style="background:#059669;"></span>Below / On Trajectory</span>
+            <span><span class="legend-dot" style="background:#dc2626;"></span>Above Trajectory</span>
+          </div>
+        </div>
+
+        <!-- All 12 Months Summary Strip (Tap any month to select & inspect over-budget categories) -->
+        <div id="yearMonthsGrid12" class="year-months-grid-12"></div>
+
+        <!-- Drilldown Panel When Inspecting a Month Not Tracking With Budget -->
+        <div id="monthOverDrilldown" class="over-drilldown-panel" style="display:none;">
+          <div class="panel-header-row">
+            <div>
+              <strong id="overDrilldownTitle" class="num" style="font-size:13px;">Over-Budget Categories</strong>
+              <div id="overDrilldownSub" class="muted num" style="font-size:11.5px;"></div>
+            </div>
+            <button id="btnCloseOverDrilldown" class="btn btn-outline btn-sm" type="button">Close</button>
+          </div>
+          <div id="overDrilldownList" class="over-drilldown-list"></div>
         </div>
       </div>
 
@@ -375,8 +413,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v19</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">19</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v20</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">20</code> • Offline-First PWA</span>
         </div>
       </div>
 
