@@ -1,5 +1,5 @@
 /**
- * Budget Master v26 — Main Application Controller
+ * Budget Master v27 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '26';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '27';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -1133,12 +1133,51 @@
       .join('');
   }
 
-  // ---- Core Financial Math Engine (Integer Cents) ----
+  // ---- Core Financial Math Engine (Integer Cents — Annual-First + Roll-Forward + Schedule-Aware) ----
+  function getCategoryMonthlyTargetSchedule(cat) {
+    const annual = cat.annualBudgetCents || 0;
+    const targets = new Array(12).fill(0);
+    if (annual <= 0) return targets;
+
+    const freq = normalizeFrequency(cat.frequency);
+    if (!cat.flexiblePacing && freq !== 'monthly') {
+      const scheduledIndices = [];
+      for (let i = 0; i < 12; i++) {
+        if (isBillScheduledForMonth(cat, MONTHS[i])) {
+          scheduledIndices.push(i);
+        }
+      }
+      if (scheduledIndices.length > 0 && scheduledIndices.length < 12) {
+        const perEvent = Math.round(annual / scheduledIndices.length);
+        let assigned = 0;
+        scheduledIndices.forEach((idx, pos) => {
+          if (pos === scheduledIndices.length - 1) {
+            targets[idx] = Math.max(0, annual - assigned);
+          } else {
+            targets[idx] = perEvent;
+            assigned += perEvent;
+          }
+        });
+        return targets;
+      }
+    }
+
+    const baseMo = Math.round(annual / 12);
+    let assigned = 0;
+    for (let i = 0; i < 11; i++) {
+      targets[i] = baseMo;
+      assigned += baseMo;
+    }
+    targets[11] = Math.max(0, annual - assigned);
+    return targets;
+  }
+
   function computeCategoryMetrics(cat, monthKey) {
-    const mIdx = MONTHS.indexOf(monthKey);
+    const mIdx = Math.max(0, MONTHS.indexOf(monthKey));
     const mNum = mIdx + 1;
     const annual = cat.annualBudgetCents || 0;
-    const monthlyTarget = Math.round(annual / 12);
+    const scheduleTargets = getCategoryMonthlyTargetSchedule(cat);
+    const monthlyTarget = scheduleTargets[mIdx] || 0;
     const actuals = cat.monthlyActualsCents || {};
     const monthActual = actuals[monthKey];
 
@@ -1154,28 +1193,47 @@
       }
     }
 
-    const ytdTarget = mNum === 12 ? annual : Math.round((annual * mNum) / 12);
-    const monthlyVariance =
-      monthActual !== null && monthActual !== undefined ? monthlyTarget - monthActual : null;
+    let ytdTarget = 0;
+    for (let i = 0; i <= mIdx; i++) {
+      ytdTarget += scheduleTargets[i] || 0;
+    }
+    const priorTargetSum = ytdTarget - monthlyTarget;
+    const priorActualSum = ytdActual - (monthActual !== null && monthActual !== undefined ? monthActual : 0);
+    const priorHeadroom = priorTargetSum - priorActualSum;
+    const availableMonthAllowance = monthlyTarget + Math.max(0, priorHeadroom);
+
+    const hasMonthActual = monthActual !== null && monthActual !== undefined;
+    const monthlyVariance = hasMonthActual ? monthlyTarget - monthActual : null;
+    const rollForwardVariance = hasMonthActual ? availableMonthAllowance - monthActual : null;
     const ytdVariance = ytdTarget - ytdActual;
     const remainingAnnual = annual - totalYearActual;
     const monthsLeft = 12 - mNum;
     const adjustedMonthlyAllowance = monthsLeft > 0 ? Math.round(remainingAnnual / monthsLeft) : null;
     const pctUsed = annual > 0 ? (totalYearActual / annual) * 100 : 0;
 
+    const isFlexible = Boolean(cat.flexiblePacing);
+    const isAnnualOver = remainingAnnual < 0;
+    const isMonthAbovePace = !isFlexible && !isAnnualOver && rollForwardVariance !== null && rollForwardVariance < 0;
+
     return {
       annual,
       monthlyTarget,
+      availableMonthAllowance,
+      priorHeadroom,
       monthActual,
       ytdActual,
       totalYearActual,
       enteredMonthsCount,
       ytdTarget,
       monthlyVariance,
+      rollForwardVariance,
       ytdVariance,
       remainingAnnual,
       adjustedMonthlyAllowance,
-      pctUsed
+      pctUsed,
+      isFlexible,
+      isAnnualOver,
+      isMonthAbovePace
     };
   }
 
@@ -1648,22 +1706,30 @@
   }
 
 
-  // ---- Main Page Monthly Summaries, Over-Budget Drilldown & Full-Year Trajectory Chart ----
+  // ---- Main Page Monthly Summaries, Annual-First Drilldown & Full-Year Trajectory Chart ----
   function getOverBudgetCategoriesForMonth(yearObj, monthKey) {
     const cats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
-    const overList = [];
+    const alertList = [];
     for (const cat of cats) {
       const met = computeCategoryMetrics(cat, monthKey);
-      if (met.monthActual !== null && met.monthActual !== undefined && met.monthActual > met.monthlyTarget) {
-        overList.push({
+      if (met.isAnnualOver) {
+        alertList.push({
           cat,
           met,
-          overCents: met.monthActual - met.monthlyTarget
+          isAnnualOver: true,
+          overCents: Math.abs(met.remainingAnnual)
+        });
+      } else if (met.isMonthAbovePace) {
+        alertList.push({
+          cat,
+          met,
+          isAnnualOver: false,
+          overCents: Math.abs(met.rollForwardVariance)
         });
       }
     }
-    overList.sort((a, b) => b.overCents - a.overCents);
-    return overList;
+    alertList.sort((a, b) => (Number(b.isAnnualOver) - Number(a.isAnnualOver)) || (b.overCents - a.overCents));
+    return alertList;
   }
 
   function renderMonthOverDrilldown(yearObj, monthKey) {
@@ -1674,28 +1740,32 @@
     }
     const mIdx = MONTHS.indexOf(monthKey);
     const mLabel = MONTH_NAMES[mIdx] || monthKey;
-    const overList = getOverBudgetCategoriesForMonth(yearObj, monthKey);
+    const alertList = getOverBudgetCategoriesForMonth(yearObj, monthKey);
     const totals = getYearBudgetTotals(yearObj, monthKey);
     const moTarget = Math.round(totals.effectiveAnnualBudgetCents / 12);
     const moSpent = totals.monthSpentCents;
 
     panel.style.display = 'block';
-    $('overDrilldownTitle').textContent = `${mLabel} ${activeYear} — Over-Budget Categories (${overList.length})`;
-    $('overDrilldownSub').textContent = `Month Spent: ${formatCents(moSpent)} vs. Monthly Target: ${formatCents(moTarget)}`;
+    const hasHardOver = alertList.some((x) => x.isAnnualOver);
+    panel.style.borderColor = hasHardOver ? 'rgba(220, 38, 38, 0.45)' : 'rgba(217, 119, 6, 0.45)';
+    $('overDrilldownTitle').textContent = `${mLabel} ${activeYear} — Category Pace & Annual Status (${alertList.length})`;
+    $('overDrilldownSub').textContent = `Month Spent: ${formatCents(moSpent)} vs. Monthly Avg: ${formatCents(moTarget)} • Annual Remaining: ${formatCents(totals.remainingBudgetCents)}`;
 
-    if (overList.length === 0) {
-      $('overDrilldownList').innerHTML = `<div class="muted" style="font-size:12.5px; padding:4px 0;">No individual categories are over their monthly target in ${escapeHtml(mLabel)}.</div>`;
+    if (alertList.length === 0) {
+      $('overDrilldownList').innerHTML = `<div class="muted" style="font-size:12.5px; padding:4px 0;">All categories are within pace and annual budget in ${escapeHtml(mLabel)}.</div>`;
       return;
     }
 
-    $('overDrilldownList').innerHTML = overList
-      .map(({ cat, met, overCents }) => `
+    $('overDrilldownList').innerHTML = alertList
+      .map(({ cat, met, isAnnualOver, overCents }) => `
         <div class="over-drilldown-row num">
           <div>
             <strong>${escapeHtml(cat.name)}</strong>
-            <div class="muted" style="font-size:11px;">Paid: ${formatCents(met.monthActual)} • Target: ${formatCents(met.monthlyTarget)}</div>
+            <div class="muted" style="font-size:11px;">${MONTH_SHORT[mIdx]}: ${formatCents(met.monthActual)} • Yr Spent: ${formatCents(met.totalYearActual)} of ${formatCents(met.annual)}</div>
           </div>
-          <span class="v-pill v-bad">+${formatCents(overCents)} over</span>
+          ${isAnnualOver
+            ? `<span class="v-pill v-bad">+${formatCents(overCents)} over yr</span>`
+            : `<span class="v-pill v-warn">+${formatCents(overCents)} vs pace (${formatCents(met.remainingAnnual)} yr left)</span>`}
         </div>`)
       .join('');
   }
@@ -1755,12 +1825,13 @@
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Actual spending trajectory colored by below/on vs above budget trajectory
+    // Actual spending trajectory: Green (<= YTD pace), Amber (> YTD pace but <= annual budget), Red (> annual budget)
     for (let i = 0; i < 12; i++) {
       const x = xFor(i);
       const y = yFor(cumActuals[i]);
-      const isAbove = cumActuals[i] > cumTargets[i];
-      const segColor = isAbove ? '#dc2626' : '#059669';
+      const isOverAnnual = totalAnnual > 0 && cumActuals[i] > totalAnnual;
+      const isAbovePace = cumActuals[i] > cumTargets[i];
+      const segColor = isOverAnnual ? '#dc2626' : isAbovePace ? '#d97706' : '#059669';
 
       if (i > 0) {
         const prevX = xFor(i - 1);
@@ -1797,30 +1868,49 @@
     const totalAnnual = totals.effectiveAnnualBudgetCents;
     const monthlyTarget = Math.round(totalAnnual / 12);
 
-    // 1. Active Month On-Track Summary & Over-Budget Categories
-    const activeOverList = getOverBudgetCategoriesForMonth(yearObj, activeMonth);
+    // 1. Active Month Annual-First Summary & Category Pace Alerts
+    const activeAlertList = getOverBudgetCategoriesForMonth(yearObj, activeMonth);
+    const annualOverCats = activeAlertList.filter((x) => x.isAnnualOver);
+    const paceSpikeCats = activeAlertList.filter((x) => !x.isAnnualOver);
     const activeSpent = totals.monthSpentCents;
     const activeDiff = monthlyTarget - activeSpent;
-    const isActiveOver = activeSpent > monthlyTarget || activeOverList.length > 0;
+    const isHardOver = totals.remainingBudgetCents < 0 || annualOverCats.length > 0;
+    const isSoftWarn = !isHardOver && (activeSpent > monthlyTarget || paceSpikeCats.length > 0);
 
     const statusBox = $('mainMonthStatusBox');
-    statusBox.className = `main-month-status-box ${isActiveOver ? 'is-over' : 'is-on-track'}`;
+    statusBox.className = `main-month-status-box ${isHardOver ? 'is-over' : isSoftWarn ? 'is-warn' : 'is-on-track'}`;
 
-    const statusBadgeText = isActiveOver
-      ? `${activeDiff < 0 ? `${formatCents(Math.abs(activeDiff))} over mo target` : 'Over in category'}`
-      : `${formatCents(Math.max(0, activeDiff))} under mo target`;
+    let statusHeadline = 'On Track';
+    let statusPillCls = 'v-good';
+    let statusBadgeText = `${formatCents(Math.max(0, activeDiff))} under mo avg`;
+    if (isHardOver) {
+      statusHeadline = 'Over Annual Budget';
+      statusPillCls = 'v-bad';
+      statusBadgeText = totals.remainingBudgetCents < 0
+        ? `${formatCents(Math.abs(totals.remainingBudgetCents))} over yr budget`
+        : `${annualOverCats.length} ${annualOverCats.length === 1 ? 'category' : 'categories'} over yr`;
+    } else if (isSoftWarn) {
+      statusHeadline = 'High Month • Within Annual Budget';
+      statusPillCls = 'v-warn';
+      statusBadgeText = `${formatCents(Math.max(0, totals.remainingBudgetCents))} left for ${activeYear}`;
+    }
 
     $('mainMonthStatusTitle').innerHTML =
-      `<span>${isActiveOver ? '⚠️' : '✓'} ${escapeHtml(mLabel)} ${escapeHtml(activeYear)}: ${isActiveOver ? 'Not Tracking / Over Budget' : 'On Track'}</span>` +
-      `<span class="v-pill ${isActiveOver ? 'v-bad' : 'v-good'} num">${escapeHtml(statusBadgeText)}</span>`;
+      `<span>${isHardOver ? '⚠️' : isSoftWarn ? '📊' : '✓'} ${escapeHtml(mLabel)} ${escapeHtml(activeYear)}: ${statusHeadline}</span>` +
+      `<span class="v-pill ${statusPillCls} num">${escapeHtml(statusBadgeText)}</span>`;
 
     const inspectBtn = $('btnInspectMonthOver');
     const chipsEl = $('mainMonthOverChips');
-    if (activeOverList.length > 0) {
+    if (activeAlertList.length > 0) {
       inspectBtn.style.display = 'inline-flex';
-      inspectBtn.textContent = inspectedOverMonth === activeMonth ? 'Hide Over-Budget' : `Over-Budget (${activeOverList.length})`;
-      chipsEl.innerHTML = activeOverList
-        .map(({ cat, overCents }) => `<button type="button" class="over-cat-chip num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)}</button>`)
+      const btnLabel = annualOverCats.length > 0
+        ? `Over Yr (${annualOverCats.length})`
+        : `Above Pace (${activeAlertList.length})`;
+      inspectBtn.textContent = inspectedOverMonth === activeMonth ? 'Hide Details' : btnLabel;
+      chipsEl.innerHTML = activeAlertList
+        .map(({ cat, met, isAnnualOver, overCents }) => isAnnualOver
+          ? `<button type="button" class="over-cat-chip num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)} over yr</button>`
+          : `<button type="button" class="over-cat-chip is-warn num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)} vs pace (${formatCompact(met.remainingAnnual)} left)</button>`)
         .join('');
     } else {
       inspectBtn.style.display = 'none';
@@ -1828,7 +1918,7 @@
       const ccNote = ccMain.totalCount > 0
         ? ` • 💳 Card Owed: ${formatCents(ccMain.totalUnpaidCents)}`
         : '';
-      chipsEl.innerHTML = `<span class="muted num" style="font-size:12px;">Spent: ${formatCents(activeSpent)} of ${formatCents(monthlyTarget)} monthly target${ccNote}</span>`;
+      chipsEl.innerHTML = `<span class="muted num" style="font-size:12px;">Spent: ${formatCents(activeSpent)} of ${formatCents(monthlyTarget)} monthly avg${ccNote}</span>`;
     }
 
     // 2. Full-Year Trajectory Chart on Main Page
@@ -1848,41 +1938,54 @@
     $('mainTrajectoryTitle').textContent = `Full-Year Budget Trajectory (${activeYear})`;
     drawMainTrajectoryChart($('canvasMainTrajectory'), monthlyActuals, monthlyTarget, totalAnnual, activeMonth, textCol, gridCol);
 
-    // 3. All 12 Months Summary Grid
+    // 3. All 12 Months Summary Grid (Red only if full-year budget or a category's annual budget is exceeded)
     let cumActual = 0;
     $('yearMonthsGrid12').innerHTML = MONTHS.map((mk, idx) => {
       const moSpent = monthlyActuals[idx] || 0;
       cumActual += moSpent;
       const cumTarget = idx === 11 ? totalAnnual : Math.round((totalAnnual * (idx + 1)) / 12);
-      const overCats = getOverBudgetCategoriesForMonth(yearObj, mk);
-      const isOffTrajectory = moSpent > monthlyTarget || cumActual > cumTarget || overCats.length > 0;
-      const hasAnyData = moSpent > 0 || overCats.length > 0;
+      const alertCats = getOverBudgetCategoriesForMonth(yearObj, mk);
+      const annualOverCount = alertCats.filter((x) => x.isAnnualOver).length;
+      const spikeCount = alertCats.filter((x) => !x.isAnnualOver).length;
+
+      const isTileHardOver = (totalAnnual > 0 && cumActual > totalAnnual) || annualOverCount > 0;
+      const isTileWarn = !isTileHardOver && (moSpent > monthlyTarget || cumActual > cumTarget || spikeCount > 0);
+      const hasAnyData = moSpent > 0 || alertCats.length > 0;
       const isSelected = mk === activeMonth;
 
-      const tileCls = isOffTrajectory
+      const tileCls = isTileHardOver
         ? 'is-over'
-        : hasAnyData
-          ? 'is-on-track'
-          : '';
+        : isTileWarn
+          ? 'is-warn'
+          : hasAnyData
+            ? 'is-on-track'
+            : '';
 
       let subLabel = 'On track';
-      if (overCats.length > 0) {
-        subLabel = `${overCats.length} over • tap`;
+      if (annualOverCount > 0) {
+        subLabel = `${annualOverCount} over yr • tap`;
+      } else if (totalAnnual > 0 && cumActual > totalAnnual) {
+        subLabel = `Over yr budget • tap`;
+      } else if (spikeCount > 0) {
+        subLabel = `${spikeCount} spike • yr ok`;
       } else if (moSpent > monthlyTarget) {
-        subLabel = `+${formatCompact(moSpent - monthlyTarget)} over • tap`;
+        subLabel = `+${formatCompact(moSpent - monthlyTarget)} avg • yr ok`;
       } else if (cumActual > cumTarget) {
-        subLabel = `Above pace • tap`;
+        subLabel = `Above pace • yr ok`;
       } else if (moSpent > 0) {
         subLabel = `Below pace`;
       } else {
         subLabel = `Target ${formatCompact(monthlyTarget)}`;
       }
 
+      const iconChar = isTileHardOver ? '⚠️' : isTileWarn ? '•' : (hasAnyData ? '✓' : '•');
+      const hasInspectable = isTileHardOver || isTileWarn ? '1' : '0';
+
       return `
-        <button type="button" class="yr-mo-tile ${tileCls}${isSelected ? ' is-selected' : ''}" data-summary-month="${mk}" data-has-over="${isOffTrajectory ? '1' : '0'}">
+        <button type="button" class="yr-mo-tile ${tileCls}${isSelected ? ' is-selected' : ''}" data-summary-month="${mk}" data-has-over="${hasInspectable}">
           <div class="yr-mo-tile-head">
             <span>${MONTH_SHORT[idx]}</span>
-            <span>${isOffTrajectory ? '⚠️' : (hasAnyData ? '✓' : '•')}</span>
+            <span>${iconChar}</span>
           </div>
           <div class="yr-mo-tile-val num">${formatCompact(moSpent)}</div>
           <div class="yr-mo-tile-sub num">${escapeHtml(subLabel)}</div>
@@ -2009,20 +2112,34 @@
         const hasSubs = subs.length > 0;
         const met = computeCategoryMetrics(cat, activeMonth);
         const isOpen = expandedCards.has(cat.id);
-        const fillClass = met.pctUsed > 100 ? 'fill-bad' : met.pctUsed >= 85 ? 'fill-warn' : 'fill-good';
+        const fillClass = met.isAnnualOver ? 'fill-bad' : (met.pctUsed >= 85 || met.isMonthAbovePace) ? 'fill-warn' : 'fill-good';
         const barW = Math.min(100, Math.max(0, met.pctUsed)).toFixed(1);
         const inputVal = met.monthActual !== null && met.monthActual !== undefined ? (met.monthActual / 100).toFixed(2) : '';
 
         let moPill = `<span class="v-pill v-neutral">${MONTH_SHORT[mIdx]}: Not entered</span>`;
-        if (met.monthlyVariance !== null) {
-          const cls = met.monthlyVariance >= 0 ? 'v-good' : 'v-bad';
-          const lbl = met.monthlyVariance >= 0 ? 'under' : 'over';
-          moPill = `<span class="v-pill ${cls} num">${MONTH_SHORT[mIdx]}: ${formatCents(Math.abs(met.monthlyVariance))} ${lbl}</span>`;
+        if (met.rollForwardVariance !== null) {
+          if (met.isAnnualOver) {
+            moPill = `<span class="v-pill v-bad num">${MONTH_SHORT[mIdx]}: ${formatCents(Math.abs(met.remainingAnnual))} over yr</span>`;
+          } else if (met.isFlexible) {
+            moPill = `<span class="v-pill v-good num">${MONTH_SHORT[mIdx]}: ${formatCents(met.monthActual)} (Annual pace)</span>`;
+          } else if (met.rollForwardVariance >= 0) {
+            const absorbedNote = met.monthlyVariance !== null && met.monthlyVariance < 0 ? ' (rollover)' : '';
+            moPill = `<span class="v-pill v-good num">${MONTH_SHORT[mIdx]}: ${formatCents(met.rollForwardVariance)} under${absorbedNote}</span>`;
+          } else {
+            moPill = `<span class="v-pill v-warn num">${MONTH_SHORT[mIdx]}: +${formatCents(Math.abs(met.rollForwardVariance))} vs pace</span>`;
+          }
         }
 
-        const ytdCls = met.ytdVariance >= 0 ? 'v-good' : 'v-bad';
-        const ytdLbl = met.ytdVariance >= 0 ? 'under' : 'over';
-        const ytdPill = `<span class="v-pill ${ytdCls} num">YTD: ${formatCents(Math.abs(met.ytdVariance))} ${ytdLbl}</span>`;
+        let ytdPill = '';
+        if (met.isAnnualOver) {
+          ytdPill = `<span class="v-pill v-bad num">YTD: ${formatCents(Math.abs(met.remainingAnnual))} over yr</span>`;
+        } else if (met.isFlexible) {
+          ytdPill = `<span class="v-pill v-good num">Yr Used: ${met.pctUsed.toFixed(0)}%</span>`;
+        } else if (met.ytdVariance >= 0) {
+          ytdPill = `<span class="v-pill v-good num">YTD: ${formatCents(met.ytdVariance)} under</span>`;
+        } else {
+          ytdPill = `<span class="v-pill v-warn num">YTD: +${formatCents(Math.abs(met.ytdVariance))} vs pace</span>`;
+        }
 
         const remCls = met.remainingAnnual >= 0 ? 'v-neutral' : 'v-bad';
         const remPill = `<span class="v-pill ${remCls} num">Left: ${formatCents(met.remainingAnnual)}</span>`;
@@ -2411,7 +2528,7 @@
           <div class="cat-card">
             <div class="cat-top">
               <div class="cat-title-wrap">
-                <h3 class="cat-name">${escapeHtml(cat.name)}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${hasSubs ? ` <span class="badge-mini${hasOverdueSub ? ' is-overdue' : ''}">${subs.length} sub-items</span>` : ''}${hasOverdueSub ? ` <span class="badge-manual-overdue">${overdueSubCount} overdue</span>` : (itemOverdue ? ` <span class="badge-manual-overdue">Overdue</span>` : (unpaidManualCount > 0 ? ` <span class="badge-manual-due">${unpaidManualCount} manual due</span>` : ''))}</h3>
+                <h3 class="cat-name">${escapeHtml(cat.name)}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${cat.flexiblePacing ? ' <span class="badge-mini">Annual Pace</span>' : ''}${hasSubs ? ` <span class="badge-mini${hasOverdueSub ? ' is-overdue' : ''}">${subs.length} sub-items</span>` : ''}${hasOverdueSub ? ` <span class="badge-manual-overdue">${overdueSubCount} overdue</span>` : (itemOverdue ? ` <span class="badge-manual-overdue">Overdue</span>` : (unpaidManualCount > 0 ? ` <span class="badge-manual-due">${unpaidManualCount} manual due</span>` : ''))}</h3>
                 <div class="cat-meta num">Annual: ${formatCents(met.annual)} • Mo target: ${formatCents(met.monthlyTarget)} • YTD Paid: ${formatCents(met.ytdActual)}</div>
               </div>
               <button type="button" class="icon-btn" data-toggle-drawer="${cat.id}" aria-label="Toggle 12-month audit">${isOpen ? '▲' : '▼'}</button>
@@ -2968,6 +3085,7 @@
             billMonth: normalizeBillMonth(r.sourceCat.billMonth),
             dueDay: normalizeDueDay(r.sourceCat.dueDay),
             rollover: r.rollover,
+            flexiblePacing: Boolean(r.sourceCat.flexiblePacing),
             defaultPayType: getCategoryDefaultPayType(r.sourceCat),
             financePlan: r.sourceCat.financePlan ? { ...r.sourceCat.financePlan } : undefined,
             monthlyDueCents: createEmptyMonthMap(),
@@ -3007,6 +3125,7 @@
           billMonth: normalizeBillMonth(r.sourceCat.billMonth),
           dueDay: normalizeDueDay(r.sourceCat.dueDay),
           rollover: r.rollover,
+          flexiblePacing: Boolean(r.sourceCat.flexiblePacing),
           defaultPayType: getCategoryDefaultPayType(r.sourceCat),
           financePlan: r.sourceCat.financePlan ? { ...r.sourceCat.financePlan } : undefined,
           monthlyDueCents: createEmptyMonthMap(),
@@ -6117,6 +6236,7 @@
             $('catBillMonthWrap').style.display = 'block';
           }
           $('catRolloverInput').checked = Boolean(cat.rollover);
+          $('catFlexiblePacingInput').checked = Boolean(cat.flexiblePacing);
           setCategoryModalMode('standard');
         }
         $('btnDeleteCategory').style.display = 'inline-flex';
@@ -6891,6 +7011,7 @@
       $('catFreqInput').value = 'monthly';
       $('catBillMonthWrap').style.display = 'none';
       $('catRolloverInput').checked = false;
+      $('catFlexiblePacingInput').checked = false;
 
       // Reset financing fields
       $('catFinPrincipalInput').value = '';
@@ -7078,6 +7199,7 @@
         ? null
         : (normalizeBillMonth($('catBillMonthInput').value) || activeMonth);
       const rollover = $('catRolloverInput').checked;
+      const flexiblePacing = $('catFlexiblePacingInput').checked;
       if (!name || annualCents === null || annualCents < 0) {
         showToast('Enter a category name and valid annual budget.');
         return;
@@ -7094,6 +7216,7 @@
           cat.billMonth = billMonth;
           cat.dueDay = dueDay;
           cat.rollover = rollover;
+          cat.flexiblePacing = flexiblePacing;
         }
       } else {
         yearObj.categories.push({
@@ -7107,6 +7230,7 @@
           billMonth,
           dueDay,
           rollover,
+          flexiblePacing,
           monthlyDueCents: createEmptyMonthMap(),
           monthlyActualsCents: createEmptyMonthMap(),
           subItems: [],
@@ -7496,6 +7620,7 @@
           billMonth: normalizeBillMonth(c.billMonth),
           dueDay: normalizeDueDay(c.dueDay),
           rollover: Boolean(c.rollover),
+          flexiblePacing: Boolean(c.flexiblePacing),
           defaultPayType: getCategoryDefaultPayType(c),
           financePlan: c.financePlan ? { ...c.financePlan } : undefined,
           monthlyDueCents: createEmptyMonthMap(),

@@ -1,4 +1,4 @@
-/* Budget Master v26 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v27 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -3108,4 +3108,26 @@ table.audit-table tr.excluded-row {
   padding: 5px 8px !important;
   font-size: 13px !important;
   background: var(--surface) !important;
+}
+
+
+/* Budget Master v27 Annual-First Amber (.is-warn) States */
+.main-month-status-box.is-warn {
+  border-color: rgba(217, 119, 6, 0.42);
+  background: var(--warn-bg);
+}
+
+.over-cat-chip.is-warn {
+  border-color: rgba(217, 119, 6, 0.4);
+  color: var(--warn);
+}
+
+.yr-mo-tile.is-warn {
+  border-color: rgba(217, 119, 6, 0.42);
+  background: var(--warn-bg);
+}
+
+.yr-mo-tile.is-warn .yr-mo-tile-sub {
+  color: var(--warn);
+  font-weight: 700;
 }
