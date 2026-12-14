@@ -1,5 +1,5 @@
 /**
- * Budget Master v25 — Main Application Controller
+ * Budget Master v26 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '25';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '26';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -38,6 +38,10 @@
   // Import wizard ephemeral state
   let wizWorkbook = null;
   let wizParsedRows = [];
+  let wizImportedSheets = new Set();
+
+  // Allocated Budget Quick-Edit Modal state
+  let allocDraftCentsMap = new Map();
 
   // Previous-Year Analysis ephemeral state
   let analysisRows = [];
@@ -175,14 +179,76 @@
     return raw === 'card' ? 'card' : 'paid';
   }
 
+  function getCategoryDefaultPayType(cat) {
+    return normalizeEntryPayType(cat && cat.defaultPayType ? cat.defaultPayType : 'card');
+  }
+
+  function getSubItemMonthEntries(sub, monthKey) {
+    if (!sub.monthlyEntries || typeof sub.monthlyEntries !== 'object') {
+      sub.monthlyEntries = {};
+    }
+    if (!Array.isArray(sub.monthlyEntries[monthKey])) {
+      sub.monthlyEntries[monthKey] = [];
+    }
+    return sub.monthlyEntries[monthKey];
+  }
+
+  function syncSubItemFromEntries(sub, monthKey) {
+    if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
+    const entries = getSubItemMonthEntries(sub, monthKey);
+    if (entries.length === 0) {
+      sub.monthlyActualsCents[monthKey] = null;
+      return;
+    }
+    let sum = 0;
+    for (const ent of entries) {
+      sum += ent.amountCents || 0;
+    }
+    sub.monthlyActualsCents[monthKey] = sum;
+  }
+
+  function applyDeltaToSubItemMonth(cat, sub, monthKey, deltaCents, label = '', payType = null) {
+    if (!deltaCents || Number.isNaN(deltaCents)) return false;
+    if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
+    const entries = getSubItemMonthEntries(sub, monthKey);
+    const existingVal = sub.monthlyActualsCents[monthKey];
+    if (entries.length === 0 && existingVal !== null && existingVal !== undefined && existingVal !== 0) {
+      entries.push({
+        id: uid('ent'),
+        amountCents: existingVal,
+        label: 'Prior Balance',
+        payType: 'paid'
+      });
+    }
+    const resolvedPayType = normalizeEntryPayType(payType ?? getCategoryDefaultPayType(cat));
+    entries.push({
+      id: uid('ent'),
+      amountCents: deltaCents,
+      label: String(label || '').trim(),
+      payType: resolvedPayType
+    });
+    syncSubItemFromEntries(sub, monthKey);
+    syncCategoryFromSubItems(cat);
+    return true;
+  }
+
   function getCategoryMonthCardUnpaidCents(cat, monthKey) {
-    const entries = getMonthEntries(cat, monthKey);
     let unpaid = 0;
     let count = 0;
-    for (const ent of entries) {
+    const catEntries = getMonthEntries(cat, monthKey);
+    for (const ent of catEntries) {
       if (normalizeEntryPayType(ent.payType) === 'card') {
         unpaid += ent.amountCents || 0;
         count++;
+      }
+    }
+    for (const sub of getCategorySubItems(cat)) {
+      const subEntries = getSubItemMonthEntries(sub, monthKey);
+      for (const ent of subEntries) {
+        if (normalizeEntryPayType(ent.payType) === 'card') {
+          unpaid += ent.amountCents || 0;
+          count++;
+        }
       }
     }
     return { unpaidCents: unpaid, count };
@@ -217,11 +283,21 @@
           markedCents += ent.amountCents || 0;
         }
       }
+      for (const sub of getCategorySubItems(cat)) {
+        const subEntries = getSubItemMonthEntries(sub, monthKey);
+        for (const ent of subEntries) {
+          if (normalizeEntryPayType(ent.payType) === 'card') {
+            ent.payType = 'paid';
+            markedCount++;
+            markedCents += ent.amountCents || 0;
+          }
+        }
+      }
     }
     return { markedCount, markedCents };
   }
 
-  function applyDeltaToCategoryMonth(cat, monthKey, deltaCents, label = '', payType = 'card') {
+  function applyDeltaToCategoryMonth(cat, monthKey, deltaCents, label = '', payType = null) {
     if (!deltaCents || Number.isNaN(deltaCents)) return false;
     if (!cat.monthlyActualsCents) cat.monthlyActualsCents = createEmptyMonthMap();
     const entries = getMonthEntries(cat, monthKey);
@@ -234,11 +310,12 @@
         payType: 'paid'
       });
     }
+    const resolvedPayType = normalizeEntryPayType(payType ?? getCategoryDefaultPayType(cat));
     entries.push({
       id: uid('ent'),
       amountCents: deltaCents,
       label: String(label || '').trim(),
-      payType: normalizeEntryPayType(payType)
+      payType: resolvedPayType
     });
     syncCategoryFromEntries(cat, monthKey);
     return true;
@@ -259,15 +336,24 @@
       if (!displayMap.has(key)) displayMap.set(key, cleaned);
     };
 
-    // Scan current category across all 12 months in the active year
-    if (cat.monthlyEntries && typeof cat.monthlyEntries === 'object') {
+    const scanObjEntries = (obj) => {
+      if (!obj || !obj.monthlyEntries || typeof obj.monthlyEntries !== 'object') return;
       for (const mk of MONTHS) {
-        const list = cat.monthlyEntries[mk];
+        const list = obj.monthlyEntries[mk];
         if (Array.isArray(list)) {
           for (const ent of list) recordLabel(ent.label);
         }
       }
-    }
+    };
+
+    const scanCatAndSubs = (c) => {
+      scanObjEntries(c);
+      if (c && Array.isArray(c.subItems)) {
+        for (const sub of c.subItems) scanObjEntries(sub);
+      }
+    };
+
+    scanCatAndSubs(cat);
 
     // Also include stores from matching category name in any other fiscal years
     const targetNameKey = String(cat.name || '').trim().toLowerCase();
@@ -278,14 +364,7 @@
         for (const otherCat of yrObj.categories) {
           if (otherCat.id === cat.id) continue;
           if (String(otherCat.name || '').trim().toLowerCase() !== targetNameKey) continue;
-          if (otherCat.monthlyEntries && typeof otherCat.monthlyEntries === 'object') {
-            for (const mk of MONTHS) {
-              const list = otherCat.monthlyEntries[mk];
-              if (Array.isArray(list)) {
-                for (const ent of list) recordLabel(ent.label);
-              }
-            }
-          }
+          scanCatAndSubs(otherCat);
         }
       }
     }
@@ -305,10 +384,10 @@
     let updatedCount = 0;
     const targetNameKey = String(cat.name || '').trim().toLowerCase();
 
-    const scanCategory = (c) => {
-      if (!c || !c.monthlyEntries || typeof c.monthlyEntries !== 'object') return;
+    const scanObjEntries = (obj) => {
+      if (!obj || !obj.monthlyEntries || typeof obj.monthlyEntries !== 'object') return;
       for (const mk of MONTHS) {
-        const list = c.monthlyEntries[mk];
+        const list = obj.monthlyEntries[mk];
         if (!Array.isArray(list)) continue;
         for (const ent of list) {
           if (String(ent.label || '').trim().toLowerCase() === oldKey) {
@@ -316,6 +395,13 @@
             updatedCount++;
           }
         }
+      }
+    };
+
+    const scanCategory = (c) => {
+      scanObjEntries(c);
+      if (c && Array.isArray(c.subItems)) {
+        for (const sub of c.subItems) scanObjEntries(sub);
       }
     };
 
@@ -340,14 +426,13 @@
     const targetKey = String(storeNameToRemove || '').trim().toLowerCase();
     if (!targetKey) return 0;
 
-    // Also add to category-level hidden stores list so even if a user wants to hide a label without deleting receipts, or clear typo labels cleanly
     let clearedCount = 0;
     const targetNameKey = String(cat.name || '').trim().toLowerCase();
 
-    const cleanCategory = (c) => {
-      if (!c || !c.monthlyEntries || typeof c.monthlyEntries !== 'object') return;
+    const cleanObjEntries = (obj) => {
+      if (!obj || !obj.monthlyEntries || typeof obj.monthlyEntries !== 'object') return;
       for (const mk of MONTHS) {
-        const list = c.monthlyEntries[mk];
+        const list = obj.monthlyEntries[mk];
         if (!Array.isArray(list)) continue;
         for (const ent of list) {
           if (String(ent.label || '').trim().toLowerCase() === targetKey) {
@@ -355,6 +440,13 @@
             clearedCount++;
           }
         }
+      }
+    };
+
+    const cleanCategory = (c) => {
+      cleanObjEntries(c);
+      if (c && Array.isArray(c.subItems)) {
+        for (const sub of c.subItems) cleanObjEntries(sub);
       }
     };
 
@@ -1262,6 +1354,14 @@
   function resetImportWizardUI() {
     wizWorkbook = null;
     wizParsedRows = [];
+    wizImportedSheets = new Set();
+    const sheetSel = $('wizSheetSelect');
+    if (sheetSel) sheetSel.innerHTML = '';
+    const multiStatus = $('wizMultiTabStatus');
+    if (multiStatus) {
+      multiStatus.style.display = 'none';
+      multiStatus.textContent = '';
+    }
     $('wizardStage1').style.display = 'none';
     $('wizardStage2').style.display = 'none';
     $('wizardStage3').style.display = 'none';
@@ -1329,6 +1429,7 @@
       'modalMonthEntries',
       'modalYearAnalysis',
       'modalYearCompare',
+      'modalAllocatedBudget',
       'modalItemFinance',
       'modalIncomeManager',
       'modalIncomeSource',
@@ -1830,6 +1931,11 @@
     updateFiscalReviewBar();
     renderMainPageMonthSummaries(yearObj, totals);
 
+    const allocBtn = $('btnOpenAllocatedBudget');
+    if (allocBtn) {
+      allocBtn.innerHTML = `<span>💰 Allocated Budget ${escapeHtml(activeYear)}</span><span id="btnAllocatedBudgetTotal" class="alloc-btn-sub">${formatCents(totals.allocatedCatsCents)}</span>`;
+    }
+
     // Tile 1: Total Budget (Income Sources + Additional Income, or Category Allocations fallback)
     $('sumAnnualLabel').textContent = totals.hasIncomeBudget ? 'Total Budget' : 'Annual Budget';
     $('sumAnnual').textContent = formatCents(totals.effectiveAnnualBudgetCents);
@@ -2075,16 +2181,41 @@
           }
         }
 
-        // Inline editable Receipt pills directly on non-sub-item category cards
+        // Inline editable Receipt pills on ALL categories (both standalone and sub-item categories)
         let receiptPillsHtml = '';
-        if (!hasSubs) {
-          // Materialize legacy single balance if present without entry objects yet
-          if (monthEntries.length === 0 && itemPaidCents !== null && itemPaidCents !== undefined && itemPaidCents !== 0) {
-            monthEntries.push({
-              id: uid('ent'),
-              amountCents: itemPaidCents,
-              label: 'Payment'
-            });
+        {
+          const combinedReceiptItems = [];
+          if (hasSubs) {
+            for (const sub of subs) {
+              const sEntries = getSubItemMonthEntries(sub, activeMonth);
+              const sPaid = sub.monthlyActualsCents ? sub.monthlyActualsCents[activeMonth] : null;
+              if (sEntries.length === 0 && sPaid !== null && sPaid !== undefined && sPaid !== 0) {
+                sEntries.push({
+                  id: uid('ent'),
+                  amountCents: sPaid,
+                  label: 'Payment',
+                  payType: 'paid'
+                });
+              }
+              for (const ent of sEntries) {
+                combinedReceiptItems.push({ subId: sub.id, subName: sub.name, ent });
+              }
+            }
+            for (const ent of monthEntries) {
+              combinedReceiptItems.push({ subId: null, subName: '', ent });
+            }
+          } else {
+            if (monthEntries.length === 0 && itemPaidCents !== null && itemPaidCents !== undefined && itemPaidCents !== 0) {
+              monthEntries.push({
+                id: uid('ent'),
+                amountCents: itemPaidCents,
+                label: 'Payment',
+                payType: 'paid'
+              });
+            }
+            for (const ent of monthEntries) {
+              combinedReceiptItems.push({ subId: null, subName: '', ent });
+            }
           }
 
           const rememberedStores = getRememberedStoresForCategory(cat);
@@ -2114,7 +2245,8 @@
               ${storeManageBoxHtml}`
             : '';
 
-          const pillsList = monthEntries.map((ent, eIdx) => {
+          const pillsList = combinedReceiptItems.map((item, eIdx) => {
+            const ent = item.ent;
             const entLabel = (ent.label || '').trim() || `Receipt #${eIdx + 1}`;
             const entAmt = ent.amountCents || 0;
             const entPayType = normalizeEntryPayType(ent.payType);
@@ -2126,7 +2258,7 @@
 
             if (isEditingThisEnt) {
               return `
-                <div class="inline-pill-editor" data-inline-editor="entry" data-cat-id="${cat.id}" data-ent-id="${ent.id}">
+                <div class="inline-pill-editor" data-inline-editor="entry" data-cat-id="${cat.id}" data-sub-id="${item.subId || ''}" data-ent-id="${ent.id}">
                   ${storeDatalistHtml}
                   <div class="inline-pill-editor-grid">
                     <input type="text" class="inline-pill-name-inp" data-inl-ent-label list="${datalistId}" value="${escapeHtml(ent.label || '')}" placeholder="Store / receipt name" aria-label="Receipt name">
@@ -2142,27 +2274,39 @@
                   </div>
                   ${storeChipsRowHtml}
                   <div class="inline-pill-editor-actions">
-                    <button type="button" class="inline-pill-mini-btn is-save" data-inl-save-ent="${cat.id}" data-ent-id="${ent.id}">✓ Save</button>
+                    <button type="button" class="inline-pill-mini-btn is-save" data-inl-save-ent="${cat.id}" data-sub-id="${item.subId || ''}" data-ent-id="${ent.id}">✓ Save</button>
                     <button type="button" class="inline-pill-mini-btn" data-inl-cancel>Cancel</button>
-                    <button type="button" class="inline-pill-mini-btn is-del" data-inl-del-ent="${cat.id}" data-ent-id="${ent.id}" style="margin-left:auto;" title="Delete receipt">🗑</button>
+                    <button type="button" class="inline-pill-mini-btn is-del" data-inl-del-ent="${cat.id}" data-sub-id="${item.subId || ''}" data-ent-id="${ent.id}" style="margin-left:auto;" title="Delete receipt">🗑</button>
                   </div>
                 </div>`;
             }
 
             const pillStateCls = isCardUnpaid ? 'is-card-unpaid' : 'is-paid';
             const pillIcon = isCardUnpaid ? '💳 ' : '✓ ';
+            const subTagHtml = item.subName ? `<span class="receipt-sub-tag">${escapeHtml(item.subName)}</span> ` : '';
             const pillHint = isCardUnpaid ? 'Credit Card charge (unpaid) — tap to edit or mark paid' : 'Paid — tap to edit inline';
-            return `<button type="button" class="inline-pill-btn ${pillStateCls} num" data-edit-ent-pill="${cat.id}" data-ent-id="${ent.id}" title="${pillHint}">${pillIcon}${escapeHtml(entLabel)}: ${formatCents(entAmt)} ✎</button>`;
+            return `<button type="button" class="inline-pill-btn ${pillStateCls} num" data-edit-ent-pill="${cat.id}" data-sub-id="${item.subId || ''}" data-ent-id="${ent.id}" title="${pillHint}">${pillIcon}${subTagHtml}${escapeHtml(entLabel)}: ${formatCents(entAmt)} ✎</button>`;
           }).join('');
 
           const isAddingNewEnt = activeInlinePill
             && activeInlinePill.kind === 'new-entry'
             && activeInlinePill.catId === cat.id;
 
+          const defPay = getCategoryDefaultPayType(cat);
+          const defIsCard = defPay === 'card';
+          const subSelectHtml = hasSubs
+            ? `<div class="form-field" style="margin-bottom:0;">
+                <select data-inl-newent-sub aria-label="Select sub-item for receipt">
+                  ${subs.map((s) => `<option value="${escapeHtml(s.id)}"${(activeInlinePill && activeInlinePill.subId === s.id) ? ' selected' : ''}>Sub-Item: ${escapeHtml(s.name)}</option>`).join('')}
+                </select>
+              </div>`
+            : '';
+
           const addEntInlineHtml = isAddingNewEnt
             ? `
               <div class="inline-pill-editor" data-inline-editor="new-entry" data-cat-id="${cat.id}">
                 ${storeDatalistHtml}
+                ${subSelectHtml}
                 <div class="inline-pill-editor-grid">
                   <input type="text" class="inline-pill-name-inp" data-inl-newent-label list="${datalistId}" placeholder="Store / receipt name" aria-label="New receipt name">
                   <div class="inline-pill-amt-wrap">
@@ -2171,9 +2315,9 @@
                   </div>
                 </div>
                 <div class="pay-type-toggle-row" data-paytype-group>
-                  <input type="hidden" data-inl-newent-paytype value="card">
-                  <button type="button" class="pay-type-pill active-card" data-set-paytype="card">💳 Credit Card (Unpaid)</button>
-                  <button type="button" class="pay-type-pill" data-set-paytype="paid">✓ Paid (Cash/Bank)</button>
+                  <input type="hidden" data-inl-newent-paytype value="${defPay}">
+                  <button type="button" class="pay-type-pill${defIsCard ? ' active-card' : ''}" data-set-paytype="card">💳 Credit Card (Unpaid)</button>
+                  <button type="button" class="pay-type-pill${!defIsCard ? ' active-paid' : ''}" data-set-paytype="paid">✓ Paid (Cash/Bank)</button>
                 </div>
                 ${storeChipsRowHtml}
                 <div class="inline-pill-editor-actions">
@@ -2183,11 +2327,7 @@
               </div>`
             : `<button type="button" class="inline-pill-btn is-add-pill" data-open-new-ent-pill="${cat.id}">+ Receipt</button>`;
 
-          if (pillsList || isAddingNewEnt) {
-            receiptPillsHtml = `<div class="inline-pills-wrap">${pillsList}${addEntInlineHtml}</div>`;
-          } else {
-            receiptPillsHtml = `<div class="inline-pills-wrap">${addEntInlineHtml}</div>`;
-          }
+          receiptPillsHtml = `<div class="inline-pills-wrap">${pillsList}${addEntInlineHtml}</div>`;
         }
 
         let drawerHtml = '';
@@ -2215,6 +2355,7 @@
             </div>`;
         }
 
+        const ccCatForSub = hasSubs ? getCategoryMonthCardUnpaidCents(cat, activeMonth) : { unpaidCents: 0, count: 0 };
         const entryControlsHtml = hasSubs
           ? `
             <div class="month-entry-row">
@@ -2224,8 +2365,10 @@
               </div>
               <button type="button" class="icon-btn${hasOverdueSub ? ' is-overdue' : ''}" data-open-subitems="${cat.id}" title="Full sub-item schedule & settings">${subBtnLabel}</button>
             </div>
+            ${ccCatForSub.count > 0 ? `<div class="subitem-hint"><span>💳 Credit Card Unpaid in ${MONTH_SHORT[mIdx]}: <strong class="num">${formatCents(ccCatForSub.unpaidCents)}</strong> (${ccCatForSub.count} ${ccCatForSub.count === 1 ? 'receipt' : 'receipts'})</span></div>` : ''}
             ${unpaidSubsDueCents > 0 ? `<div class="subitem-hint"><span>Unpaid Amount Due across sub-items: <strong class="num">${formatCents(unpaidSubsDueCents)}</strong></span></div>` : ''}
-            <div class="inline-pills-wrap">${subChipsPreview}${addSubInlineHtml}</div>`
+            <div class="inline-pills-wrap">${subChipsPreview}${addSubInlineHtml}</div>
+            ${receiptPillsHtml}`
           : `
             <div class="cat-current-total-row">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
@@ -2825,6 +2968,7 @@
             billMonth: normalizeBillMonth(r.sourceCat.billMonth),
             dueDay: normalizeDueDay(r.sourceCat.dueDay),
             rollover: r.rollover,
+            defaultPayType: getCategoryDefaultPayType(r.sourceCat),
             financePlan: r.sourceCat.financePlan ? { ...r.sourceCat.financePlan } : undefined,
             monthlyDueCents: createEmptyMonthMap(),
             monthlyActualsCents: createEmptyMonthMap(),
@@ -2863,6 +3007,7 @@
           billMonth: normalizeBillMonth(r.sourceCat.billMonth),
           dueDay: normalizeDueDay(r.sourceCat.dueDay),
           rollover: r.rollover,
+          defaultPayType: getCategoryDefaultPayType(r.sourceCat),
           financePlan: r.sourceCat.financePlan ? { ...r.sourceCat.financePlan } : undefined,
           monthlyDueCents: createEmptyMonthMap(),
           monthlyActualsCents: createEmptyMonthMap(),
@@ -3572,6 +3717,33 @@
               </div>
               <span>YTD Paid (${MONTH_SHORT[mIdx]}): ${formatCents(stats.ytd)}</span>
             </div>
+            ${(() => {
+              const sEntries = getSubItemMonthEntries(sub, activeMonth);
+              const defPay = getCategoryDefaultPayType(cat);
+              const defIsCard = defPay === 'card';
+              const sPills = sEntries.map((ent, eIdx) => {
+                const eLbl = (ent.label || '').trim() || `Receipt #${eIdx + 1}`;
+                const eCard = normalizeEntryPayType(ent.payType) === 'card';
+                return `<span class="inline-pill-btn ${eCard ? 'is-card-unpaid' : 'is-paid'} num" style="cursor:default;">${eCard ? '💳' : '✓'} ${escapeHtml(eLbl)}: ${formatCents(ent.amountCents || 0)} <button type="button" data-submodal-toggle-ent="${sub.id}" data-ent-id="${ent.id}" title="Toggle Paid vs Credit Card" style="border:none;background:transparent;cursor:pointer;font-weight:800;padding:0 2px;color:inherit;">⇄</button><button type="button" data-submodal-del-ent="${sub.id}" data-ent-id="${ent.id}" title="Remove receipt" style="border:none;background:transparent;cursor:pointer;font-weight:800;padding:0 2px;color:inherit;">✕</button></span>`;
+              }).join('');
+              return `
+                <div class="subitem-receipts-box">
+                  ${sPills ? `<div class="inline-pills-wrap" style="margin-top:0;">${sPills}</div>` : ''}
+                  <div class="subitem-receipt-add-grid">
+                    <input type="text" data-submodal-ent-label="${sub.id}" placeholder="Receipt store / note">
+                    <div class="subitem-amt-wrap">
+                      <span class="entry-prefix" style="left:8px;">$</span>
+                      <input type="text" class="subitem-amt-input num" inputmode="decimal" data-submodal-ent-amt="${sub.id}" placeholder="Amount">
+                    </div>
+                    <button type="button" class="btn-quick-add" style="min-height:36px;padding:0 10px;font-size:12px;" data-submodal-add-ent="${sub.id}">+ Receipt</button>
+                  </div>
+                  <div class="pay-type-toggle-row" data-paytype-group>
+                    <input type="hidden" data-submodal-ent-paytype="${sub.id}" value="${defPay}">
+                    <button type="button" class="pay-type-pill${defIsCard ? ' active-card' : ''}" data-set-paytype="card">💳 Credit Card (Unpaid)</button>
+                    <button type="button" class="pay-type-pill${!defIsCard ? ' active-paid' : ''}" data-set-paytype="paid">✓ Paid (Cash/Bank)</button>
+                  </div>
+                </div>`;
+            })()}
           </div>`;
       })
       .join('');
@@ -3859,16 +4031,35 @@
     return new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8;' });
   }
 
+  function refreshWizardSheetOptions() {
+    if (!wizWorkbook || !Array.isArray(wizWorkbook.sheetNames)) return;
+    const sel = $('wizSheetSelect');
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = wizWorkbook.sheetNames
+      .map((n) => {
+        const prefix = wizImportedSheets.has(n) ? '✓ ' : '';
+        return `<option value="${escapeHtml(n)}">${prefix}${escapeHtml(n)}</option>`;
+      })
+      .join('');
+    if (prev && wizWorkbook.sheetNames.includes(prev)) {
+      sel.value = prev;
+    }
+  }
+
   function initWizardWithWorkbook(wb) {
     wizWorkbook = wb;
+    wizImportedSheets = new Set();
+    const multiStatus = $('wizMultiTabStatus');
+    if (multiStatus) {
+      multiStatus.style.display = 'none';
+      multiStatus.textContent = '';
+    }
     if (!wb || !wb.sheetNames || wb.sheetNames.length === 0) {
       showToast('No readable sheets found in file.');
       return;
     }
-    const sel = $('wizSheetSelect');
-    sel.innerHTML = wb.sheetNames
-      .map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`)
-      .join('');
+    refreshWizardSheetOptions();
     $('wizardStage1').style.display = 'block';
     onWizardSheetSelected();
   }
@@ -4551,6 +4742,10 @@
         }
       }
 
+      const importedSheet = $('wizSheetSelect').value;
+      if (importedSheet) wizImportedSheets.add(importedSheet);
+      refreshWizardSheetOptions();
+
       activeYear = targetYear;
       const curYrStr = String(new Date().getFullYear());
       if (parseInt(targetYear, 10) < parseInt(curYrStr, 10)) {
@@ -4558,10 +4753,15 @@
       }
       await persistState();
       renderAll();
-      switchView('view-budget');
       const parts = [`${added} added`];
       if (updated > 0) parts.push(`${updated} updated`);
       if (skipped > 0) parts.push(`${skipped} skipped`);
+      const totalTabs = wizWorkbook && wizWorkbook.sheetNames ? wizWorkbook.sheetNames.length : 1;
+      const multiStatus = $('wizMultiTabStatus');
+      if (multiStatus) {
+        multiStatus.style.display = 'block';
+        multiStatus.innerHTML = `<strong>✓ Merged "${escapeHtml(importedSheet)}" into ${escapeHtml(targetYear)}</strong> (${parts.join(', ')}) — ${wizImportedSheets.size} of ${totalTabs} tab${totalTabs === 1 ? '' : 's'} imported. Select another tab in Stage 1 above to continue, or tap <strong>✓ Done / Clear Preview</strong> when finished.`;
+      }
       showToast(`Merged into ${targetYear}: ${parts.join(', ')}`);
       return;
     }
@@ -4605,6 +4805,10 @@
       });
     }
 
+    const importedSheet = $('wizSheetSelect').value;
+    if (importedSheet) wizImportedSheets.add(importedSheet);
+    refreshWizardSheetOptions();
+
     activeYear = targetYear;
     const curYrStr = String(new Date().getFullYear());
     if (parseInt(targetYear, 10) < parseInt(curYrStr, 10)) {
@@ -4615,10 +4819,15 @@
 
     await persistState();
     renderAll();
-    switchView('view-budget');
     const summaryBits = [`${yearObj.categories.length} categories`];
     if (selectedIncomes.length > 0) summaryBits.push(`${selectedIncomes.length} income sources`);
     if (selectedExtras.length > 0) summaryBits.push(`${selectedExtras.length} extra income`);
+    const totalTabs = wizWorkbook && wizWorkbook.sheetNames ? wizWorkbook.sheetNames.length : 1;
+    const multiStatus = $('wizMultiTabStatus');
+    if (multiStatus) {
+      multiStatus.style.display = 'block';
+      multiStatus.innerHTML = `<strong>✓ Imported "${escapeHtml(importedSheet)}" into ${escapeHtml(targetYear)}</strong> (${summaryBits.join(', ')}) — ${wizImportedSheets.size} of ${totalTabs} tab${totalTabs === 1 ? '' : 's'} imported. Select another tab in Stage 1 above to continue, or tap <strong>✓ Done / Clear Preview</strong> when finished.`;
+    }
     showToast(`Imported ${summaryBits.join(', ')} into ${targetYear}`);
   }
 
@@ -4664,9 +4873,123 @@
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
+  // ---- Allocated Budget [Year] Quick-Edit Modal ----
+  function updateAllocatedBudgetSummaryTiles() {
+    const yearObj = ensureYearObj(activeYear);
+    const totals = getYearBudgetTotals(yearObj, activeMonth);
+    let draftAllocCents = 0;
+    for (const c of (yearObj.categories || [])) {
+      if (isLoanCategory(c)) {
+        draftAllocCents += (c.annualBudgetCents || 0);
+      } else if (allocDraftCentsMap.has(c.id)) {
+        draftAllocCents += allocDraftCentsMap.get(c.id);
+      } else {
+        draftAllocCents += (c.annualBudgetCents || 0);
+      }
+    }
+
+    $('allocModalTitle').textContent = `💰 Allocated Budget ${activeYear}`;
+    $('allocModalYearLabel').textContent = activeYear;
+    $('allocAllocatedTotalVal').textContent = formatCents(draftAllocCents);
+    $('allocAllocatedMonthlySub').textContent = `${formatCents(Math.round(draftAllocCents / 12))} / mo`;
+
+    if (totals.hasIncomeBudget) {
+      $('allocTotalBudgetLabel').textContent = `${activeYear} Income Budget`;
+      $('allocTotalBudgetVal').textContent = formatCents(totals.totalIncomeBudgetCents);
+      $('allocTotalBudgetSub').textContent = 'Base + Extra Income';
+      const diff = totals.totalIncomeBudgetCents - draftAllocCents;
+      const remEl = $('allocRemainingVal');
+      remEl.textContent = formatCents(Math.abs(diff));
+      remEl.className = `v num ${diff >= 0 ? 'text-good' : 'text-bad'}`;
+      $('allocRemainingSub').textContent = diff >= 0 ? 'Unallocated buffer' : 'Over income budget';
+    } else {
+      const priorAlloc = totals.allocatedCatsCents;
+      $('allocTotalBudgetLabel').textContent = 'Prior Allocations';
+      $('allocTotalBudgetVal').textContent = formatCents(priorAlloc);
+      $('allocTotalBudgetSub').textContent = 'Before edits';
+      const delta = draftAllocCents - priorAlloc;
+      const remEl = $('allocRemainingVal');
+      remEl.textContent = formatCents(delta, true);
+      remEl.className = `v num ${delta > 0 ? 'text-warn' : delta < 0 ? 'text-good' : ''}`;
+      $('allocRemainingSub').textContent = 'Net change';
+    }
+  }
+
+  function renderAllocatedBudgetModal() {
+    const yearObj = ensureYearObj(activeYear);
+    const cats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    updateAllocatedBudgetSummaryTiles();
+
+    const listEl = $('allocModalCatList');
+    if (cats.length === 0) {
+      listEl.innerHTML = `<div class="empty-state">No budget categories in ${escapeHtml(activeYear)} yet. Tap <strong>+ Category</strong> on the main page to add categories.</div>`;
+      return;
+    }
+
+    const groups = new Map();
+    for (const cat of cats) {
+      const g = (cat.group || 'General').trim() || 'General';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(cat);
+    }
+
+    let html = '';
+    for (const [groupName, groupCats] of groups.entries()) {
+      html += `<div class="group-heading" style="margin-top:6px;"><span>${escapeHtml(groupName)}</span></div>`;
+      for (const cat of groupCats) {
+        const curCents = allocDraftCentsMap.has(cat.id) ? allocDraftCentsMap.get(cat.id) : (cat.annualBudgetCents || 0);
+        const moCents = Math.round(curCents / 12);
+        const valStr = (curCents / 100).toFixed(2);
+        html += `
+          <div class="analysis-cat-card" data-alloc-row="${cat.id}">
+            <div class="analysis-cat-top">
+              <div>
+                <div class="analysis-cat-title">
+                  <span>${escapeHtml(cat.name)}</span>
+                  ${cat.rollover ? '<span class="badge-mini">Rollover</span>' : ''}
+                </div>
+                <div class="analysis-cat-stats num" data-alloc-mo-sub="${cat.id}">Monthly target: ${formatCents(moCents)} / mo</div>
+              </div>
+              <div class="alloc-step-group">
+                <button type="button" class="alloc-step-btn is-minus num" data-alloc-step="-5000" data-alloc-cat="${cat.id}">−$50</button>
+                <button type="button" class="alloc-step-btn is-minus num" data-alloc-step="-1000" data-alloc-cat="${cat.id}">−$10</button>
+                <button type="button" class="alloc-step-btn is-plus num" data-alloc-step="1000" data-alloc-cat="${cat.id}">+$10</button>
+                <button type="button" class="alloc-step-btn is-plus num" data-alloc-step="5000" data-alloc-cat="${cat.id}">+$50</button>
+              </div>
+            </div>
+            <div class="analysis-cat-edit-row">
+              <span style="font-size:12px; font-weight:700; color:var(--text-muted);">Annual Allocation:</span>
+              <div class="analysis-amt-wrap">
+                <span class="entry-prefix">$</span>
+                <input type="text" class="num" inputmode="decimal" data-alloc-input="${cat.id}" value="${escapeHtml(valStr)}" aria-label="${escapeHtml(cat.name)} annual allocation">
+              </div>
+            </div>
+          </div>`;
+      }
+    }
+    listEl.innerHTML = html;
+  }
+
+  function openAllocatedBudgetModal() {
+    const yearObj = ensureYearObj(activeYear);
+    allocDraftCentsMap = new Map();
+    for (const cat of (yearObj.categories || [])) {
+      if (!isLoanCategory(cat)) {
+        allocDraftCentsMap.set(cat.id, cat.annualBudgetCents || 0);
+      }
+    }
+    renderAllocatedBudgetModal();
+    $('modalAllocatedBudget').classList.add('open');
+  }
+
+
   let lastMainView = 'view-budget';
 
   function switchView(viewId) {
+    const wasSettingsOpen = $('view-settings') && $('view-settings').classList.contains('active');
+    if (wasSettingsOpen && viewId !== 'view-settings') {
+      resetImportWizardUI();
+    }
     document.querySelectorAll('.view-section').forEach((s) => s.classList.remove('active'));
     document.querySelectorAll('.nav-item').forEach((b) => b.classList.remove('active'));
     const target = $(viewId);
@@ -5382,6 +5705,7 @@
         activeInlinePill = {
           kind: 'entry',
           catId: editEntPill.dataset.editEntPill,
+          subId: editEntPill.dataset.subId || null,
           itemId: editEntPill.dataset.entId
         };
         renderBudgetView();
@@ -5394,9 +5718,12 @@
 
       const newEntPillBtn = e.target.closest('[data-open-new-ent-pill]');
       if (newEntPillBtn) {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === newEntPillBtn.dataset.openNewEntPill);
+        const firstSub = cat && Array.isArray(cat.subItems) && cat.subItems.length > 0 ? cat.subItems[0].id : null;
         activeInlinePill = {
           kind: 'new-entry',
           catId: newEntPillBtn.dataset.openNewEntPill,
+          subId: newEntPillBtn.dataset.subId || firstSub,
           itemId: null
         };
         renderBudgetView();
@@ -5428,7 +5755,9 @@
         const cat = ensureYearObj(activeYear).categories.find((c) => c.id === saveEntBtn.dataset.inlSaveEnt);
         if (!cat) return;
         const editor = saveEntBtn.closest('[data-inline-editor="entry"]');
-        const entries = getMonthEntries(cat, activeMonth);
+        const subId = (saveEntBtn.dataset.subId || (editor && editor.dataset.subId) || '').trim();
+        const sub = subId ? getCategorySubItems(cat).find((s) => s.id === subId) : null;
+        const entries = sub ? getSubItemMonthEntries(sub, activeMonth) : getMonthEntries(cat, activeMonth);
         const ent = entries.find((x) => x.id === saveEntBtn.dataset.entId);
         if (!ent || !editor) return;
         const newLabel = editor.querySelector('[data-inl-ent-label]').value.trim();
@@ -5442,7 +5771,12 @@
         ent.label = newLabel;
         ent.amountCents = parsed.cents;
         if (payTypeInp) ent.payType = normalizeEntryPayType(payTypeInp.value);
-        syncCategoryFromEntries(cat, activeMonth);
+        if (sub) {
+          syncSubItemFromEntries(sub, activeMonth);
+          syncCategoryFromSubItems(cat);
+        } else {
+          syncCategoryFromEntries(cat, activeMonth);
+        }
         activeInlinePill = null;
         await persistState();
         renderBudgetView();
@@ -5466,14 +5800,21 @@
           return;
         }
         const payTypeInp = editor.querySelector('[data-inl-newent-paytype]');
-        const chosenPayType = payTypeInp ? normalizeEntryPayType(payTypeInp.value) : 'card';
-        applyDeltaToCategoryMonth(cat, activeMonth, parsed.cents, label, chosenPayType);
+        const chosenPayType = payTypeInp ? normalizeEntryPayType(payTypeInp.value) : getCategoryDefaultPayType(cat);
+        const subSel = editor.querySelector('[data-inl-newent-sub]');
+        const targetSubId = subSel ? subSel.value : '';
+        const targetSub = targetSubId ? getCategorySubItems(cat).find((s) => s.id === targetSubId) : null;
+        if (targetSub) {
+          applyDeltaToSubItemMonth(cat, targetSub, activeMonth, parsed.cents, label, chosenPayType);
+        } else {
+          applyDeltaToCategoryMonth(cat, activeMonth, parsed.cents, label, chosenPayType);
+        }
         activeInlinePill = null;
         await persistState();
         renderBudgetView();
         renderIraView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
-        showToast(`Added ${label || 'receipt'} (${chosenPayType === 'card' ? 'Credit Card - Unpaid' : 'Paid'}): ${formatCents(parsed.cents)}`);
+        showToast(`Added ${label || 'receipt'}${targetSub ? ` (${targetSub.name})` : ''} (${chosenPayType === 'card' ? 'Credit Card - Unpaid' : 'Paid'}): ${formatCents(parsed.cents)}`);
         return;
       }
 
@@ -5481,9 +5822,19 @@
       if (delEntInlineBtn) {
         const cat = ensureYearObj(activeYear).categories.find((c) => c.id === delEntInlineBtn.dataset.inlDelEnt);
         if (!cat) return;
-        const entries = getMonthEntries(cat, activeMonth);
-        cat.monthlyEntries[activeMonth] = entries.filter((x) => x.id !== delEntInlineBtn.dataset.entId);
-        syncCategoryFromEntries(cat, activeMonth);
+        const editor = delEntInlineBtn.closest('[data-inline-editor="entry"]');
+        const subId = (delEntInlineBtn.dataset.subId || (editor && editor.dataset.subId) || '').trim();
+        const sub = subId ? getCategorySubItems(cat).find((s) => s.id === subId) : null;
+        if (sub) {
+          const sEntries = getSubItemMonthEntries(sub, activeMonth);
+          sub.monthlyEntries[activeMonth] = sEntries.filter((x) => x.id !== delEntInlineBtn.dataset.entId);
+          syncSubItemFromEntries(sub, activeMonth);
+          syncCategoryFromSubItems(cat);
+        } else {
+          const entries = getMonthEntries(cat, activeMonth);
+          cat.monthlyEntries[activeMonth] = entries.filter((x) => x.id !== delEntInlineBtn.dataset.entId);
+          syncCategoryFromEntries(cat, activeMonth);
+        }
         activeInlinePill = null;
         await persistState();
         renderBudgetView();
@@ -5755,6 +6106,7 @@
           setCategoryModalMode('finance');
         } else {
           const cFreq = normalizeFrequency(cat.frequency);
+          $('catDefaultPayTypeInput').value = getCategoryDefaultPayType(cat);
           $('catPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
           $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
           $('catFreqInput').value = cFreq;
@@ -6336,6 +6688,85 @@
     });
 
     $('subItemsListContainer').addEventListener('click', async (e) => {
+      const togglePayBtn = e.target.closest('[data-set-paytype]');
+      if (togglePayBtn) {
+        const group = togglePayBtn.closest('[data-paytype-group]');
+        if (!group) return;
+        const chosen = togglePayBtn.dataset.setPaytype === 'card' ? 'card' : 'paid';
+        const hiddenInp = group.querySelector('input[type="hidden"]');
+        if (hiddenInp) hiddenInp.value = chosen;
+        group.querySelectorAll('[data-set-paytype]').forEach((btn) => {
+          btn.classList.remove('active-card', 'active-paid');
+          if (btn.dataset.setPaytype === chosen) {
+            btn.classList.add(chosen === 'card' ? 'active-card' : 'active-paid');
+          }
+        });
+        return;
+      }
+
+      const subModalAddEntBtn = e.target.closest('[data-submodal-add-ent]');
+      if (subModalAddEntBtn) {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
+        if (!cat) return;
+        const subId = subModalAddEntBtn.dataset.submodalAddEnt;
+        const sub = getCategorySubItems(cat).find((s) => s.id === subId);
+        if (!sub) return;
+        const row = subModalAddEntBtn.closest('.subitem-receipts-box');
+        const lblInp = row ? row.querySelector(`[data-submodal-ent-label="${subId}"]`) : null;
+        const amtInp = row ? row.querySelector(`[data-submodal-ent-amt="${subId}"]`) : null;
+        const payInp = row ? row.querySelector(`[data-submodal-ent-paytype="${subId}"]`) : null;
+        const parsed = parseMathExpressionToCents(amtInp ? amtInp.value : '');
+        if (parsed.error || parsed.cents === null || parsed.cents === 0) {
+          showToast(parsed.error || 'Enter a non-zero receipt amount.');
+          return;
+        }
+        const chosenPay = payInp ? normalizeEntryPayType(payInp.value) : getCategoryDefaultPayType(cat);
+        applyDeltaToSubItemMonth(cat, sub, activeMonth, parsed.cents, lblInp ? lblInp.value : '', chosenPay);
+        await persistState();
+        renderSubItemsModal(cat);
+        renderBudgetView();
+        renderIraView();
+        if ($('view-charts').classList.contains('active')) renderChartsView();
+        showToast(`Added receipt to ${sub.name}: ${formatCents(parsed.cents)}`);
+        return;
+      }
+
+      const subModalToggleEntBtn = e.target.closest('[data-submodal-toggle-ent]');
+      if (subModalToggleEntBtn) {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
+        if (!cat) return;
+        const sub = getCategorySubItems(cat).find((s) => s.id === subModalToggleEntBtn.dataset.submodalToggleEnt);
+        if (!sub) return;
+        const entries = getSubItemMonthEntries(sub, activeMonth);
+        const ent = entries.find((x) => x.id === subModalToggleEntBtn.dataset.entId);
+        if (!ent) return;
+        ent.payType = normalizeEntryPayType(ent.payType) === 'card' ? 'paid' : 'card';
+        await persistState();
+        renderSubItemsModal(cat);
+        renderBudgetView();
+        showToast(`Marked receipt ${ent.payType === 'card' ? 'Credit Card (Unpaid)' : 'Paid (Cash/Bank)'}`);
+        return;
+      }
+
+      const subModalDelEntBtn = e.target.closest('[data-submodal-del-ent]');
+      if (subModalDelEntBtn) {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
+        if (!cat) return;
+        const sub = getCategorySubItems(cat).find((s) => s.id === subModalDelEntBtn.dataset.submodalDelEnt);
+        if (!sub) return;
+        const entries = getSubItemMonthEntries(sub, activeMonth);
+        sub.monthlyEntries[activeMonth] = entries.filter((x) => x.id !== subModalDelEntBtn.dataset.entId);
+        syncSubItemFromEntries(sub, activeMonth);
+        syncCategoryFromSubItems(cat);
+        await persistState();
+        renderSubItemsModal(cat);
+        renderBudgetView();
+        renderIraView();
+        if ($('view-charts').classList.contains('active')) renderChartsView();
+        showToast('Receipt removed');
+        return;
+      }
+
       const payDueBtn = e.target.closest('[data-sub-pay-due]');
       if (payDueBtn) {
         const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
@@ -6454,6 +6885,7 @@
       $('catGroupInput').value = defaultMode === 'finance' ? 'Loans & 0% Financing' : 'Essential Living';
       $('catNameInput').value = '';
       $('catAnnualInput').value = '';
+      $('catDefaultPayTypeInput').value = 'card';
       $('catPayMethodInput').value = 'manual';
       $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(null, activeYear, activeMonth);
       $('catFreqInput').value = 'monthly';
@@ -6638,6 +7070,7 @@
 
       // Standard Budget Category
       const annualCents = XlsxEngine.parseCurrencyToCents($('catAnnualInput').value);
+      const defaultPayType = normalizeEntryPayType($('catDefaultPayTypeInput').value);
       const payMethod = normalizePaymentMethod($('catPayMethodInput').value);
       const dueDay = normalizeDueDay($('catDueDayInput').value);
       const frequency = normalizeFrequency($('catFreqInput').value);
@@ -6655,6 +7088,7 @@
           cat.group = group;
           cat.name = name;
           cat.annualBudgetCents = annualCents;
+          cat.defaultPayType = defaultPayType;
           cat.paymentMethod = payMethod;
           cat.frequency = frequency;
           cat.billMonth = billMonth;
@@ -6667,6 +7101,7 @@
           name,
           group,
           annualBudgetCents: annualCents,
+          defaultPayType,
           paymentMethod: payMethod,
           frequency,
           billMonth,
@@ -6839,7 +7274,60 @@
       $('wizDuplicateWrap').style.display = e.target.checked ? 'block' : 'none';
     });
     $('btnConfirmImport').addEventListener('click', confirmWizardImport);
+    $('btnDoneImport').addEventListener('click', () => {
+      resetImportWizardUI();
+      showToast('Import preview cleared');
+    });
     $('btnCancelImport').addEventListener('click', resetImportWizardUI);
+
+    // ---- Allocated Budget [Year] Quick-Edit Modal Events ----
+    $('btnOpenAllocatedBudget').addEventListener('click', openAllocatedBudgetModal);
+    $('btnCloseAllocatedBudget').addEventListener('click', () => {
+      $('modalAllocatedBudget').classList.remove('open');
+    });
+    $('allocModalCatList').addEventListener('click', (e) => {
+      const stepBtn = e.target.closest('[data-alloc-step]');
+      if (!stepBtn) return;
+      const catId = stepBtn.dataset.allocCat;
+      const stepCents = parseInt(stepBtn.dataset.allocStep, 10) || 0;
+      const cur = allocDraftCentsMap.has(catId) ? allocDraftCentsMap.get(catId) : 0;
+      const next = Math.max(0, cur + stepCents);
+      allocDraftCentsMap.set(catId, next);
+      const inp = $('allocModalCatList').querySelector(`input[data-alloc-input="${catId}"]`);
+      if (inp) inp.value = (next / 100).toFixed(2);
+      const subEl = $('allocModalCatList').querySelector(`[data-alloc-mo-sub="${catId}"]`);
+      if (subEl) subEl.textContent = `Monthly target: ${formatCents(Math.round(next / 12))} / mo`;
+      updateAllocatedBudgetSummaryTiles();
+    });
+    $('allocModalCatList').addEventListener('change', (e) => {
+      const inp = e.target.closest('input[data-alloc-input]');
+      if (!inp) return;
+      const catId = inp.dataset.allocInput;
+      const parsed = parseMathExpressionToCents(inp.value);
+      if (parsed.error || parsed.cents === null || parsed.cents < 0) {
+        showToast(parsed.error || 'Enter a valid non-negative dollar amount.');
+        const prev = allocDraftCentsMap.get(catId) || 0;
+        inp.value = (prev / 100).toFixed(2);
+        return;
+      }
+      allocDraftCentsMap.set(catId, parsed.cents);
+      inp.value = (parsed.cents / 100).toFixed(2);
+      const subEl = $('allocModalCatList').querySelector(`[data-alloc-mo-sub="${catId}"]`);
+      if (subEl) subEl.textContent = `Monthly target: ${formatCents(Math.round(parsed.cents / 12))} / mo`;
+      updateAllocatedBudgetSummaryTiles();
+    });
+    $('btnSaveAllocatedBudget').addEventListener('click', async () => {
+      const yearObj = ensureYearObj(activeYear);
+      for (const cat of (yearObj.categories || [])) {
+        if (!isLoanCategory(cat) && allocDraftCentsMap.has(cat.id)) {
+          cat.annualBudgetCents = allocDraftCentsMap.get(cat.id);
+        }
+      }
+      $('modalAllocatedBudget').classList.remove('open');
+      await persistState();
+      renderAll();
+      showToast(`Saved ${activeYear} category allocations`);
+    });
 
     // ---- Vault: Encrypted-Only .vault.json Export & Import ----
     $('btnExportEncJson').addEventListener('click', () => {
@@ -7008,6 +7496,7 @@
           billMonth: normalizeBillMonth(c.billMonth),
           dueDay: normalizeDueDay(c.dueDay),
           rollover: Boolean(c.rollover),
+          defaultPayType: getCategoryDefaultPayType(c),
           financePlan: c.financePlan ? { ...c.financePlan } : undefined,
           monthlyDueCents: createEmptyMonthMap(),
           monthlyActualsCents: createEmptyMonthMap(),

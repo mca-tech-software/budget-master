@@ -1,4 +1,4 @@
-/* Budget Master v25 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v26 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -2980,4 +2980,132 @@ table.audit-table tr.excluded-row {
   background: var(--warn-bg);
   color: var(--warn);
   border: 1px solid rgba(217, 119, 6, 0.35);
+}
+
+
+/* Budget Master v26 Enhancements */
+.view-cats-cta-row.is-top {
+  margin-top: 10px;
+  margin-bottom: 0;
+  justify-content: flex-start;
+}
+
+.view-cats-pill-btn.is-compact {
+  width: auto;
+  min-height: 34px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  gap: 6px;
+}
+
+.allocated-budget-cta-row {
+  margin-top: 10px;
+  display: flex;
+  justify-content: center;
+}
+
+.allocated-budget-pill-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--primary);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.allocated-budget-pill-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.allocated-budget-pill-btn:active {
+  transform: scale(0.985);
+}
+
+.allocated-budget-pill-btn .alloc-btn-sub {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.alloc-step-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.alloc-step-btn {
+  min-height: 34px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.alloc-step-btn.is-plus {
+  border-color: rgba(5, 150, 105, 0.35);
+  color: var(--good);
+  background: var(--good-bg);
+}
+
+.alloc-step-btn.is-minus {
+  border-color: rgba(220, 38, 38, 0.3);
+  color: var(--bad);
+  background: var(--bad-bg);
+}
+
+.alloc-step-btn:active {
+  transform: scale(0.96);
+}
+
+.receipt-sub-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  opacity: 0.85;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="dark"] .receipt-sub-tag {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.subitem-receipts-box {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.subitem-receipt-add-grid {
+  display: grid;
+  grid-template-columns: 1fr 104px auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.subitem-receipt-add-grid input {
+  min-height: 36px !important;
+  padding: 5px 8px !important;
+  font-size: 13px !important;
+  background: var(--surface) !important;
 }
