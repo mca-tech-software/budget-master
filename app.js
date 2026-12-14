@@ -1,5 +1,5 @@
 /**
- * Budget Master v27 — Main Application Controller
+ * Budget Master v29 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '27';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '29';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -1206,10 +1206,10 @@
     const monthlyVariance = hasMonthActual ? monthlyTarget - monthActual : null;
     const rollForwardVariance = hasMonthActual ? availableMonthAllowance - monthActual : null;
     const ytdVariance = ytdTarget - ytdActual;
-    const remainingAnnual = annual - totalYearActual;
+    const remainingAnnual = annual - ytdActual;
     const monthsLeft = 12 - mNum;
     const adjustedMonthlyAllowance = monthsLeft > 0 ? Math.round(remainingAnnual / monthsLeft) : null;
-    const pctUsed = annual > 0 ? (totalYearActual / annual) * 100 : 0;
+    const pctUsed = annual > 0 ? (ytdActual / annual) * 100 : 0;
 
     const isFlexible = Boolean(cat.flexiblePacing);
     const isAnnualOver = remainingAnnual < 0;
@@ -1269,7 +1269,7 @@
       ? effectiveAnnualBudgetCents
       : Math.round((effectiveAnnualBudgetCents * mNum) / 12);
     const ytdPaceVarianceCents = effectiveYtdTargetCents - ytdSpentCents;
-    const remainingBudgetCents = effectiveAnnualBudgetCents - totalYearSpentCents;
+    const remainingBudgetCents = effectiveAnnualBudgetCents - ytdSpentCents;
     const unallocatedCents = hasIncomeBudget ? (totalIncomeBudgetCents - allocatedCatsCents) : 0;
 
     return {
@@ -1761,7 +1761,7 @@
         <div class="over-drilldown-row num">
           <div>
             <strong>${escapeHtml(cat.name)}</strong>
-            <div class="muted" style="font-size:11px;">${MONTH_SHORT[mIdx]}: ${formatCents(met.monthActual)} • Yr Spent: ${formatCents(met.totalYearActual)} of ${formatCents(met.annual)}</div>
+            <div class="muted" style="font-size:11px;">${MONTH_SHORT[mIdx]}: ${formatCents(met.monthActual)} • Jan–${MONTH_SHORT[mIdx]} Spent: ${formatCents(met.ytdActual)} of ${formatCents(met.annual)}</div>
           </div>
           ${isAnnualOver
             ? `<span class="v-pill v-bad">+${formatCents(overCents)} over yr</span>`
@@ -1831,7 +1831,7 @@
       const y = yFor(cumActuals[i]);
       const isOverAnnual = totalAnnual > 0 && cumActuals[i] > totalAnnual;
       const isAbovePace = cumActuals[i] > cumTargets[i];
-      const segColor = isOverAnnual ? '#dc2626' : isAbovePace ? '#d97706' : '#059669';
+      const segColor = isOverAnnual ? '#dc2626' : isAbovePace ? '#eab308' : '#059669';
 
       if (i > 0) {
         const prevX = xFor(i - 1);
@@ -2050,9 +2050,13 @@
       $('sumMonthTarget').textContent = `Mo target: ${formatCents(Math.round(totals.effectiveAnnualBudgetCents / 12))}`;
     }
 
-    // Tile 2: Total Spent (full year deducted + active month)
-    $('sumYtd').textContent = formatCents(totals.totalYearSpentCents);
-    $('sumMonthActual').textContent = `${MONTH_SHORT[mIdx]}: ${formatCents(totals.monthSpentCents)} • YTD: ${formatCompact(totals.ytdSpentCents)}`;
+    // Tile 2: Cumulative Spent through active month (Jan..activeMonth)
+    const ytdLblEl = $('sumYtdLabel');
+    if (ytdLblEl) {
+      ytdLblEl.textContent = mIdx === 0 ? 'Spent (Jan)' : `Spent (Jan–${MONTH_SHORT[mIdx]})`;
+    }
+    $('sumYtd').textContent = formatCents(totals.ytdSpentCents);
+    $('sumMonthActual').textContent = `${MONTH_SHORT[mIdx]}: ${formatCents(totals.monthSpentCents)} • Full Yr: ${formatCompact(totals.totalYearSpentCents)}`;
 
     // Tile 3: Remaining Annual Budget (adjusts immediately with every expense or extra income)
     const remEl = $('sumRemaining');
@@ -3908,7 +3912,7 @@
           <div class="cat-bar-item">
             <div class="cat-bar-row">
               <span>${escapeHtml(cat.name)}</span>
-              <span class="num">${formatCents(met.totalYearActual)} / ${formatCents(met.annual)} (${met.pctUsed.toFixed(0)}%)</span>
+              <span class="num">${formatCents(met.ytdActual)} / ${formatCents(met.annual)} (${met.pctUsed.toFixed(0)}%)</span>
             </div>
             <div class="progress-track" style="margin:5px 0 0;">
               <div class="progress-fill ${cls}" style="width:${w}%;"></div>
@@ -6692,6 +6696,16 @@
 
     $('newSubItemAmount').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') $('btnAddSubItem').click();
+    });
+
+    $('subItemsListContainer').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const box = e.target.closest('.subitem-receipts-box');
+      if (box) {
+        e.preventDefault();
+        const addBtn = box.querySelector('[data-submodal-add-ent]');
+        if (addBtn) addBtn.click();
+      }
     });
 
     $('subItemsListContainer').addEventListener('change', async (e) => {

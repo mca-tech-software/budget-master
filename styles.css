@@ -1,4 +1,4 @@
-/* Budget Master v27 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v29 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -12,8 +12,8 @@
   --accent-soft: rgba(13, 148, 136, 0.12);
   --good: #059669;
   --good-bg: rgba(5, 150, 105, 0.12);
-  --warn: #d97706;
-  --warn-bg: rgba(217, 119, 6, 0.14);
+  --warn: #a16207;
+  --warn-bg: rgba(234, 179, 8, 0.24);
   --bad: #dc2626;
   --bad-bg: rgba(220, 38, 38, 0.12);
   --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
@@ -36,8 +36,8 @@
   --accent-soft: rgba(45, 212, 191, 0.14);
   --good: #34d399;
   --good-bg: rgba(52, 211, 153, 0.15);
-  --warn: #fbbf24;
-  --warn-bg: rgba(251, 191, 36, 0.16);
+  --warn: #facc15;
+  --warn-bg: rgba(250, 204, 21, 0.18);
   --bad: #f87171;
   --bad-bg: rgba(248, 113, 113, 0.16);
   --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
@@ -3098,7 +3098,7 @@ table.audit-table tr.excluded-row {
 
 .subitem-receipt-add-grid {
   display: grid;
-  grid-template-columns: 1fr 104px auto;
+  grid-template-columns: 1fr 118px auto;
   gap: 6px;
   align-items: center;
 }
@@ -3110,20 +3110,34 @@ table.audit-table tr.excluded-row {
   background: var(--surface) !important;
 }
 
+.subitem-receipt-add-grid .subitem-amt-input {
+  padding-left: 22px !important;
+  font-weight: 700;
+}
+
+@media (max-width: 440px) {
+  .subitem-receipt-add-grid {
+    grid-template-columns: 1fr auto;
+  }
+  .subitem-receipt-add-grid > input[data-submodal-ent-label] {
+    grid-column: 1 / -1;
+  }
+}
+
 
 /* Budget Master v27 Annual-First Amber (.is-warn) States */
 .main-month-status-box.is-warn {
-  border-color: rgba(217, 119, 6, 0.42);
+  border-color: rgba(202, 138, 4, 0.55);
   background: var(--warn-bg);
 }
 
 .over-cat-chip.is-warn {
-  border-color: rgba(217, 119, 6, 0.4);
+  border-color: rgba(202, 138, 4, 0.55);
   color: var(--warn);
 }
 
 .yr-mo-tile.is-warn {
-  border-color: rgba(217, 119, 6, 0.42);
+  border-color: rgba(202, 138, 4, 0.55);
   background: var(--warn-bg);
 }
 
