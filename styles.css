@@ -1,4 +1,4 @@
-/* Budget Master v33 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v34 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -583,7 +583,7 @@ table.audit-table tr.excluded-row {
   border-top: 1px solid var(--border);
   padding: 6px 6px calc(6px + var(--safe-bottom));
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 2px;
   box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.06);
 }
@@ -3359,4 +3359,84 @@ table.audit-table tr.excluded-row {
 [data-theme="dark"] .badge-reserve {
   background: rgba(56, 189, 248, 0.16);
   color: #38bdf8;
+}
+
+
+/* Budget Master v34 Reserve Bucket Tab & Complete User's Guide Modal */
+.reserve-edit-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+@media (max-width: 480px) {
+  .reserve-edit-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.reserve-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.reserve-edit-field label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.reserve-edit-field .subitem-amt-input {
+  min-height: 38px !important;
+  padding: 6px 8px 6px 22px !important;
+  font-size: 14px !important;
+  font-weight: 700;
+}
+
+.help-toc-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.help-guide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.help-section-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 13px;
+  scroll-margin-top: 12px;
+}
+
+.help-section-card h4 {
+  margin: 0 0 7px;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.help-section-card ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.help-section-card ul ul {
+  margin-top: 4px;
 }

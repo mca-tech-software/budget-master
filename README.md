@@ -1,12 +1,15 @@
-# Budget Master v33 — Encrypted Offline Budget PWA
+# Budget Master v34 — Encrypted Offline Budget PWA
 
 **Budget Master** is a zero-dependency, completely offline budget application built for iPadOS/iOS, Android, and desktop browsers, ready to host as a static site on **GitHub Pages**.
 
-## What's New in v33
-- **Rolled-Up Monthly Under/Over Headline Pill:**
-  - The main **Active Month Status Banner** on the Budget home screen now always displays the exact rolled-up dollar amount under or over your monthly target (`$X.XX under mo target` or `+$X.XX over mo target`) right in the headline pill—even when individual category spike chips are shown underneath—so you can see at a glance whether the selected month as a whole is underspent or overspent.
+## What's New in v34
+- **Prior-Year Reserve Bucket Tab (`🪣 Reserve` in Bottom Navigation Bar):**
+  - Added a dedicated **Reserve** button in the bottom navigation bar showing your full bucket of money from last year (`Starting Reserve`, `Drawn YTD`, `Remaining Reserve`, and `Next-Yr Set-Aside`).
+  - Displays every category you checked as **Funded from Prior-Year Reserve** (or accumulating a Next-Year Reserve), with interactive controls to pull/draw funds from the reserve for the active month (`+ Draw` / `− Return`) or adjust each category's starting reserve balance and next-year contribution directly in one place.
+- **Quick-Launch `❓ Help` Button & Complete User's Guide:**
+  - Added a **`❓ Help`** pill button in the top header bar that opens an easy-to-follow, searchable/sectioned **Complete User's Guide** covering Vault & Biometrics, Budget & Monthly Pace, Categories & Sub-Items, Credit Card vs. Cash Receipts, Prior-Year Reserve Bucket, Loans / 0% Financing, Excel Import/Export, and Syncing Between Android & iPad.
 
 ## Deploying to GitHub Pages (Static ZIP)
-1. Extract `budget-master-v33.zip`.
+1. Extract `budget-master-v34.zip`.
 2. Upload all 12 files (`index.html`, `styles.css`, `app.js`, `crypto-storage.js`, `xlsx-engine.js`, `sw.js`, `manifest.json`, `icon.svg`, `icon-192.png`, `icon-512.png`, `.nojekyll`, `README.md`) to the root of your GitHub repository.
 3. Open your live `https://<username>.github.io/<repo-name>/` URL in Safari or Chrome.
