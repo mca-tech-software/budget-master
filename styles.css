@@ -1,4 +1,4 @@
-/* Budget Master v30 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v31 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -810,17 +810,19 @@ table.audit-table tr.excluded-row {
 }
 
 
-/* Update Available Banner */
+/* Update Available Banner (positioned cleanly below window titlebar controls & inset from right edge) */
 .update-banner {
   position: sticky;
-  top: 0;
+  top: calc(env(titlebar-area-height, 0px) + var(--safe-top));
   z-index: 60;
   background: linear-gradient(90deg, #0d9488 0%, #059669 100%);
   color: #ffffff;
   padding: 10px 14px;
+  padding-right: max(18px, calc(100vw - env(titlebar-area-width, 100vw) + 16px));
   display: none;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
+  flex-wrap: wrap;
   gap: 10px;
   font-size: 13px;
   font-weight: 600;
@@ -836,6 +838,7 @@ table.audit-table tr.excluded-row {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+  margin-right: auto;
 }
 
 .update-banner .btn-update-now {
@@ -3290,4 +3293,18 @@ table.audit-table tr.excluded-row {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
+}
+
+
+/* Budget Master v31 Sub-Item Credit Card Unpaid Pill & Badge */
+.inline-pill-btn.is-card-due {
+  background: var(--warn-bg);
+  border-color: rgba(202, 138, 4, 0.52);
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.subitem-status-pill.is-card-due {
+  background: var(--warn-bg);
+  color: var(--warn);
 }

@@ -1,5 +1,5 @@
 /**
- * Budget Master v30 — Main Application Controller
+ * Budget Master v31 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '30';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '31';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -206,6 +206,19 @@
       sum += ent.amountCents || 0;
     }
     sub.monthlyActualsCents[monthKey] = sum;
+  }
+
+  function getSubItemMonthCardUnpaidCents(sub, monthKey) {
+    const entries = getSubItemMonthEntries(sub, monthKey);
+    let unpaid = 0;
+    let count = 0;
+    for (const ent of entries) {
+      if (normalizeEntryPayType(ent.payType) === 'card') {
+        unpaid += ent.amountCents || 0;
+        count++;
+      }
+    }
+    return { unpaidCents: unpaid, count };
   }
 
   function applyDeltaToSubItemMonth(cat, sub, monthKey, deltaCents, label = '', payType = null) {
@@ -2328,9 +2341,17 @@
                   </div>`;
               }
 
+              const subCard = getSubItemMonthCardUnpaidCents(s, activeMonth);
+              const subCashPaidCents = subIsPaid ? Math.max(0, sPaid - subCard.unpaidCents) : 0;
+
               let chipCls = '';
               let tag = modeLbl;
-              if (subIsPaid) {
+              if (subCard.count > 0) {
+                chipCls = ' is-card-due';
+                tag = subCashPaidCents > 0
+                  ? `💳 Card Due ${formatCents(subCard.unpaidCents)} • Paid ${formatCents(subCashPaidCents)}`
+                  : `💳 Card Due ${formatCents(subCard.unpaidCents)}`;
+              } else if (subIsPaid) {
                 chipCls = ' is-paid';
                 tag = `Paid ${formatCents(sPaid)}`;
               } else if (subOverdue) {
@@ -3882,8 +3903,13 @@
         const isOverdue = isSubItemOverdue(sub, activeYear, activeMonth);
         const scheduledHere = isBillScheduledForMonth(sub, activeMonth) || (curDue !== null && curDue !== undefined && curDue > 0);
 
+        const subCard = getSubItemMonthCardUnpaidCents(sub, activeMonth);
+        const subCashPaidCents = isPaid ? Math.max(0, curPaid - subCard.unpaidCents) : 0;
+
         let statusBadgeHtml = '';
-        if (isOverdue) {
+        if (subCard.count > 0) {
+          statusBadgeHtml = `<span class="subitem-status-pill is-card-due">💳 Card Due ${formatCents(subCard.unpaidCents)}${subCashPaidCents > 0 ? ` • Paid ${formatCents(subCashPaidCents)}` : ''}</span>`;
+        } else if (isOverdue) {
           statusBadgeHtml = `<span class="subitem-status-pill is-overdue">Overdue${curDue ? ` • ${formatCents(curDue)}` : ''}${dueFormatted ? ` due ${escapeHtml(dueFormatted)}` : ''}</span>`;
         } else if (isPaid) {
           statusBadgeHtml = `<span class="subitem-status-pill is-paid">Paid ${formatCents(curPaid)}${dueFormatted ? ` • Due ${escapeHtml(dueFormatted)}` : ''}</span>`;
@@ -5413,13 +5439,37 @@
       showToast('Additional income deleted');
     });
 
-    // ---- Update Banner Actions ----
-    $('btnApplyUpdate').addEventListener('click', () => {
-      if (waitingWorker) {
-        waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-      } else {
-        window.location.reload();
+    // ---- Update Banner Actions (single-tap deterministic reload) ----
+    $('btnApplyUpdate').addEventListener('click', async () => {
+      const btn = $('btnApplyUpdate');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = 'Updating...';
+
+      const targetWorker = waitingWorker || (swRegistration && swRegistration.waiting) || null;
+      if (targetWorker) {
+        targetWorker.postMessage({ type: 'SKIP_WAITING' });
+        // Fallback reload in case controllerchange does not fire promptly on iOS/desktop PWA
+        setTimeout(() => {
+          if (!isReloadingForUpdate) {
+            isReloadingForUpdate = true;
+            window.location.reload();
+          }
+        }, 700);
+        return;
       }
+
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if (swRegistration) {
+          await swRegistration.unregister();
+        }
+      } catch {}
+      isReloadingForUpdate = true;
+      window.location.reload();
     });
     $('btnDismissUpdate').addEventListener('click', () => {
       $('updateBanner').classList.remove('show');
