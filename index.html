@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="34">
+<html lang="en" data-app-version="35">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="34">
+  <meta id="appBuildId" name="app-build-id" content="35">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v34 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v35 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -277,7 +277,7 @@
           <div>
             <h2>🪣 Prior-Year Reserve Bucket (<span id="reserveTabYearLabel">2026</span>)</h2>
             <p class="muted" style="margin-bottom:0;">
-              Your bucket of money saved from last year for categories checked as <strong>Funded from Prior-Year Reserve</strong> (such as Vacation, Christmas, Birthdays, HOA, Property Taxes, or Taxes). Pull funds for the active month or adjust reserve balances below—without touching current-year income.
+              Your bucket of money from last year plus any checked reserve categories. Pull funds into any category (including over-budget categories), adjust starting balances, and track what you have collected this year for next year.
             </p>
           </div>
           <button id="btnAddReserveCategory" class="btn btn-accent btn-sm" type="button">+ Reserve Cat</button>
@@ -285,7 +285,7 @@
 
         <div class="summary-strip" style="margin-top:12px;">
           <div class="summary-tile">
-            <span class="k">Starting Bucket</span>
+            <span class="k">Last-Yr Bucket Total</span>
             <span id="resTabStartingTotal" class="v num">$0.00</span>
             <span id="resTabCatCount" class="sub num">0 reserve categories</span>
           </div>
@@ -297,8 +297,39 @@
           <div class="summary-tile">
             <span class="k">Bucket Left</span>
             <span id="resTabRemainingTotal" class="v num text-good">$0.00</span>
-            <span id="resTabNextYrSub" class="sub num">Next-Yr Set-Aside: $0</span>
+            <span id="resTabNextYrSub" class="sub num">Collected for Next Yr: $0.00</span>
           </div>
+        </div>
+      </div>
+
+      <!-- Next-Year Reserve Accumulation Banner -->
+      <div class="panel" id="resNextYearAccumPanel">
+        <div class="panel-header-row" style="margin-bottom:4px;">
+          <div>
+            <h2 id="resNextYrTitle">🌱 Collected This Year for Next Year</h2>
+            <p id="resNextYrDesc" class="muted" style="margin-bottom:0;">Tracks money set aside from this year's budget toward next year's reserve categories.</p>
+          </div>
+          <span id="resNextYrBadge" class="v-pill v-good num">$0.00 collected YTD</span>
+        </div>
+      </div>
+
+      <!-- Allocate / Pull from Last Year's Bucket into Any Category (Including Over-Budget Categories) -->
+      <div class="panel">
+        <h2>💸 Pull or Allocate from Last Year's Bucket into a Category</h2>
+        <p class="muted">Select any category (including one that is over budget) and pull money from your reserve bucket into that category's active month or annual allocation.</p>
+        <div class="wizard-grid">
+          <div class="form-field" style="margin-bottom:0;">
+            <label for="resAllocTargetCatSelect">Target Category</label>
+            <select id="resAllocTargetCatSelect"></select>
+          </div>
+          <div class="form-field" style="margin-bottom:0;">
+            <label for="resAllocAmountInput">Amount ($)</label>
+            <input id="resAllocAmountInput" type="text" inputmode="decimal" placeholder="0.00">
+          </div>
+        </div>
+        <div class="btn-row" style="margin-top:10px;">
+          <button id="btnResPullToMonth" class="btn btn-primary btn-sm" type="button">+ Pull into Active Month</button>
+          <button id="btnResBoostAnnual" class="btn btn-accent btn-sm" type="button">+ Add to Annual Budget</button>
         </div>
       </div>
 
@@ -512,8 +543,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v34</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">34</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v35</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">35</code> • Offline-First PWA</span>
         </div>
       </div>
 

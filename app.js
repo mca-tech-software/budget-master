@@ -1,5 +1,5 @@
 /**
- * Budget Master v34 — Main Application Controller
+ * Budget Master v35 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '34';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '35';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -1269,6 +1269,16 @@
     };
   }
 
+  function getPriorYearUnusedBucketCents(yearStr) {
+    const yrNum = parseInt(yearStr, 10);
+    if (!Number.isFinite(yrNum) || !state || !state.years) return 0;
+    const prevYr = String(yrNum - 1);
+    const prevObj = state.years[prevYr];
+    if (!prevObj || !Array.isArray(prevObj.categories) || prevObj.categories.length === 0) return 0;
+    const prevTotals = getYearBudgetTotals(prevObj, '12');
+    return Math.max(0, prevTotals.remainingBudgetCents || 0);
+  }
+
   function getYearBudgetTotals(yearObj, monthKey = activeMonth) {
     const incSources = Array.isArray(yearObj.incomeSources) ? yearObj.incomeSources : [];
     const extraInc = Array.isArray(yearObj.extraIncome) ? yearObj.extraIncome : [];
@@ -1338,7 +1348,9 @@
     const ytdPaceVarianceCents = effectiveYtdTargetCents - totalYtdOutflowCents;
     const remainingBudgetCents = effectiveAnnualBudgetCents - totalYtdOutflowCents;
     const unallocatedCents = hasIncomeBudget ? (totalIncomeBudgetCents - totalCommittedAnnualCents) : 0;
-    const priorReserveRemainingCents = priorReserveTotalCents - priorReserveYtdDrawnCents;
+    const priorYearUnusedCents = getPriorYearUnusedBucketCents(yearObj.label ? String(yearObj.label).replace(/\D+/g, '') || activeYear : activeYear);
+    const totalBucketWithPriorUnusedCents = priorReserveTotalCents + priorYearUnusedCents;
+    const priorReserveRemainingCents = totalBucketWithPriorUnusedCents - priorReserveYtdDrawnCents;
 
     return {
       incSources,
@@ -1357,7 +1369,9 @@
       monthSpentCents: totalMonthOutflowCents,
       ytdPaceVarianceCents,
       remainingBudgetCents,
-      priorReserveTotalCents,
+      priorYearUnusedCents,
+      priorReserveTotalCents: totalBucketWithPriorUnusedCents,
+      priorReserveCategoryStartCents: priorReserveTotalCents,
       priorReserveYtdDrawnCents,
       priorReserveMonthDrawnCents,
       priorReserveFullYearDrawnCents,
@@ -2813,17 +2827,39 @@
     const totals = getYearBudgetTotals(yearObj, activeMonth);
     const mIdx = MONTHS.indexOf(activeMonth);
     const mShort = MONTH_SHORT[mIdx] || activeMonth;
-    const nextYrNum = (parseInt(activeYear, 10) || new Date().getFullYear()) + 1;
+    const yrNum = parseInt(activeYear, 10) || new Date().getFullYear();
+    const prevYrStr = String(yrNum - 1);
+    const nextYrNum = yrNum + 1;
 
-    const reserveCats = (yearObj.categories || []).filter(
-      (c) => !isLoanCategory(c) && (Boolean(c.usePriorReserve) || (Number(c.nextYearReserveCents) || 0) > 0)
+    const allStdCats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    const reserveCats = allStdCats.filter(
+      (c) => Boolean(c.usePriorReserve) || (Number(c.nextYearReserveCents) || 0) > 0
     );
+
+    // Populate target category selector so user can pull/allocate from reserve bucket into any category (including over-budget ones)
+    const targetSel = $('resAllocTargetCatSelect');
+    if (targetSel) {
+      const prevSelVal = targetSel.value;
+      targetSel.innerHTML = allStdCats.map((c) => {
+        const m = computeCategoryMetrics(c, activeMonth);
+        const overTag = m.isAnnualOver
+          ? ` [OVER ${formatCents(Math.abs(m.remainingAnnual))}]`
+          : (m.isMonthAbovePace ? ` [ABOVE PACE]` : '');
+        return `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}${escapeHtml(overTag)}</option>`;
+      }).join('');
+      if (prevSelVal && allStdCats.some((c) => c.id === prevSelVal)) {
+        targetSel.value = prevSelVal;
+      }
+    }
 
     const yrLbl = $('reserveTabYearLabel');
     if (yrLbl) yrLbl.textContent = activeYear;
 
     $('resTabStartingTotal').textContent = formatCents(totals.priorReserveTotalCents);
-    $('resTabCatCount').textContent = `${reserveCats.length} reserve ${reserveCats.length === 1 ? 'category' : 'categories'}`;
+    const unusedBreakdown = totals.priorYearUnusedCents > 0
+      ? ` (${formatCompact(totals.priorYearUnusedCents)} unused ${prevYrStr})`
+      : '';
+    $('resTabCatCount').textContent = `${reserveCats.length} ${reserveCats.length === 1 ? 'category' : 'categories'}${unusedBreakdown}`;
 
     const drawnLbl = $('resTabDrawnLabel');
     if (drawnLbl) drawnLbl.textContent = mIdx === 0 ? 'Drawn (Jan)' : `Drawn (Jan–${mShort})`;
@@ -2833,7 +2869,21 @@
     const remEl = $('resTabRemainingTotal');
     remEl.textContent = formatCents(totals.priorReserveRemainingCents);
     remEl.className = `v num ${totals.priorReserveRemainingCents >= 0 ? 'text-good' : 'text-bad'}`;
-    $('resTabNextYrSub').textContent = `${nextYrNum} Set-Aside: ${formatCents(totals.nextYearReserveYtdCents)} YTD`;
+    $('resTabNextYrSub').textContent = `Collected for ${nextYrNum}: ${formatCents(totals.nextYearReserveYtdCents)} YTD`;
+
+    // Next-Year Accumulation Banner
+    const nextTitleEl = $('resNextYrTitle');
+    if (nextTitleEl) {
+      nextTitleEl.textContent = `🌱 Collected in ${activeYear} for ${nextYrNum}`;
+    }
+    const nextDescEl = $('resNextYrDesc');
+    if (nextDescEl) {
+      nextDescEl.textContent = `Annual target set aside from ${activeYear}: ${formatCents(totals.nextYearReserveAnnualCents)} (${formatCents(totals.nextYearReserveMonthCents)}/mo) • Prior-Yr Reserve Pool Left: ${formatCents(totals.priorReserveRemainingCents)}`;
+    }
+    const nextBadgeEl = $('resNextYrBadge');
+    if (nextBadgeEl) {
+      nextBadgeEl.textContent = `${formatCents(totals.nextYearReserveYtdCents)} collected YTD`;
+    }
 
     const navResBtn = $('navReserveBtn');
     if (navResBtn) {
@@ -2845,8 +2895,8 @@
 
     if (reserveCats.length === 0) {
       container.innerHTML = `<div class="panel empty-state">
-        <p>No categories are linked to your <strong>Prior-Year Reserve Bucket</strong> for <strong>${escapeHtml(activeYear)}</strong> yet.</p>
-        <p>Tap <strong>+ Reserve Cat</strong> above (or edit any existing category such as Vacation, Christmas, Birthdays, HOA, or Property Taxes) and check <strong>Funded from Prior-Year Reserve</strong>.</p>
+        <p>No categories are checked for <strong>Prior-Year Reserve</strong> or <strong>Next-Year Reserve</strong> in <strong>${escapeHtml(activeYear)}</strong> yet.</p>
+        <p>Use the <strong>Pull or Allocate from Last Year's Bucket</strong> box above to fund any category, or tap <strong>+ Reserve Cat</strong> to mark categories like Vacation, Christmas, Birthdays, HOA, or Property Taxes.</p>
       </div>`;
       return;
     }
@@ -2861,7 +2911,7 @@
     let html = '';
     for (const [groupName, groupCats] of groups.entries()) {
       const gStart = groupCats.reduce((s, c) => s + (c.usePriorReserve ? (Number(c.priorReserveCents) || 0) : 0), 0);
-      html += `<div class="group-heading"><span>${escapeHtml(groupName)}</span><span class="num">Bucket: ${formatCents(gStart)}</span></div><div class="group-cards-grid">`;
+      html += `<div class="group-heading"><span>${escapeHtml(groupName)}</span><span class="num">Cat Reserves: ${formatCents(gStart)}</span></div><div class="group-cards-grid">`;
 
       for (const cat of groupCats) {
         const met = computeCategoryMetrics(cat, activeMonth);
@@ -2893,7 +2943,7 @@
             <div class="variance-row" style="margin-bottom:8px;">
               <span class="v-pill ${leftPillCls} num">Bucket Left: ${formatCents(leftCents)}</span>
               <span class="v-pill v-neutral num">${mShort} Pull: ${formatCents(monthDrawnCents)}</span>
-              ${met.nextYearReserveCents > 0 ? `<span class="v-pill v-good num">${nextYrNum} Set-Aside: ${formatCents(met.nextYrYtdAccumulatedCents)} / ${formatCents(met.nextYearReserveCents)}</span>` : ''}
+              ${met.nextYearReserveCents > 0 ? `<span class="v-pill v-good num">${nextYrNum} Collected YTD: ${formatCents(met.nextYrYtdAccumulatedCents)} / ${formatCents(met.nextYearReserveCents)}</span>` : ''}
             </div>
 
             <!-- Pull from Bucket / Return to Bucket for Active Month -->
@@ -5934,6 +5984,37 @@
       $('catPriorReserveWrap').style.display = 'block';
       setTimeout(() => $('catNameInput').focus(), 60);
     });
+
+    async function handleReserveBucketAllocate(mode) {
+      const yearObj = ensureYearObj(activeYear);
+      const catId = $('resAllocTargetCatSelect').value;
+      const cat = (yearObj.categories || []).find((c) => c.id === catId);
+      if (!cat) {
+        showToast('Select a target category first.');
+        return;
+      }
+      const parsed = parseMathExpressionToCents($('resAllocAmountInput').value);
+      if (parsed.error || parsed.cents === null || parsed.cents <= 0) {
+        showToast(parsed.error || 'Enter a positive dollar amount to allocate.');
+        $('resAllocAmountInput').focus();
+        return;
+      }
+      const amtCents = parsed.cents;
+      if (mode === 'month') {
+        cat.usePriorReserve = true;
+        applyDeltaToCategoryMonth(cat, activeMonth, amtCents, 'Reserve Bucket Pull', 'paid');
+        showToast(`Pulled ${formatCents(amtCents)} from reserve bucket into ${cat.name} (${MONTH_SHORT[MONTHS.indexOf(activeMonth)]})`);
+      } else {
+        cat.annualBudgetCents = (cat.annualBudgetCents || 0) + amtCents;
+        showToast(`Allocated +${formatCents(amtCents)} from reserve bucket to ${cat.name} annual budget`);
+      }
+      $('resAllocAmountInput').value = '';
+      await persistState();
+      renderAll();
+    }
+
+    $('btnResPullToMonth').addEventListener('click', () => handleReserveBucketAllocate('month'));
+    $('btnResBoostAnnual').addEventListener('click', () => handleReserveBucketAllocate('annual'));
 
     async function handleReservePullAction(catId, isReturn) {
       const cat = ensureYearObj(activeYear).categories.find((c) => c.id === catId);
