@@ -1,5 +1,5 @@
 /**
- * Budget Master v36 — Main Application Controller
+ * Budget Master v38 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '36';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '38';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -52,6 +52,7 @@
   let inspectedOverMonth = null; // monthKey when user clicks a month to view over-budget categories
   let activeInlinePill = null; // { kind: 'entry'|'new-entry'|'sub'|'new-sub', catId, itemId }
   let managingRecentStoresCatId = null; // catId when editing/deleting Recent store names
+  const expandedSubItemAudits = new Set(); // sub.id keys with 12-month audit open
   let selectedCategoryDetailId = null; // null = show compact summary grid; catId = show full detail card for that category
 
   // Passphrase modal callback
@@ -1534,6 +1535,7 @@
     clearTimeout(inactivityTimer);
     state = null;
     expandedCards.clear();
+    expandedSubItemAudits.clear();
     analysisRows = [];
     resetAllPasswordVisibility();
 
@@ -4358,6 +4360,21 @@
               </div>
               <span>YTD Paid (${MONTH_SHORT[mIdx]}): ${formatCents(stats.ytd)}</span>
             </div>
+            ${(() => {
+              const isAuditOpen = expandedSubItemAudits.has(sub.id);
+              const auditCells = MONTHS.map((mk, idx) => {
+                const mv = sub.monthlyActualsCents ? sub.monthlyActualsCents[mk] : null;
+                const isAct = mk === activeMonth ? ' active-month' : '';
+                return `<button type="button" class="m-cell${isAct}" data-submodal-jump-month="${mk}" title="Jump to ${MONTH_NAMES[idx]} ${activeYear}"><span class="ml">${MONTH_SHORT[idx]}</span><span class="mv num">${mv !== null && mv !== undefined ? formatCents(mv) : '—'}</span></button>`;
+              }).join('');
+              return `
+                <div class="subitem-audit-box">
+                  <button type="button" class="subitem-audit-toggle${isAuditOpen ? ' is-open' : ''}" data-toggle-sub-audit="${sub.id}">
+                    <span>${isAuditOpen ? '▲' : '▼'} 12-Month Audit Trail</span>
+                  </button>
+                  ${isAuditOpen ? `<div class="month-grid-12">${auditCells}</div>` : ''}
+                </div>`;
+            })()}
             ${(() => {
               const sEntries = getSubItemMonthEntries(sub, activeMonth);
               const defPay = getCategoryDefaultPayType(cat);
@@ -7790,6 +7807,27 @@
         renderSubItemsModal(cat);
         renderBudgetView();
         showToast(`${sub.name}: ${nextMode === 'auto' ? 'Auto-Payment' : 'Manual Payment'}`);
+        return;
+      }
+
+      const toggleAuditBtn = e.target.closest('[data-toggle-sub-audit]');
+      if (toggleAuditBtn) {
+        const sId = toggleAuditBtn.dataset.toggleSubAudit;
+        if (expandedSubItemAudits.has(sId)) expandedSubItemAudits.delete(sId);
+        else expandedSubItemAudits.add(sId);
+        renderSubItemsModal(cat);
+        return;
+      }
+
+      const jumpMoBtn = e.target.closest('[data-submodal-jump-month]');
+      if (jumpMoBtn) {
+        activeMonth = jumpMoBtn.dataset.submodalJumpMonth;
+        renderYearAndMonthSelectors();
+        renderSubItemsModal(cat);
+        renderBudgetView();
+        renderLoansView();
+        renderIraView();
+        if ($('view-charts').classList.contains('active')) renderChartsView();
         return;
       }
 

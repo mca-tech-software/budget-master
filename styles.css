@@ -1,4 +1,4 @@
-/* Budget Master v36 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v38 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -3439,4 +3439,44 @@ table.audit-table tr.excluded-row {
 
 .help-section-card ul ul {
   margin-top: 4px;
+}
+
+
+/* Budget Master v37 Sub-Item 12-Month Audit Trail */
+.subitem-audit-box {
+  margin-top: 4px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border);
+}
+
+.subitem-audit-toggle {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  border-radius: 8px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.subitem-audit-toggle:hover,
+.subitem-audit-toggle.is-open {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.subitem-row .month-grid-12 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (min-width: 640px) {
+  .subitem-row .month-grid-12 {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
