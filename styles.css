@@ -1,4 +1,4 @@
-/* Budget Master v29 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v30 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -3144,4 +3144,150 @@ table.audit-table tr.excluded-row {
 .yr-mo-tile.is-warn .yr-mo-tile-sub {
   color: var(--warn);
   font-weight: 700;
+}
+
+
+/* Budget Master v30 Category Summary Pills Grid & Focused Detail View */
+.cat-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+@media (min-width: 760px) {
+  .cat-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cat-summary-pill-card {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 13px;
+  padding: 11px 13px;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.cat-summary-pill-card:hover {
+  border-color: var(--accent);
+}
+
+.cat-summary-pill-card:active {
+  transform: scale(0.99);
+}
+
+.cat-summary-pill-card.is-annual-over {
+  border-color: rgba(220, 38, 38, 0.45);
+}
+
+.cat-summary-pill-card.is-pace-warn {
+  border-color: rgba(202, 138, 4, 0.52);
+}
+
+.cat-sum-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cat-sum-name {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cat-sum-arrow {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.cat-sum-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 480px) {
+  .cat-sum-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cat-sum-cell {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cat-sum-cell .k {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.cat-sum-cell .v {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.cat-sum-cell.is-good {
+  background: var(--good-bg);
+  border-color: rgba(5, 150, 105, 0.3);
+}
+
+.cat-sum-cell.is-good .v {
+  color: var(--good);
+}
+
+.cat-sum-cell.is-warn {
+  background: var(--warn-bg);
+  border-color: rgba(202, 138, 4, 0.45);
+}
+
+.cat-sum-cell.is-warn .v {
+  color: var(--warn);
+}
+
+.cat-sum-cell.is-bad {
+  background: var(--bad-bg);
+  border-color: rgba(220, 38, 38, 0.4);
+}
+
+.cat-sum-cell.is-bad .v {
+  color: var(--bad);
+}
+
+.cat-detail-nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 8px 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
 }

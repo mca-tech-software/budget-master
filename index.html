@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="29">
+<html lang="en" data-app-version="30">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="29">
+  <meta id="appBuildId" name="app-build-id" content="30">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v29 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v30 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -247,7 +247,17 @@
         </div>
       </div>
 
-      <div id="categoryListContainer"></div>
+      <!-- Compact Category Summary Pills Grid (Tap any category to open full detail) -->
+      <div id="categorySummaryGrid"></div>
+
+      <!-- Focused Category Detail View (Shown when a category summary pill is tapped) -->
+      <div id="categoryDetailWrap" style="display:none;">
+        <div class="cat-detail-nav-bar">
+          <button id="btnCloseCategoryDetail" class="btn btn-outline btn-sm" type="button">← All Categories</button>
+          <span id="catDetailBreadcrumb" class="muted num" style="font-size:12px; font-weight:600;">Category Details</span>
+        </div>
+        <div id="categoryListContainer"></div>
+      </div>
     </section>
 
     <!-- TAB 2: LOANS / 0% FINANCING -->
@@ -457,8 +467,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v29</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">29</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v30</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">30</code> • Offline-First PWA</span>
         </div>
       </div>
 

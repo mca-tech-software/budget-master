@@ -1,5 +1,5 @@
 /**
- * Budget Master v29 — Main Application Controller
+ * Budget Master v30 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '29';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '30';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -52,6 +52,7 @@
   let inspectedOverMonth = null; // monthKey when user clicks a month to view over-budget categories
   let activeInlinePill = null; // { kind: 'entry'|'new-entry'|'sub'|'new-sub', catId, itemId }
   let managingRecentStoresCatId = null; // catId when editing/deleting Recent store names
+  let selectedCategoryDetailId = null; // null = show compact summary grid; catId = show full detail card for that category
 
   // Passphrase modal callback
   let passModalCallback = null;
@@ -1453,6 +1454,11 @@
     inspectedOverMonth = null;
     activeInlinePill = null;
     managingRecentStoresCatId = null;
+    selectedCategoryDetailId = null;
+    const sumGridEl = $('categorySummaryGrid');
+    if (sumGridEl) sumGridEl.innerHTML = '';
+    const detWrapEl = $('categoryDetailWrap');
+    if (detWrapEl) detWrapEl.style.display = 'none';
     $('compareCatList').innerHTML = '';
     $('finScheduleBody').innerHTML = '';
     $('yearMonthsGrid12').innerHTML = '';
@@ -2085,8 +2091,13 @@
       $('fiscalIncomeSub').textContent = 'Tap Income to add your yearly income sources, or + Extra Income anytime';
     }
 
+    const summaryGridEl = $('categorySummaryGrid');
+    const detailWrapEl = $('categoryDetailWrap');
     const container = $('categoryListContainer');
     if (cats.length === 0) {
+      selectedCategoryDetailId = null;
+      if (summaryGridEl) summaryGridEl.innerHTML = '';
+      if (detailWrapEl) detailWrapEl.style.display = 'block';
       const prevYr = String((parseInt(activeYear, 10) || new Date().getFullYear()) - 1);
       const hasPrev = Boolean(state.years && state.years[prevYr] && state.years[prevYr].categories.length > 0);
       const prevPrompt = hasPrev
@@ -2099,6 +2110,10 @@
       return;
     }
 
+    if (selectedCategoryDetailId && !cats.some((c) => c.id === selectedCategoryDetailId)) {
+      selectedCategoryDetailId = null;
+    }
+
     const groups = new Map();
     for (const cat of cats) {
       const g = (cat.group || 'General').trim() || 'General';
@@ -2106,12 +2121,101 @@
       groups.get(g).push(cat);
     }
 
+    // Build compact top summary grid (shown when no single category is opened in detail)
+    if (summaryGridEl) {
+      let sumHtml = '';
+      for (const [groupName, groupCats] of groups.entries()) {
+        const gAnnual = groupCats.reduce((s, c) => s + (c.annualBudgetCents || 0), 0);
+        sumHtml += `<div class="group-heading"><span>${escapeHtml(groupName)}</span><span class="num">${formatCents(gAnnual)} / yr</span></div><div class="cat-summary-grid">`;
+        for (const cat of groupCats) {
+          const met = computeCategoryMetrics(cat, activeMonth);
+          const moTargetStr = formatCents(met.monthlyTarget);
+          const hasSpent = met.monthActual !== null && met.monthActual !== undefined;
+          const moSpentStr = hasSpent ? formatCents(met.monthActual) : '$0.00';
+
+          let moDiffLabel = 'Month Diff';
+          let moDiffVal = '—';
+          let moDiffCls = '';
+          if (hasSpent && met.monthlyVariance !== null) {
+            if (met.monthlyVariance >= 0) {
+              moDiffLabel = `${MONTH_SHORT[mIdx]} Under`;
+              moDiffVal = formatCents(met.monthlyVariance);
+              moDiffCls = 'is-good';
+            } else {
+              moDiffLabel = `${MONTH_SHORT[mIdx]} Over`;
+              moDiffVal = `+${formatCents(Math.abs(met.monthlyVariance))}`;
+              moDiffCls = met.isAnnualOver ? 'is-bad' : 'is-warn';
+            }
+          } else {
+            moDiffLabel = `${MONTH_SHORT[mIdx]} Under`;
+            moDiffVal = formatCents(met.monthlyTarget);
+            moDiffCls = 'is-good';
+          }
+
+          let cumLabel = mIdx === 0 ? 'Jan Under' : `Jan–${MONTH_SHORT[mIdx]} Under`;
+          let cumVal = formatCents(Math.max(0, met.ytdVariance));
+          let cumCls = 'is-good';
+          if (met.ytdVariance < 0) {
+            cumLabel = mIdx === 0 ? 'Jan Over' : `Jan–${MONTH_SHORT[mIdx]} Over`;
+            cumVal = `+${formatCents(Math.abs(met.ytdVariance))}`;
+            cumCls = met.isAnnualOver ? 'is-bad' : 'is-warn';
+          }
+
+          const cardStatusCls = met.isAnnualOver ? ' is-annual-over' : met.isMonthAbovePace ? ' is-pace-warn' : '';
+          sumHtml += `
+            <button type="button" class="cat-summary-pill-card${cardStatusCls}" data-open-cat-detail="${cat.id}">
+              <div class="cat-sum-top">
+                <span class="cat-sum-name">${escapeHtml(cat.name)}</span>
+                <span class="cat-sum-arrow">Details →</span>
+              </div>
+              <div class="cat-sum-metrics num">
+                <div class="cat-sum-cell">
+                  <span class="k">Mo Target</span>
+                  <span class="v">${moTargetStr}</span>
+                </div>
+                <div class="cat-sum-cell">
+                  <span class="k">${MONTH_SHORT[mIdx]} Spent</span>
+                  <span class="v">${moSpentStr}</span>
+                </div>
+                <div class="cat-sum-cell ${moDiffCls}">
+                  <span class="k">${moDiffLabel}</span>
+                  <span class="v">${moDiffVal}</span>
+                </div>
+                <div class="cat-sum-cell ${cumCls}">
+                  <span class="k">${cumLabel}</span>
+                  <span class="v">${cumVal}</span>
+                </div>
+              </div>
+            </button>`;
+        }
+        sumHtml += `</div>`;
+      }
+      summaryGridEl.innerHTML = sumHtml;
+      summaryGridEl.style.display = selectedCategoryDetailId ? 'none' : 'block';
+    }
+
+    if (detailWrapEl) {
+      detailWrapEl.style.display = selectedCategoryDetailId ? 'block' : 'none';
+    }
+    if (!selectedCategoryDetailId) {
+      container.innerHTML = '';
+      return;
+    }
+
+    const detailCat = cats.find((c) => c.id === selectedCategoryDetailId);
+    const breadcrumbEl = $('catDetailBreadcrumb');
+    if (breadcrumbEl && detailCat) {
+      breadcrumbEl.textContent = `${detailCat.group || 'General'} • ${detailCat.name}`;
+    }
+
     let html = '';
     for (const [groupName, groupCats] of groups.entries()) {
+      const visibleCats = groupCats.filter((c) => c.id === selectedCategoryDetailId);
+      if (visibleCats.length === 0) continue;
       const gAnnual = groupCats.reduce((s, c) => s + (c.annualBudgetCents || 0), 0);
-      html += `<div class="group-heading"><span>${escapeHtml(groupName)}</span><span class="num">${formatCents(gAnnual)} / yr</span></div><div class="group-cards-grid">`;
+      html += `<div class="group-heading"><span>${escapeHtml(groupName)}</span><span class="num">${formatCents(gAnnual)} / yr</span></div><div class="group-cards-grid" style="grid-template-columns:1fr;">`;
 
-      for (const cat of groupCats) {
+      for (const cat of visibleCats) {
         const subs = getCategorySubItems(cat);
         const hasSubs = subs.length > 0;
         const met = computeCategoryMetrics(cat, activeMonth);
@@ -5541,13 +5645,33 @@
     });
 
     $('btnOpenCategoriesPage').addEventListener('click', () => {
+      selectedCategoryDetailId = null;
+      activeInlinePill = null;
       renderBudgetView();
       switchView('view-categories');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
     $('btnBackToBudgetSummary').addEventListener('click', () => {
+      selectedCategoryDetailId = null;
+      activeInlinePill = null;
       switchView('view-budget');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    $('categorySummaryGrid').addEventListener('click', (e) => {
+      const pill = e.target.closest('[data-open-cat-detail]');
+      if (!pill) return;
+      selectedCategoryDetailId = pill.dataset.openCatDetail;
+      activeInlinePill = null;
+      renderBudgetView();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    $('btnCloseCategoryDetail').addEventListener('click', () => {
+      selectedCategoryDetailId = null;
+      activeInlinePill = null;
+      renderBudgetView();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
