@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="31">
+<html lang="en" data-app-version="33">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="31">
+  <meta id="appBuildId" name="app-build-id" content="33">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v31 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v33 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -154,6 +154,15 @@
             <button id="btnManageIncomeQuick" class="btn btn-outline btn-sm" type="button">💵 Income</button>
             <button id="btnQuickAddExtraIncome" class="btn btn-accent btn-sm" type="button">+ Extra Income</button>
           </div>
+        </div>
+
+        <!-- Prior-Year Reserve Draws & Next-Year Reserve Accumulation Strip -->
+        <div id="fiscalReserveBar" class="fiscal-reserve-bar" style="display:none;">
+          <div class="fiscal-reserve-summary">
+            <span id="fiscalReserveSummary" class="num">🏦 Prior-Yr Reserve: $0.00 left</span>
+            <span id="fiscalReserveSub" class="fiscal-reserve-sub num">Next-Yr Reserve Accumulation: $0.00</span>
+          </div>
+          <span id="fiscalReserveBadge" class="v-pill v-neutral num">Reserve Active</span>
         </div>
 
         <div id="fiscalReviewBar" class="fiscal-review-bar">
@@ -467,8 +476,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v31</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">31</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v33</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">33</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -882,6 +891,21 @@
           <input id="catFlexiblePacingInput" type="checkbox">
           <span>Flexible / Annual-Only Pacing (track against full-year total; never flag individual months)</span>
         </label>
+
+        <div class="reserve-config-box">
+          <label class="checkbox-row" style="margin:0;">
+            <input id="catUsePriorReserveInput" type="checkbox">
+            <span><strong>Funded from Prior-Year Reserve</strong> (spending draws from saved reserve, not current-year income)</span>
+          </label>
+          <div id="catPriorReserveWrap" class="form-field" style="display:none; margin-top:8px; margin-bottom:0;">
+            <label for="catPriorReserveInput">Starting Prior-Year Reserve Balance ($)</label>
+            <input id="catPriorReserveInput" type="text" inputmode="decimal" placeholder="0.00">
+          </div>
+          <div class="form-field" style="margin-top:8px; margin-bottom:0;">
+            <label for="catNextYearReserveInput">Next-Year Reserve Contribution ($/yr — set aside from this year's income for next year)</label>
+            <input id="catNextYearReserveInput" type="text" inputmode="decimal" placeholder="0.00 (optional)">
+          </div>
+        </div>
       </div>
 
       <!-- Loan / 0% Financing Fields (Creates item directly on the Loans / 0% tab) -->
@@ -1319,6 +1343,11 @@
             <input id="analysisIncludeRollover" type="checkbox" checked>
             <span>Include Sinking-Fund Rollover</span>
           </label>
+        </div>
+        <div class="pct-adjust-row" style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--border);">
+          <label for="analysisSurplusSweepInput" style="font-size:12px; font-weight:700; color:var(--text);">Sweep Unspent Surplus to Next-Yr Reserve ($):</label>
+          <input id="analysisSurplusSweepInput" type="text" inputmode="decimal" value="0.00" style="width:120px; min-height:36px; padding:6px 10px; font-size:13.5px; background:var(--surface);">
+          <span id="analysisSurplusAvailHint" class="muted num" style="font-size:11.5px;">Available unspent: $0.00 (rest stays free for investing)</span>
         </div>
       </div>
 

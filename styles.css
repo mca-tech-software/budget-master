@@ -1,4 +1,4 @@
-/* Budget Master v31 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v33 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -3307,4 +3307,56 @@ table.audit-table tr.excluded-row {
 .subitem-status-pill.is-card-due {
   background: var(--warn-bg);
   color: var(--warn);
+}
+
+
+/* Budget Master v32 Prior-Year Reserve & Next-Year Accumulation Styles */
+.fiscal-reserve-bar {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fiscal-reserve-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.fiscal-reserve-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.reserve-config-box {
+  margin-top: 10px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.badge-reserve {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(14, 116, 144, 0.14);
+  color: #0e7490;
+}
+
+[data-theme="dark"] .badge-reserve {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
 }
