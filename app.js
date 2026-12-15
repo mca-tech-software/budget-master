@@ -1,5 +1,5 @@
 /**
- * Budget Master v35 — Main Application Controller
+ * Budget Master v36 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '35';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '36';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -1130,6 +1130,7 @@
     if (!Array.isArray(state.years[yr].extraIncome)) state.years[yr].extraIncome = [];
     if (!Array.isArray(state.years[yr].categories)) state.years[yr].categories = [];
     if (!Array.isArray(state.years[yr].fundingSources)) state.years[yr].fundingSources = [];
+    if (!Array.isArray(state.years[yr].savingsTransfers)) state.years[yr].savingsTransfers = [];
     return state.years[yr];
   }
 
@@ -2836,19 +2837,71 @@
       (c) => Boolean(c.usePriorReserve) || (Number(c.nextYearReserveCents) || 0) > 0
     );
 
-    // Populate target category selector so user can pull/allocate from reserve bucket into any category (including over-budget ones)
+    // Populate target category selectors for both Last-Year Reserve Bucket and External Savings
+    const catOptionsHtml = allStdCats.map((c) => {
+      const m = computeCategoryMetrics(c, activeMonth);
+      const overTag = m.isAnnualOver
+        ? ` [OVER ${formatCents(Math.abs(m.remainingAnnual))}]`
+        : (m.isMonthAbovePace ? ` [ABOVE PACE]` : '');
+      return `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}${escapeHtml(overTag)}</option>`;
+    }).join('');
+
     const targetSel = $('resAllocTargetCatSelect');
     if (targetSel) {
       const prevSelVal = targetSel.value;
-      targetSel.innerHTML = allStdCats.map((c) => {
-        const m = computeCategoryMetrics(c, activeMonth);
-        const overTag = m.isAnnualOver
-          ? ` [OVER ${formatCents(Math.abs(m.remainingAnnual))}]`
-          : (m.isMonthAbovePace ? ` [ABOVE PACE]` : '');
-        return `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}${escapeHtml(overTag)}</option>`;
-      }).join('');
+      targetSel.innerHTML = catOptionsHtml;
       if (prevSelVal && allStdCats.some((c) => c.id === prevSelVal)) {
         targetSel.value = prevSelVal;
+      }
+    }
+
+    const savSel = $('savTargetCatSelect');
+    if (savSel) {
+      const prevSavVal = savSel.value;
+      savSel.innerHTML = catOptionsHtml;
+      if (prevSavVal && allStdCats.some((c) => c.id === prevSavVal)) {
+        savSel.value = prevSavVal;
+      } else {
+        const extraCat = allStdCats.find((c) => /extra|misc|unexpected|general/i.test(c.name || ''));
+        if (extraCat) savSel.value = extraCat.id;
+      }
+    }
+
+    // Render External Savings transfer summary & log for activeYear
+    const savTransfers = Array.isArray(yearObj.savingsTransfers) ? yearObj.savingsTransfers : [];
+    const totalSavPulledCents = savTransfers.reduce((s, t) => s + (t.amountCents || 0), 0);
+    const savBadgeEl = $('savTotalPulledBadge');
+    if (savBadgeEl) {
+      savBadgeEl.textContent = `${formatCents(totalSavPulledCents)} pulled in ${activeYear}`;
+    }
+    const savListEl = $('savTransfersList');
+    if (savListEl) {
+      if (savTransfers.length === 0) {
+        savListEl.innerHTML = '';
+      } else {
+        savListEl.innerHTML = savTransfers
+          .slice()
+          .reverse()
+          .map((tr) => {
+            const moIdxT = MONTHS.indexOf(tr.month || '01');
+            const moShortT = moIdxT >= 0 ? MONTH_SHORT[moIdxT] : '';
+            const modeLbl = tr.mode === 'expense' ? 'Extra Expense + Budget' : 'Added to Category Budget';
+            return `
+              <div class="income-item-row">
+                <div class="income-item-info">
+                  <div class="income-item-name">
+                    <span>🏦 ${escapeHtml(tr.catName || 'Category')}</span>
+                    ${moShortT ? `<span class="badge-mini">${moShortT}</span>` : ''}
+                    <span class="v-pill v-good num" style="padding:2px 7px;">+${formatCents(tr.amountCents)}</span>
+                  </div>
+                  <div class="income-item-meta">${escapeHtml(modeLbl)}${tr.note ? ` • ${escapeHtml(tr.note)}` : ''}</div>
+                </div>
+                <div class="income-item-actions">
+                  <button type="button" class="icon-btn-sm danger" data-del-sav-transfer="${tr.id}" title="Undo / remove savings transfer">🗑</button>
+                </div>
+              </div>`;
+          })
+          .join('');
       }
     }
 
@@ -6015,6 +6068,104 @@
 
     $('btnResPullToMonth').addEventListener('click', () => handleReserveBucketAllocate('month'));
     $('btnResBoostAnnual').addEventListener('click', () => handleReserveBucketAllocate('annual'));
+
+    async function handleExternalSavingsPull(mode) {
+      const yearObj = ensureYearObj(activeYear);
+      const catId = $('savTargetCatSelect').value;
+      const cat = (yearObj.categories || []).find((c) => c.id === catId);
+      if (!cat) {
+        showToast('Select a target category first.');
+        return;
+      }
+      const parsed = parseMathExpressionToCents($('savAmountInput').value);
+      if (parsed.error || parsed.cents === null || parsed.cents <= 0) {
+        showToast(parsed.error || 'Enter a positive dollar amount to pull from Savings.');
+        $('savAmountInput').focus();
+        return;
+      }
+      const amtCents = parsed.cents;
+      const note = $('savNoteInput').value.trim();
+      const mShort = MONTH_SHORT[MONTHS.indexOf(activeMonth)];
+
+      // Increase the target category's annual allocation so pulling from external savings covers the overage / extra expense
+      cat.annualBudgetCents = (cat.annualBudgetCents || 0) + amtCents;
+
+      // Also record an Extra Income entry so Total Annual Budget stays balanced with the external savings inflow
+      yearObj.extraIncome.push({
+        id: uid('ext'),
+        name: `Savings Pull: ${cat.name}${note ? ` (${note})` : ''}`,
+        amountCents: amtCents,
+        month: activeMonth,
+        note: 'Pulled from external Savings'
+      });
+
+      let entryId = null;
+      if (mode === 'expense') {
+        const label = note || 'Savings Purchase';
+        applyDeltaToCategoryMonth(cat, activeMonth, amtCents, label, 'paid');
+        const entries = getMonthEntries(cat, activeMonth);
+        if (entries.length > 0) {
+          entryId = entries[entries.length - 1].id;
+        }
+      }
+
+      const lastExt = yearObj.extraIncome[yearObj.extraIncome.length - 1];
+      yearObj.savingsTransfers.push({
+        id: uid('sav'),
+        catId: cat.id,
+        catName: cat.name,
+        amountCents: amtCents,
+        month: activeMonth,
+        mode,
+        note,
+        extraIncomeId: lastExt ? lastExt.id : null,
+        entryId
+      });
+
+      $('savAmountInput').value = '';
+      $('savNoteInput').value = '';
+      await persistState();
+      renderAll();
+      showToast(
+        mode === 'expense'
+          ? `Pulled ${formatCents(amtCents)} from Savings & logged expense in ${cat.name} (${mShort})`
+          : `Added +${formatCents(amtCents)} from Savings to ${cat.name} budget`
+      );
+    }
+
+    $('btnSavAddToCategoryBudget').addEventListener('click', () => handleExternalSavingsPull('budget'));
+    $('btnSavCoverExpense').addEventListener('click', () => handleExternalSavingsPull('expense'));
+    $('savAmountInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleExternalSavingsPull('budget');
+      }
+    });
+
+    $('savTransfersList').addEventListener('click', async (e) => {
+      const delBtn = e.target.closest('[data-del-sav-transfer]');
+      if (!delBtn) return;
+      const yearObj = ensureYearObj(activeYear);
+      const tr = (yearObj.savingsTransfers || []).find((t) => t.id === delBtn.dataset.delSavTransfer);
+      if (!tr) return;
+      if (!confirm(`Undo ${formatCents(tr.amountCents)} Savings pull for "${tr.catName}"?`)) return;
+
+      const cat = (yearObj.categories || []).find((c) => c.id === tr.catId);
+      if (cat) {
+        cat.annualBudgetCents = Math.max(0, (cat.annualBudgetCents || 0) - (tr.amountCents || 0));
+        if (tr.entryId && cat.monthlyEntries && Array.isArray(cat.monthlyEntries[tr.month])) {
+          cat.monthlyEntries[tr.month] = cat.monthlyEntries[tr.month].filter((ent) => ent.id !== tr.entryId);
+          syncCategoryFromEntries(cat, tr.month);
+        }
+      }
+      if (tr.extraIncomeId) {
+        yearObj.extraIncome = (yearObj.extraIncome || []).filter((x) => x.id !== tr.extraIncomeId);
+      }
+      yearObj.savingsTransfers = (yearObj.savingsTransfers || []).filter((t) => t.id !== tr.id);
+      await persistState();
+      renderAll();
+      showToast('Savings transfer undone');
+    });
 
     async function handleReservePullAction(catId, isReturn) {
       const cat = ensureYearObj(activeYear).categories.find((c) => c.id === catId);
