@@ -1,5 +1,5 @@
 /**
- * Budget Master v38 — Main Application Controller
+ * Budget Master v41 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '38';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '41';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -2483,9 +2483,19 @@
                     <div class="inline-pill-editor-actions">
                       <button type="button" class="inline-pill-mini-btn is-save" data-inl-save-sub="${cat.id}" data-sub-id="${s.id}">✓ Save</button>
                       ${(!subIsPaid && sDue !== null && sDue !== undefined && sDue > 0) ? `<button type="button" class="inline-pill-mini-btn" data-inl-paydue-sub="${cat.id}" data-sub-id="${s.id}">Pay Due (${formatCents(sDue)})</button>` : ''}
+                      <button type="button" class="inline-pill-mini-btn" data-inl-toggle-sub-audit="${s.id}">${expandedSubItemAudits.has(s.id) ? '▲ Hide 12-Mo' : '📅 12-Mo Audit'}</button>
                       <button type="button" class="inline-pill-mini-btn" data-inl-cancel>Cancel</button>
                       <button type="button" class="inline-pill-mini-btn is-del" data-inl-del-sub="${cat.id}" data-sub-id="${s.id}" style="margin-left:auto;" title="Delete sub-item">🗑</button>
                     </div>
+                    ${expandedSubItemAudits.has(s.id) ? `
+                      <div class="inline-sub-audit-wrap">
+                        <span class="subitem-audit-label">${escapeHtml(s.name)} — 12-Month Paid (${escapeHtml(activeYear)}) • tap month to switch</span>
+                        <div class="month-grid-12">${MONTHS.map((mk, idx) => {
+                          const mv = s.monthlyActualsCents ? s.monthlyActualsCents[mk] : null;
+                          const isAct = mk === activeMonth ? ' active-month' : '';
+                          return `<button type="button" class="m-cell${isAct}" data-jump-month="${mk}" title="Jump to ${MONTH_NAMES[idx]} ${activeYear}"><span class="ml">${MONTH_SHORT[idx]}</span><span class="mv num">${mv !== null && mv !== undefined ? formatCents(mv) : '—'}</span></button>`;
+                        }).join('')}</div>
+                      </div>` : ''}
                   </div>`;
               }
 
@@ -4320,6 +4330,7 @@
           <div class="subitem-row${isOverdue ? ' is-overdue' : ''}">
             <div class="subitem-header-top">
               <input type="text" class="subitem-name-input" data-sub-name="${sub.id}" value="${escapeHtml(sub.name)}" aria-label="Sub-item name" placeholder="Sub-item name">
+              <button type="button" class="subitem-header-audit-btn${expandedSubItemAudits.has(sub.id) ? ' is-open' : ''}" data-toggle-sub-audit="${sub.id}" title="Show or hide 12-month paid audit trail">${expandedSubItemAudits.has(sub.id) ? '📅 12-Mo ▲' : '📅 12-Mo ▼'}</button>
               <button type="button" class="subitem-del-btn" data-sub-del="${sub.id}" title="Delete sub-item">🗑</button>
             </div>
             <div class="subitem-amounts-grid">
@@ -4361,18 +4372,17 @@
               <span>YTD Paid (${MONTH_SHORT[mIdx]}): ${formatCents(stats.ytd)}</span>
             </div>
             ${(() => {
-              const isAuditOpen = expandedSubItemAudits.has(sub.id);
+              const isAuditExpanded = expandedSubItemAudits.has(sub.id);
+              if (!isAuditExpanded) return '';
               const auditCells = MONTHS.map((mk, idx) => {
                 const mv = sub.monthlyActualsCents ? sub.monthlyActualsCents[mk] : null;
                 const isAct = mk === activeMonth ? ' active-month' : '';
                 return `<button type="button" class="m-cell${isAct}" data-submodal-jump-month="${mk}" title="Jump to ${MONTH_NAMES[idx]} ${activeYear}"><span class="ml">${MONTH_SHORT[idx]}</span><span class="mv num">${mv !== null && mv !== undefined ? formatCents(mv) : '—'}</span></button>`;
               }).join('');
               return `
-                <div class="subitem-audit-box">
-                  <button type="button" class="subitem-audit-toggle${isAuditOpen ? ' is-open' : ''}" data-toggle-sub-audit="${sub.id}">
-                    <span>${isAuditOpen ? '▲' : '▼'} 12-Month Audit Trail</span>
-                  </button>
-                  ${isAuditOpen ? `<div class="month-grid-12">${auditCells}</div>` : ''}
+                <div class="subitem-audit-box" data-sub-audit-grid="${sub.id}">
+                  <span class="subitem-audit-label">12-Month Paid Audit Trail (Jan–Dec • tap month to switch)</span>
+                  <div class="month-grid-12" style="margin-top:0;">${auditCells}</div>
                 </div>`;
             })()}
             ${(() => {
@@ -6997,6 +7007,15 @@
         renderIraView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
         showToast(`Added ${name}`);
+        return;
+      }
+
+      const inlAuditBtn = e.target.closest('[data-inl-toggle-sub-audit]');
+      if (inlAuditBtn) {
+        const sId = inlAuditBtn.dataset.inlToggleSubAudit;
+        if (expandedSubItemAudits.has(sId)) expandedSubItemAudits.delete(sId);
+        else expandedSubItemAudits.add(sId);
+        renderBudgetView();
         return;
       }
 
