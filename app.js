@@ -1,5 +1,5 @@
 /**
- * Budget Master v46 — Main Application Controller
+ * Budget Master v47 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '46';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '47';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -57,6 +57,7 @@
   let globalSplitLines = [];
   const expandedSubItemAudits = new Set(); // sub.id keys with 12-month audit open
   let selectedCategoryDetailId = null; // null = show compact summary grid; catId = show full detail card for that category
+  let showMainMonthDetails = false; // false = compact main amount only; true = show over/under category details
 
   // Passphrase modal callback
   let passModalCallback = null;
@@ -1748,6 +1749,9 @@
     managingGlobalStores = false;
     globalSplitLines = [];
     selectedCategoryDetailId = null;
+    showMainMonthDetails = false;
+    const jumpDd = $('catJumpDropdown');
+    if (jumpDd) jumpDd.style.display = 'none';
     const sumGridEl = $('categorySummaryGrid');
     if (sumGridEl) sumGridEl.innerHTML = '';
     const detWrapEl = $('categoryDetailWrap');
@@ -2215,16 +2219,19 @@
     const chipsEl = $('mainMonthOverChips');
     if (activeAlertList.length > 0) {
       inspectBtn.style.display = 'inline-flex';
-      const btnLabel = annualOverCats.length > 0
-        ? `Over Yr (${annualOverCats.length})`
-        : `Above Pace (${activeAlertList.length})`;
-      inspectBtn.textContent = inspectedOverMonth === activeMonth ? 'Hide Details' : btnLabel;
-      const chipsHtml = activeAlertList
-        .map(({ cat, met, isAnnualOver, overCents }) => isAnnualOver
-          ? `<button type="button" class="over-cat-chip num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)} ${met.usePriorReserve ? 'over reserve' : 'over yr'}</button>`
-          : `<button type="button" class="over-cat-chip is-warn num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)} vs pace (${formatCompact(met.remainingAnnual)} left)</button>`)
-        .join('');
-      chipsEl.innerHTML = rolledSummaryLine + chipsHtml;
+      inspectBtn.textContent = showMainMonthDetails
+        ? '▲ Hide Details'
+        : `▼ More Details (${activeAlertList.length})`;
+      if (showMainMonthDetails) {
+        const chipsHtml = activeAlertList
+          .map(({ cat, met, isAnnualOver, overCents }) => isAnnualOver
+            ? `<button type="button" class="over-cat-chip num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)} ${met.usePriorReserve ? 'over reserve' : 'over yr'}</button>`
+            : `<button type="button" class="over-cat-chip is-warn num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)} vs pace (${formatCompact(met.remainingAnnual)} left)</button>`)
+          .join('');
+        chipsEl.innerHTML = rolledSummaryLine + chipsHtml;
+      } else {
+        chipsEl.innerHTML = rolledSummaryLine;
+      }
     } else {
       inspectBtn.style.display = 'none';
       chipsEl.innerHTML = rolledSummaryLine;
@@ -2338,6 +2345,45 @@
         ccBar.style.display = 'none';
       }
     }
+  }
+
+  function renderCategoryJumpDropdown() {
+    const dd = $('catJumpDropdown');
+    if (!dd) return;
+    const yearObj = ensureYearObj(activeYear);
+    const stdCats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    if (stdCats.length === 0) {
+      dd.innerHTML = '<div class="muted" style="padding:8px 10px; font-size:12px;">No categories yet.</div>';
+      return;
+    }
+
+    const groups = new Map();
+    for (const c of stdCats) {
+      const g = (c.group || 'General').trim() || 'General';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(c);
+    }
+
+    const mShort = MONTH_SHORT[MONTHS.indexOf(activeMonth)] || activeMonth;
+    let html = `<button type="button" class="cat-jump-item is-all${!selectedCategoryDetailId ? ' is-active' : ''}" data-jump-cat-id="__ALL__"><span>📋 All Categories (${stdCats.length})</span><span class="cat-jump-item-sub">Grid</span></button>`;
+
+    for (const [gName, gCats] of groups.entries()) {
+      html += `<div class="cat-jump-group-lbl">${escapeHtml(gName)}</div>`;
+      for (const c of gCats) {
+        const met = computeCategoryMetrics(c, activeMonth);
+        const moVal = (met.monthActual !== null && met.monthActual !== undefined) ? formatCents(met.monthActual) : '$0.00';
+        const isAct = selectedCategoryDetailId === c.id ? ' is-active' : '';
+        html += `<button type="button" class="cat-jump-item${isAct}" data-jump-cat-id="${escapeHtml(c.id)}"><span>${escapeHtml(c.name)}</span><span class="cat-jump-item-sub num">${mShort}: ${moVal}</span></button>`;
+      }
+    }
+    dd.innerHTML = html;
+  }
+
+  function closeCategoryJumpDropdown() {
+    const dd = $('catJumpDropdown');
+    const btn = $('btnJumpCategoryMenu');
+    if (dd) dd.style.display = 'none';
+    if (btn) btn.setAttribute('aria-expanded', 'false');
   }
 
   function renderBudgetView() {
@@ -7165,8 +7211,12 @@
     });
 
     $('btnInspectMonthOver').addEventListener('click', () => {
-      inspectedOverMonth = inspectedOverMonth === activeMonth ? null : activeMonth;
-      renderMonthOverDrilldown(ensureYearObj(activeYear), activeMonth);
+      showMainMonthDetails = !showMainMonthDetails;
+      if (!showMainMonthDetails && inspectedOverMonth === activeMonth) {
+        inspectedOverMonth = null;
+        $('monthOverDrilldown').style.display = 'none';
+      }
+      renderBudgetView();
     });
 
     $('btnCloseOverDrilldown').addEventListener('click', () => {
@@ -7205,7 +7255,42 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
+    $('btnJumpCategoryMenu').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const dd = $('catJumpDropdown');
+      const btn = $('btnJumpCategoryMenu');
+      if (!dd) return;
+      const isOpen = dd.style.display !== 'none';
+      if (isOpen) {
+        closeCategoryJumpDropdown();
+      } else {
+        renderCategoryJumpDropdown();
+        dd.style.display = 'flex';
+        if (btn) btn.setAttribute('aria-expanded', 'true');
+      }
+    });
+
+    $('catJumpDropdown').addEventListener('click', (e) => {
+      const item = e.target.closest('[data-jump-cat-id]');
+      if (!item) return;
+      const targetId = item.dataset.jumpCatId;
+      selectedCategoryDetailId = targetId === '__ALL__' ? null : targetId;
+      activeInlinePill = null;
+      closeCategoryJumpDropdown();
+      renderBudgetView();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    document.addEventListener('click', (e) => {
+      const dd = $('catJumpDropdown');
+      if (!dd || dd.style.display === 'none') return;
+      if (!e.target.closest('.cat-jump-wrap')) {
+        closeCategoryJumpDropdown();
+      }
+    });
+
     $('btnAddCategoryFromSubpage').addEventListener('click', () => {
+      closeCategoryJumpDropdown();
       openAddCategoryModal('standard');
     });
 

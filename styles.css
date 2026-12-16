@@ -1,4 +1,4 @@
-/* Budget Master v46 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v47 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -3694,4 +3694,82 @@ table.audit-table tr.excluded-row {
   grid-template-columns: 1fr auto;
   gap: 8px;
   align-items: center;
+}
+
+
+/* Budget Master v47 Categories Quick-Jump Menu & Compact Main Status Details */
+.categories-top-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.cat-jump-wrap {
+  position: relative;
+}
+
+.cat-jump-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 90;
+  min-width: 240px;
+  max-width: min(320px, 86vw);
+  max-height: 60vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cat-jump-group-lbl {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding: 6px 8px 3px;
+}
+
+.cat-jump-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 9px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+}
+
+.cat-jump-item:hover,
+.cat-jump-item.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cat-jump-item.is-all {
+  border-bottom: 1px solid var(--border);
+  border-radius: 8px 8px 0 0;
+  margin-bottom: 3px;
+  font-weight: 700;
+}
+
+.cat-jump-item-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
