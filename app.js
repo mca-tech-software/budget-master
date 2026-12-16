@@ -1,5 +1,5 @@
 /**
- * Budget Master v54 — Main Application Controller
+ * Budget Master v55 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '54';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '55';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -4009,23 +4009,53 @@
       }
     }
 
-    // Render Additional Savings balance, transfer summary & log for activeYear
+    // Render Additional Savings balance, auto-populated reserve deductions, and Investment / Extra Expenses
     const savTransfers = Array.isArray(yearObj.savingsTransfers) ? yearObj.savingsTransfers : [];
-    const totalSavPulledCents = savTransfers.reduce((s, t) => s + (t.amountCents || 0), 0);
+    const manualSavPulledCents = savTransfers.reduce((s, t) => s + (t.amountCents || 0), 0);
     const savStartCents = Math.max(0, Math.round(Number(yearObj.additionalSavingsBalanceCents) || 0));
-    const savRemainingCents = savStartCents - totalSavPulledCents;
+    const pulledNextYrCents = Math.max(0, Math.round(totals.nextYearReserveYtdCents || 0));
+    const priorPoolStartCents = Math.max(0, Math.round(totals.priorReserveTotalCents || 0));
+    const priorPoolDrawnCents = Math.max(0, Math.round(totals.priorReserveYtdDrawnCents || 0));
+    const priorPoolDeductCents = Math.max(priorPoolStartCents, priorPoolDrawnCents);
+    const savInvExtraCents = savStartCents - pulledNextYrCents - priorPoolDeductCents - manualSavPulledCents;
 
     const savStartDisp = $('savStartDisplay');
     if (savStartDisp) savStartDisp.textContent = formatCents(savStartCents);
+
     const savPulledDisp = $('savPulledDisplay');
-    if (savPulledDisp) savPulledDisp.textContent = formatCents(totalSavPulledCents);
-    const savPulledCnt = $('savPulledCountSub');
-    if (savPulledCnt) savPulledCnt.textContent = `${savTransfers.length} ${savTransfers.length === 1 ? 'pull' : 'pulls'}`;
+    if (savPulledDisp) {
+      savPulledDisp.textContent = pulledNextYrCents > 0 ? `−${formatCents(pulledNextYrCents)}` : '$0.00';
+      savPulledDisp.className = `v num ${pulledNextYrCents > 0 ? 'text-warn' : ''}`;
+    }
+    const savPulledNextYrSub = $('savPulledNextYrSub');
+    if (savPulledNextYrSub) {
+      savPulledNextYrSub.textContent = `For ${nextYrNum} (${mShort} YTD)`;
+    }
+
+    const savPriorPoolDisp = $('savPriorPoolDisplay');
+    if (savPriorPoolDisp) {
+      savPriorPoolDisp.textContent = priorPoolDeductCents > 0 ? `−${formatCents(priorPoolDeductCents)}` : '$0.00';
+      savPriorPoolDisp.className = `v num ${priorPoolDrawnCents > priorPoolStartCents ? 'text-bad' : (priorPoolDeductCents > 0 ? 'text-warn' : '')}`;
+    }
+    const savPriorPoolSub = $('savPriorPoolSub');
+    if (savPriorPoolSub) {
+      savPriorPoolSub.textContent = priorPoolDrawnCents > priorPoolStartCents
+        ? `Includes +${formatCompact(priorPoolDrawnCents - priorPoolStartCents)} overage`
+        : `${prevYrStr} bucket total`;
+    }
+
     const savRemDisp = $('savRemainingDisplay');
     if (savRemDisp) {
-      savRemDisp.textContent = formatCents(savRemainingCents);
-      savRemDisp.className = `v num ${savRemainingCents >= 0 ? 'text-good' : 'text-bad'}`;
+      savRemDisp.textContent = formatCents(savInvExtraCents);
+      savRemDisp.className = `v num ${savInvExtraCents >= 0 ? 'text-good' : 'text-bad'}`;
     }
+    const savRemSub = $('savRemainingSub');
+    if (savRemSub) {
+      savRemSub.textContent = manualSavPulledCents > 0
+        ? `After ${formatCompact(manualSavPulledCents)} manual pulls`
+        : `Free for ${activeYear}`;
+    }
+
     const savBalInp = $('savStartBalanceInput');
     if (savBalInp && document.activeElement !== savBalInp) {
       savBalInp.value = savStartCents > 0 ? (savStartCents / 100).toFixed(2) : '';
@@ -4033,7 +4063,7 @@
 
     const savBadgeEl = $('savTotalPulledBadge');
     if (savBadgeEl) {
-      savBadgeEl.textContent = `${formatCents(totalSavPulledCents)} pulled in ${activeYear}`;
+      savBadgeEl.textContent = `${formatCents(manualSavPulledCents)} manual pulls in ${activeYear}`;
     }
     const savListEl = $('savTransfersList');
     if (savListEl) {
@@ -7517,10 +7547,21 @@
       }
     });
 
+    function syncCategoryReserveVisibility() {
+      const isRes = Boolean($('catUsePriorReserveInput') && $('catUsePriorReserveInput').checked);
+      const priorWrap = $('catPriorReserveWrap');
+      if (priorWrap) priorWrap.style.display = isRes ? 'block' : 'none';
+      const flexWrap = $('catFlexiblePacingWrap');
+      if (flexWrap) flexWrap.style.display = isRes ? 'none' : 'flex';
+      if (isRes && $('catFlexiblePacingInput')) {
+        $('catFlexiblePacingInput').checked = false;
+      }
+    }
+
     $('btnAddReserveCategory').addEventListener('click', () => {
       openAddCategoryModal('standard');
       $('catUsePriorReserveInput').checked = true;
-      $('catPriorReserveWrap').style.display = 'block';
+      syncCategoryReserveVisibility();
       setTimeout(() => $('catNameInput').focus(), 60);
     });
 
@@ -7786,11 +7827,10 @@
             $('catBillMonthInput').innerHTML = buildBillMonthOptionsHtml(cat.billMonth || activeMonth, cFreq);
             $('catBillMonthWrap').style.display = 'block';
           }
-          $('catRolloverInput').checked = Boolean(cat.rollover);
           $('catFlexiblePacingInput').checked = Boolean(cat.flexiblePacing);
           const hasPriorRes = Boolean(cat.usePriorReserve);
           $('catUsePriorReserveInput').checked = hasPriorRes;
-          $('catPriorReserveWrap').style.display = hasPriorRes ? 'block' : 'none';
+          syncCategoryReserveVisibility();
           $('catPriorReserveInput').value = cat.priorReserveCents ? (cat.priorReserveCents / 100).toFixed(2) : '';
           $('catNextYearReserveInput').value = cat.nextYearReserveCents ? (cat.nextYearReserveCents / 100).toFixed(2) : '';
           setCategoryModalMode('standard');
@@ -8826,11 +8866,10 @@
             $('catBillMonthInput').innerHTML = buildBillMonthOptionsHtml(cat.billMonth || activeMonth, cFreq);
             $('catBillMonthWrap').style.display = 'block';
           }
-          $('catRolloverInput').checked = Boolean(cat.rollover);
           $('catFlexiblePacingInput').checked = Boolean(cat.flexiblePacing);
           const hasPriorRes = Boolean(cat.usePriorReserve);
           $('catUsePriorReserveInput').checked = hasPriorRes;
-          $('catPriorReserveWrap').style.display = hasPriorRes ? 'block' : 'none';
+          syncCategoryReserveVisibility();
           $('catPriorReserveInput').value = cat.priorReserveCents ? (cat.priorReserveCents / 100).toFixed(2) : '';
           $('catNextYearReserveInput').value = cat.nextYearReserveCents ? (cat.nextYearReserveCents / 100).toFixed(2) : '';
           setCategoryModalMode('standard');
@@ -9196,7 +9235,7 @@
     });
 
     $('catUsePriorReserveInput').addEventListener('change', () => {
-      $('catPriorReserveWrap').style.display = $('catUsePriorReserveInput').checked ? 'block' : 'none';
+      syncCategoryReserveVisibility();
       if ($('catUsePriorReserveInput').checked) {
         setTimeout(() => $('catPriorReserveInput').focus(), 40);
       }
@@ -9579,10 +9618,9 @@
       $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(null, activeYear, activeMonth);
       $('catFreqInput').value = 'monthly';
       $('catBillMonthWrap').style.display = 'none';
-      $('catRolloverInput').checked = false;
       $('catFlexiblePacingInput').checked = false;
       $('catUsePriorReserveInput').checked = false;
-      $('catPriorReserveWrap').style.display = 'none';
+      syncCategoryReserveVisibility();
       $('catPriorReserveInput').value = '';
       $('catNextYearReserveInput').value = '';
 
@@ -9771,9 +9809,9 @@
       const billMonth = (frequency === 'monthly' || frequency === 'as_needed')
         ? null
         : (normalizeBillMonth($('catBillMonthInput').value) || activeMonth);
-      const rollover = $('catRolloverInput').checked;
-      const flexiblePacing = $('catFlexiblePacingInput').checked;
+      const rollover = false;
       const usePriorReserve = $('catUsePriorReserveInput').checked;
+      const flexiblePacing = usePriorReserve ? false : $('catFlexiblePacingInput').checked;
       const parsedPriorRes = XlsxEngine.parseCurrencyToCents($('catPriorReserveInput').value);
       const priorReserveCents = usePriorReserve && parsedPriorRes !== null && parsedPriorRes > 0 ? parsedPriorRes : 0;
       const parsedNextRes = XlsxEngine.parseCurrencyToCents($('catNextYearReserveInput').value);
@@ -10165,88 +10203,6 @@
     });
     $('passphraseInput2').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') $('btnConfirmPass').click();
-    });
-
-    // ---- Quick Year Cloning (preserves income sources & sub-item names cleanly) ----
-    $('btnCloneYear').addEventListener('click', async () => {
-      const newYr = String($('cloneTargetYear').value || '').trim();
-      const infl = Number($('cloneInflationPct').value) || 0;
-      if (!newYr || !/^\d{4}$/.test(newYr)) {
-        showToast('Enter a valid 4-digit target year.');
-        return;
-      }
-      if (state.years[newYr] && !confirm(`Year ${newYr} already exists. Overwrite it?`)) return;
-
-      const srcYear = ensureYearObj(activeYear);
-      const mult = 1 + infl / 100;
-      const clonedCats = srcYear.categories.map((c) => {
-        const met = computeCategoryMetrics(c, '12');
-        const baseNewBudget = Math.round((c.annualBudgetCents || 0) * mult);
-        const rolloverCarry = c.rollover && met.remainingAnnual > 0 ? met.remainingAnnual : 0;
-        const notes = {};
-        if (rolloverCarry > 0) {
-          notes['01'] = `Includes ${formatCents(rolloverCarry)} sinking-fund rollover from ${activeYear}`;
-        }
-        const clonedSubs = getCategorySubItems(c).map((sub) => ({
-          id: uid('sub'),
-          name: sub.name,
-          paymentMethod: normalizePaymentMethod(sub.paymentMethod),
-          frequency: normalizeFrequency(sub.frequency),
-          billMonth: normalizeBillMonth(sub.billMonth),
-          dueDay: normalizeDueDay(sub.dueDay),
-          monthlyActualsCents: createEmptyMonthMap()
-        }));
-        return {
-          id: uid('cat'),
-          name: c.name,
-          group: c.group,
-          annualBudgetCents: baseNewBudget + rolloverCarry,
-          paymentMethod: normalizePaymentMethod(c.paymentMethod),
-          frequency: normalizeFrequency(c.frequency),
-          billMonth: normalizeBillMonth(c.billMonth),
-          dueDay: normalizeDueDay(c.dueDay),
-          rollover: Boolean(c.rollover),
-          flexiblePacing: Boolean(c.flexiblePacing),
-          usePriorReserve: Boolean(c.usePriorReserve || (c.nextYearReserveCents || 0) > 0),
-          priorReserveCents: computeNextYearCategoryReserveCarryCents(c, 0),
-          nextYearReserveCents: Math.max(0, Math.round(Number(c.nextYearReserveCents) || 0)),
-          defaultPayType: getCategoryDefaultPayType(c),
-          financePlan: c.financePlan ? { ...c.financePlan } : undefined,
-          monthlyDueCents: createEmptyMonthMap(),
-          monthlyActualsCents: createEmptyMonthMap(),
-          subItems: clonedSubs,
-          notes
-        };
-      });
-
-      const clonedIncomeSources = (srcYear.incomeSources || []).map((inc) => ({
-        id: uid('inc'),
-        name: inc.name,
-        annualAmountCents: Math.round((inc.annualAmountCents || 0) * mult)
-      }));
-
-      const clonedSources = srcYear.fundingSources.map((s) => ({
-        id: uid('src'),
-        name: s.name,
-        type: s.type,
-        annualTargetCents: Math.round((s.annualTargetCents || 0) * mult),
-        defaultTaxWithholdingRate: s.defaultTaxWithholdingRate,
-        monthlyDistributions: createEmptyMonthMap()
-      }));
-
-      state.years[newYr] = {
-        label: `${newYr} Budget`,
-        incomeSources: clonedIncomeSources,
-        extraIncome: [],
-        categories: clonedCats,
-        fundingSources: clonedSources
-      };
-      activeYear = newYr;
-      activeMonth = '01';
-      await persistState();
-      renderAll();
-      switchView('view-budget');
-      showToast(`Cloned ${newYr} with ${infl}% adjustment`);
     });
 
     // ---- Sample & Reset ----

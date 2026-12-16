@@ -1,4 +1,4 @@
-/* Budget Master v54 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v55 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -4208,4 +4208,16 @@ button.cc-sum-item-row:active {
   margin-top: 10px;
   padding-bottom: 10px;
   border-bottom: 1px dashed var(--border);
+}
+
+
+/* Budget Master v55 — 4-Tile Additional Savings Summary Strip */
+.summary-strip.is-four {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+@media (min-width: 640px) {
+  .summary-strip.is-four {
+    grid-template-columns: repeat(4, 1fr);
+  }
 }
