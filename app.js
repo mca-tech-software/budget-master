@@ -1,5 +1,5 @@
 /**
- * Budget Master v41 — Main Application Controller
+ * Budget Master v44 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '41';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '44';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -197,16 +197,23 @@
 
   function syncSubItemFromEntries(sub, monthKey) {
     if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
+    if (!sub.monthlyDueCents) sub.monthlyDueCents = createEmptyMonthMap();
     const entries = getSubItemMonthEntries(sub, monthKey);
     if (entries.length === 0) {
       sub.monthlyActualsCents[monthKey] = null;
       return;
     }
     let sum = 0;
+    let cardUnpaid = 0;
     for (const ent of entries) {
-      sum += ent.amountCents || 0;
+      const amt = ent.amountCents || 0;
+      sum += amt;
+      if (normalizeEntryPayType(ent.payType) === 'card') {
+        cardUnpaid += amt;
+      }
     }
     sub.monthlyActualsCents[monthKey] = sum;
+    sub.monthlyDueCents[monthKey] = cardUnpaid > 0 ? cardUnpaid : null;
   }
 
   function getSubItemMonthCardUnpaidCents(sub, monthKey) {
@@ -298,16 +305,24 @@
           markedCents += ent.amountCents || 0;
         }
       }
+      let touchedSub = false;
       for (const sub of getCategorySubItems(cat)) {
         const subEntries = getSubItemMonthEntries(sub, monthKey);
+        let subChanged = false;
         for (const ent of subEntries) {
           if (normalizeEntryPayType(ent.payType) === 'card') {
             ent.payType = 'paid';
             markedCount++;
             markedCents += ent.amountCents || 0;
+            subChanged = true;
           }
         }
+        if (subChanged) {
+          syncSubItemFromEntries(sub, monthKey);
+          touchedSub = true;
+        }
       }
+      if (touchedSub) syncCategoryFromSubItems(cat);
     }
     return { markedCount, markedCents };
   }
@@ -533,7 +548,8 @@
     bimonthly: 'Bi-Monthly',
     quarterly: 'Quarterly',
     semiannual: 'Semi-Annual',
-    annual: 'Annual'
+    annual: 'Annual',
+    as_needed: 'As Needed'
   };
 
   function normalizeFrequency(raw) {
@@ -543,6 +559,7 @@
     if (s === 'quarterly' || s === 'every3months' || s === '3' || s === 'quarter') return 'quarterly';
     if (s === 'semiannual' || s === 'semiannually' || s === 'every6months' || s === '6' || s === 'biannual') return 'semiannual';
     if (s === 'annual' || s === 'annually' || s === 'yearly' || s === 'onceayear' || s === '12') return 'annual';
+    if (s === 'asneeded' || s === 'occasional' || s === 'unscheduled' || s === 'irregular' || s === 'whenneeded' || s === 'adhoc' || s === '0') return 'as_needed';
     return 'monthly';
   }
 
@@ -575,6 +592,7 @@
 
   function isBillScheduledForMonth({ frequency, billMonth }, monthKey) {
     const freq = normalizeFrequency(frequency);
+    if (freq === 'as_needed') return false;
     if (freq === 'monthly') return true;
     const mIdx = MONTHS.indexOf(monthKey);
     if (mIdx < 0) return true;
@@ -587,6 +605,7 @@
 
   function getNextScheduledMonthKey({ frequency, billMonth }, fromMonthKey) {
     const freq = normalizeFrequency(frequency);
+    if (freq === 'as_needed') return null;
     const fromIdx = Math.max(0, MONTHS.indexOf(fromMonthKey));
     if (freq === 'monthly') return MONTHS[fromIdx];
     for (let offset = 1; offset <= 12; offset++) {
@@ -601,6 +620,9 @@
   function formatBillScheduleSummary({ frequency, billMonth, dueDay }, yearStr, activeMonthKey) {
     const freq = normalizeFrequency(frequency);
     const freqLbl = FREQ_LABELS[freq] || 'Monthly';
+    if (freq === 'as_needed') {
+      return 'As Needed';
+    }
     const scheduledHere = isBillScheduledForMonth({ frequency: freq, billMonth }, activeMonthKey);
     if (freq === 'monthly') {
       const dueLbl = formatDueDateForMonth(dueDay, yearStr, activeMonthKey);
@@ -625,7 +647,8 @@
       ['bimonthly', '🔄 Bi-Monthly (2 mo)'],
       ['quarterly', '🔄 Quarterly (3 mo)'],
       ['semiannual', '🔄 Semi-Annual (6 mo)'],
-      ['annual', '🔄 Annual (1/yr)']
+      ['annual', '🔄 Annual (1/yr)'],
+      ['as_needed', '🔄 As Needed (Occasional)']
     ];
     return opts
       .map(([val, lbl]) => `<option value="${val}"${cur === val ? ' selected' : ''}>${lbl}</option>`)
@@ -888,8 +911,11 @@
           sumPaid += vPaid;
           hasAnyPaid = true;
         }
-        const vDue = sub.monthlyDueCents ? sub.monthlyDueCents[mk] : null;
-        if (vDue !== null && vDue !== undefined) {
+        const subCardDue = getSubItemMonthCardUnpaidCents(sub, mk);
+        const vDue = subCardDue.count > 0
+          ? subCardDue.unpaidCents
+          : (sub.monthlyDueCents ? sub.monthlyDueCents[mk] : null);
+        if (vDue !== null && vDue !== undefined && vDue > 0) {
           sumDue += vDue;
           hasAnyDue = true;
         }
@@ -1156,7 +1182,7 @@
     if (annual <= 0) return targets;
 
     const freq = normalizeFrequency(cat.frequency);
-    if (!cat.flexiblePacing && freq !== 'monthly') {
+    if (!cat.flexiblePacing && freq !== 'monthly' && freq !== 'as_needed') {
       const scheduledIndices = [];
       for (let i = 0; i < 12; i++) {
         if (isBillScheduledForMonth(cat, MONTHS[i])) {
@@ -1385,14 +1411,42 @@
     };
   }
 
-  // ---- PWA Update Detection & Banner ----
-  function showUpdateBanner(worker) {
-    waitingWorker = worker;
+  // ---- PWA Update Detection & Banner (Startup-Only Check) ----
+  function showUpdateBanner(worker, remoteVer = null) {
+    if (worker) waitingWorker = worker;
+    const textEl = $('updateBannerText');
+    if (textEl) {
+      textEl.textContent = remoteVer
+        ? `🔄 Budget Master v${remoteVer} is available.`
+        : '🔄 A new update for Budget Master is available.';
+    }
     const banner = $('updateBanner');
     if (banner) banner.classList.add('show');
   }
 
+  async function checkRemoteBuildIdOnStartup() {
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    try {
+      const resp = await fetch(`./index.html?vcheck=${Date.now()}`, { cache: 'no-store' });
+      if (!resp || !resp.ok) return;
+      const htmlText = await resp.text();
+      const match = /name="app-build-id"\s+content="(\d+)"/i.exec(htmlText) || /data-app-version="(\d+)"/i.exec(htmlText);
+      if (!match) return;
+      const remoteNum = parseInt(match[1], 10);
+      const localNum = parseInt(APP_VERSION, 10);
+      if (Number.isFinite(remoteNum) && Number.isFinite(localNum) && remoteNum > localNum) {
+        showUpdateBanner(swRegistration ? swRegistration.waiting : null, String(remoteNum));
+      }
+    } catch {
+      // Offline or unreachable; stay silent on startup
+    }
+  }
+
   function registerServiceWorkerUpdates() {
+    // One-time startup check for a newer published build ID (no continuous polling)
+    checkRemoteBuildIdOnStartup();
+
     if (!('serviceWorker' in navigator)) return;
     if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
 
@@ -1421,15 +1475,10 @@
           });
         });
 
+        // Single startup check when the app first opens
         reg.update().catch(() => {});
       })
       .catch((err) => console.warn('SW register:', err));
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && swRegistration) {
-        swRegistration.update().catch(() => {});
-      }
-    });
   }
 
   function checkBuildIdTransition() {
@@ -2465,8 +2514,13 @@
                 && activeInlinePill.itemId === s.id;
 
               if (isEditingThisSub) {
-                const dueEditStr = sDue !== null && sDue !== undefined ? (sDue / 100).toFixed(2) : '';
-                const paidEditStr = sPaid !== null && sPaid !== undefined ? (sPaid / 100).toFixed(2) : '';
+                const inlEntries = getSubItemMonthEntries(s, activeMonth);
+                const inlCard = getSubItemMonthCardUnpaidCents(s, activeMonth);
+                const inlEffDue = inlCard.count > 0 ? inlCard.unpaidCents : sDue;
+                const inlCashPaid = subIsPaid ? Math.max(0, sPaid - inlCard.unpaidCents) : 0;
+                const inlDispPaid = inlEntries.length > 0 ? (inlCashPaid > 0 ? inlCashPaid : null) : sPaid;
+                const dueEditStr = inlEffDue !== null && inlEffDue !== undefined && inlEffDue > 0 ? (inlEffDue / 100).toFixed(2) : '';
+                const paidEditStr = inlDispPaid !== null && inlDispPaid !== undefined ? (inlDispPaid / 100).toFixed(2) : '';
                 return `
                   <div class="inline-pill-editor" data-inline-editor="sub" data-cat-id="${cat.id}" data-sub-id="${s.id}">
                     <div class="inline-pill-editor-grid is-sub-grid">
@@ -4172,7 +4226,7 @@
     $('itemFreqSelect').value = itemFreq;
     const itemBillMoSel = $('itemBillMonthSelect');
     const itemFreqRow = $('itemFreqRow');
-    if (itemFreq === 'monthly') {
+    if (itemFreq === 'monthly' || itemFreq === 'as_needed') {
       itemBillMoSel.style.display = 'none';
       itemFreqRow.classList.add('is-monthly');
     } else {
@@ -4269,8 +4323,13 @@
     const subs = getCategorySubItems(cat);
 
     $('subItemsModalTitle').textContent = `${cat.name} — ${mLabel} ${activeYear}`;
-    const dueVal = cat.monthlyDueCents ? cat.monthlyDueCents[activeMonth] : null;
-    $('subItemsMonthDue').textContent = dueVal !== null && dueVal !== undefined ? formatCents(dueVal) : '$0.00';
+    let computedMonthDue = 0;
+    for (const s of subs) {
+      const sCard = getSubItemMonthCardUnpaidCents(s, activeMonth);
+      const sDueVal = sCard.count > 0 ? sCard.unpaidCents : (s.monthlyDueCents ? s.monthlyDueCents[activeMonth] : null);
+      if (sDueVal !== null && sDueVal !== undefined && sDueVal > 0) computedMonthDue += sDueVal;
+    }
+    $('subItemsMonthDue').textContent = formatCents(computedMonthDue);
 
     $('subItemsMonthLabel').textContent = `${mLabel} Paid (Rolled Up)`;
     const monthVal = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
@@ -4285,10 +4344,21 @@
 
     listEl.innerHTML = subs
       .map((sub) => {
+        const sEntriesForInputs = getSubItemMonthEntries(sub, activeMonth);
+        const subCard = getSubItemMonthCardUnpaidCents(sub, activeMonth);
         const curPaid = sub.monthlyActualsCents ? sub.monthlyActualsCents[activeMonth] : null;
-        const paidStr = curPaid !== null && curPaid !== undefined ? (curPaid / 100).toFixed(2) : '';
-        const curDue = sub.monthlyDueCents ? sub.monthlyDueCents[activeMonth] : null;
-        const dueStr = curDue !== null && curDue !== undefined ? (curDue / 100).toFixed(2) : '';
+        const isPaid = curPaid !== null && curPaid !== undefined;
+        const subCashPaidCents = isPaid ? Math.max(0, curPaid - subCard.unpaidCents) : 0;
+
+        // When receipts exist, Amount Due auto-tracks unpaid credit card charges and Paid shows settled cash/bank payments
+        const curDue = subCard.count > 0
+          ? subCard.unpaidCents
+          : (sub.monthlyDueCents ? sub.monthlyDueCents[activeMonth] : null);
+        const dueStr = curDue !== null && curDue !== undefined && curDue > 0 ? (curDue / 100).toFixed(2) : '';
+        const displayPaidCents = sEntriesForInputs.length > 0
+          ? (subCashPaidCents > 0 ? subCashPaidCents : null)
+          : curPaid;
+        const paidStr = displayPaidCents !== null && displayPaidCents !== undefined ? (displayPaidCents / 100).toFixed(2) : '';
 
         const stats = computeSubItemYtd(sub, activeMonth);
         const payMode = normalizePaymentMethod(sub.paymentMethod);
@@ -4299,12 +4369,8 @@
         const billMoOptions = buildBillMonthOptionsHtml(subBillMo, subFreq);
         const dueDayOptions = buildDueDayOptionsHtml(sub.dueDay, activeYear, activeMonth);
         const dueFormatted = formatDueDateForMonth(sub.dueDay, activeYear, activeMonth);
-        const isPaid = curPaid !== null && curPaid !== undefined;
         const isOverdue = isSubItemOverdue(sub, activeYear, activeMonth);
         const scheduledHere = isBillScheduledForMonth(sub, activeMonth) || (curDue !== null && curDue !== undefined && curDue > 0);
-
-        const subCard = getSubItemMonthCardUnpaidCents(sub, activeMonth);
-        const subCashPaidCents = isPaid ? Math.max(0, curPaid - subCard.unpaidCents) : 0;
 
         let statusBadgeHtml = '';
         if (subCard.count > 0) {
@@ -4322,8 +4388,8 @@
           statusBadgeHtml = `<span>${MONTH_SHORT[mIdx]}: Not paid${dueFormatted ? ` • Due ${escapeHtml(dueFormatted)}` : ''}</span>`;
         }
 
-        const payDueBtnHtml = (!isPaid && curDue !== null && curDue !== undefined && curDue > 0)
-          ? `<button type="button" class="btn-pay-due" data-sub-pay-due="${sub.id}" title="Copy Amount Due into Paid">✓ Pay Due</button>`
+        const payDueBtnHtml = (subCard.count > 0 || (!isPaid && curDue !== null && curDue !== undefined && curDue > 0))
+          ? `<button type="button" class="btn-pay-due" data-sub-pay-due="${sub.id}" title="${subCard.count > 0 ? 'Mark credit card charges paid for this sub-item' : 'Copy Amount Due into Paid'}">✓ Pay Due</button>`
           : '';
 
         return `
@@ -4358,11 +4424,11 @@
                 ${dueDayOptions}
               </select>
             </div>
-            <div class="subitem-freq-row${subFreq === 'monthly' ? ' is-monthly' : ''}">
+            <div class="subitem-freq-row${(subFreq === 'monthly' || subFreq === 'as_needed') ? ' is-monthly' : ''}">
               <select class="subitem-freq-select" data-sub-freq="${sub.id}" aria-label="${escapeHtml(sub.name)} billing frequency">
                 ${freqOptions}
               </select>
-              ${subFreq !== 'monthly' ? `<select class="subitem-freq-select" data-sub-billmo="${sub.id}" aria-label="${escapeHtml(sub.name)} starting or billing month">${billMoOptions}</select>` : ''}
+              ${(subFreq !== 'monthly' && subFreq !== 'as_needed') ? `<select class="subitem-freq-select" data-sub-billmo="${sub.id}" aria-label="${escapeHtml(sub.name)} starting or billing month">${billMoOptions}</select>` : ''}
             </div>
             <div class="subitem-meta num" style="align-items:center;">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
@@ -4383,33 +4449,6 @@
                 <div class="subitem-audit-box" data-sub-audit-grid="${sub.id}">
                   <span class="subitem-audit-label">12-Month Paid Audit Trail (Jan–Dec • tap month to switch)</span>
                   <div class="month-grid-12" style="margin-top:0;">${auditCells}</div>
-                </div>`;
-            })()}
-            ${(() => {
-              const sEntries = getSubItemMonthEntries(sub, activeMonth);
-              const defPay = getCategoryDefaultPayType(cat);
-              const defIsCard = defPay === 'card';
-              const sPills = sEntries.map((ent, eIdx) => {
-                const eLbl = (ent.label || '').trim() || `Receipt #${eIdx + 1}`;
-                const eCard = normalizeEntryPayType(ent.payType) === 'card';
-                return `<span class="inline-pill-btn ${eCard ? 'is-card-unpaid' : 'is-paid'} num" style="cursor:default;">${eCard ? '💳' : '✓'} ${escapeHtml(eLbl)}: ${formatCents(ent.amountCents || 0)} <button type="button" data-submodal-toggle-ent="${sub.id}" data-ent-id="${ent.id}" title="Toggle Paid vs Credit Card" style="border:none;background:transparent;cursor:pointer;font-weight:800;padding:0 2px;color:inherit;">⇄</button><button type="button" data-submodal-del-ent="${sub.id}" data-ent-id="${ent.id}" title="Remove receipt" style="border:none;background:transparent;cursor:pointer;font-weight:800;padding:0 2px;color:inherit;">✕</button></span>`;
-              }).join('');
-              return `
-                <div class="subitem-receipts-box">
-                  ${sPills ? `<div class="inline-pills-wrap" style="margin-top:0;">${sPills}</div>` : ''}
-                  <div class="subitem-receipt-add-grid">
-                    <input type="text" data-submodal-ent-label="${sub.id}" placeholder="Receipt store / note">
-                    <div class="subitem-amt-wrap">
-                      <span class="entry-prefix" style="left:8px;">$</span>
-                      <input type="text" class="subitem-amt-input num" inputmode="decimal" data-submodal-ent-amt="${sub.id}" placeholder="Amount">
-                    </div>
-                    <button type="button" class="btn-quick-add" style="min-height:36px;padding:0 10px;font-size:12px;" data-submodal-add-ent="${sub.id}">+ Receipt</button>
-                  </div>
-                  <div class="pay-type-toggle-row" data-paytype-group>
-                    <input type="hidden" data-submodal-ent-paytype="${sub.id}" value="${defPay}">
-                    <button type="button" class="pay-type-pill${defIsCard ? ' active-card' : ''}" data-set-paytype="card">💳 Credit Card (Unpaid)</button>
-                    <button type="button" class="pay-type-pill${!defIsCard ? ' active-paid' : ''}" data-set-paytype="paid">✓ Paid (Cash/Bank)</button>
-                  </div>
                 </div>`;
             })()}
           </div>`;
@@ -6030,18 +6069,33 @@
       switchView(lastMainView);
     });
 
-    $('btnThemeToggle').addEventListener('click', () => {
+    function syncThemeButtons(theme) {
+      const isDark = theme === 'dark';
+      const settingsBtn = $('btnThemeToggle');
+      if (settingsBtn) settingsBtn.textContent = isDark ? '☀️ Light Mode' : '🌙 Dark Mode';
+      const headerBtn = $('btnThemeHeader');
+      if (headerBtn) {
+        headerBtn.textContent = isDark ? '☀️' : '🌙';
+        headerBtn.title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+      }
+    }
+
+    function toggleAppTheme() {
       const cur = document.documentElement.getAttribute('data-theme') || 'light';
       const next = cur === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('rl_theme', next);
-      $('btnThemeToggle').textContent = next === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode';
+      syncThemeButtons(next);
       if (state) {
         state.theme = next;
         persistState();
       }
+      if ($('view-budget').classList.contains('active')) renderBudgetView();
       if ($('view-charts').classList.contains('active')) renderChartsView();
-    });
+    }
+
+    $('btnThemeToggle').addEventListener('click', toggleAppTheme);
+    $('btnThemeHeader').addEventListener('click', toggleAppTheme);
 
     $('btnOpenHelp').addEventListener('click', () => {
       $('modalHelpGuide').classList.add('open');
@@ -6265,7 +6319,7 @@
           $('catPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
           $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
           $('catFreqInput').value = cFreq;
-          if (cFreq === 'monthly') {
+          if (cFreq === 'monthly' || cFreq === 'as_needed') {
             $('catBillMonthWrap').style.display = 'none';
           } else {
             $('catBillMonthInput').innerHTML = buildBillMonthOptionsHtml(cat.billMonth || activeMonth, cFreq);
@@ -7111,7 +7165,7 @@
           $('catPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
           $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
           $('catFreqInput').value = cFreq;
-          if (cFreq === 'monthly') {
+          if (cFreq === 'monthly' || cFreq === 'as_needed') {
             $('catBillMonthWrap').style.display = 'none';
           } else {
             $('catBillMonthInput').innerHTML = buildBillMonthOptionsHtml(cat.billMonth || activeMonth, cFreq);
@@ -7451,7 +7505,7 @@
       if (!cat) return;
       const nextFreq = normalizeFrequency($('itemFreqSelect').value);
       cat.frequency = nextFreq;
-      if (nextFreq === 'monthly') {
+      if (nextFreq === 'monthly' || nextFreq === 'as_needed') {
         cat.billMonth = null;
       } else if (!cat.billMonth) {
         cat.billMonth = activeMonth;
@@ -7478,7 +7532,7 @@
     $('newSubItemFreq').addEventListener('change', () => {
       const freq = normalizeFrequency($('newSubItemFreq').value);
       const bmSel = $('newSubItemBillMonth');
-      if (freq === 'monthly') {
+      if (freq === 'monthly' || freq === 'as_needed') {
         bmSel.style.display = 'none';
       } else {
         bmSel.innerHTML = buildBillMonthOptionsHtml(bmSel.value || activeMonth, freq);
@@ -7545,7 +7599,7 @@
       const payMethod = normalizePaymentMethod($('newSubItemPayMethod').value);
       const dueDay = normalizeDueDay($('newSubItemDueDay').value);
       const frequency = normalizeFrequency($('newSubItemFreq').value);
-      const billMonth = frequency === 'monthly'
+      const billMonth = (frequency === 'monthly' || frequency === 'as_needed')
         ? null
         : (normalizeBillMonth($('newSubItemBillMonth').value) || activeMonth);
 
@@ -7588,16 +7642,6 @@
       if (e.key === 'Enter') $('btnAddSubItem').click();
     });
 
-    $('subItemsListContainer').addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      const box = e.target.closest('.subitem-receipts-box');
-      if (box) {
-        e.preventDefault();
-        const addBtn = box.querySelector('[data-submodal-add-ent]');
-        if (addBtn) addBtn.click();
-      }
-    });
-
     $('subItemsListContainer').addEventListener('change', async (e) => {
       const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
       if (!cat) return;
@@ -7626,7 +7670,7 @@
         if (!sub) return;
         const nextFreq = normalizeFrequency(freqSel.value);
         sub.frequency = nextFreq;
-        if (nextFreq === 'monthly') {
+        if (nextFreq === 'monthly' || nextFreq === 'as_needed') {
           sub.billMonth = null;
         } else if (!sub.billMonth) {
           sub.billMonth = activeMonth;
@@ -7712,85 +7756,6 @@
     });
 
     $('subItemsListContainer').addEventListener('click', async (e) => {
-      const togglePayBtn = e.target.closest('[data-set-paytype]');
-      if (togglePayBtn) {
-        const group = togglePayBtn.closest('[data-paytype-group]');
-        if (!group) return;
-        const chosen = togglePayBtn.dataset.setPaytype === 'card' ? 'card' : 'paid';
-        const hiddenInp = group.querySelector('input[type="hidden"]');
-        if (hiddenInp) hiddenInp.value = chosen;
-        group.querySelectorAll('[data-set-paytype]').forEach((btn) => {
-          btn.classList.remove('active-card', 'active-paid');
-          if (btn.dataset.setPaytype === chosen) {
-            btn.classList.add(chosen === 'card' ? 'active-card' : 'active-paid');
-          }
-        });
-        return;
-      }
-
-      const subModalAddEntBtn = e.target.closest('[data-submodal-add-ent]');
-      if (subModalAddEntBtn) {
-        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
-        if (!cat) return;
-        const subId = subModalAddEntBtn.dataset.submodalAddEnt;
-        const sub = getCategorySubItems(cat).find((s) => s.id === subId);
-        if (!sub) return;
-        const row = subModalAddEntBtn.closest('.subitem-receipts-box');
-        const lblInp = row ? row.querySelector(`[data-submodal-ent-label="${subId}"]`) : null;
-        const amtInp = row ? row.querySelector(`[data-submodal-ent-amt="${subId}"]`) : null;
-        const payInp = row ? row.querySelector(`[data-submodal-ent-paytype="${subId}"]`) : null;
-        const parsed = parseMathExpressionToCents(amtInp ? amtInp.value : '');
-        if (parsed.error || parsed.cents === null || parsed.cents === 0) {
-          showToast(parsed.error || 'Enter a non-zero receipt amount.');
-          return;
-        }
-        const chosenPay = payInp ? normalizeEntryPayType(payInp.value) : getCategoryDefaultPayType(cat);
-        applyDeltaToSubItemMonth(cat, sub, activeMonth, parsed.cents, lblInp ? lblInp.value : '', chosenPay);
-        await persistState();
-        renderSubItemsModal(cat);
-        renderBudgetView();
-        renderIraView();
-        if ($('view-charts').classList.contains('active')) renderChartsView();
-        showToast(`Added receipt to ${sub.name}: ${formatCents(parsed.cents)}`);
-        return;
-      }
-
-      const subModalToggleEntBtn = e.target.closest('[data-submodal-toggle-ent]');
-      if (subModalToggleEntBtn) {
-        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
-        if (!cat) return;
-        const sub = getCategorySubItems(cat).find((s) => s.id === subModalToggleEntBtn.dataset.submodalToggleEnt);
-        if (!sub) return;
-        const entries = getSubItemMonthEntries(sub, activeMonth);
-        const ent = entries.find((x) => x.id === subModalToggleEntBtn.dataset.entId);
-        if (!ent) return;
-        ent.payType = normalizeEntryPayType(ent.payType) === 'card' ? 'paid' : 'card';
-        await persistState();
-        renderSubItemsModal(cat);
-        renderBudgetView();
-        showToast(`Marked receipt ${ent.payType === 'card' ? 'Credit Card (Unpaid)' : 'Paid (Cash/Bank)'}`);
-        return;
-      }
-
-      const subModalDelEntBtn = e.target.closest('[data-submodal-del-ent]');
-      if (subModalDelEntBtn) {
-        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
-        if (!cat) return;
-        const sub = getCategorySubItems(cat).find((s) => s.id === subModalDelEntBtn.dataset.submodalDelEnt);
-        if (!sub) return;
-        const entries = getSubItemMonthEntries(sub, activeMonth);
-        sub.monthlyEntries[activeMonth] = entries.filter((x) => x.id !== subModalDelEntBtn.dataset.entId);
-        syncSubItemFromEntries(sub, activeMonth);
-        syncCategoryFromSubItems(cat);
-        await persistState();
-        renderSubItemsModal(cat);
-        renderBudgetView();
-        renderIraView();
-        if ($('view-charts').classList.contains('active')) renderChartsView();
-        showToast('Receipt removed');
-        return;
-      }
-
       const payDueBtn = e.target.closest('[data-sub-pay-due]');
       if (payDueBtn) {
         const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
@@ -7798,6 +7763,24 @@
         const subs = getCategorySubItems(cat);
         const sub = subs.find((s) => s.id === payDueBtn.dataset.subPayDue);
         if (!sub) return;
+        const subCardInfo = getSubItemMonthCardUnpaidCents(sub, activeMonth);
+        if (subCardInfo.count > 0) {
+          const subEntries = getSubItemMonthEntries(sub, activeMonth);
+          for (const ent of subEntries) {
+            if (normalizeEntryPayType(ent.payType) === 'card') {
+              ent.payType = 'paid';
+            }
+          }
+          syncSubItemFromEntries(sub, activeMonth);
+          syncCategoryFromSubItems(cat);
+          await persistState();
+          renderSubItemsModal(cat);
+          renderBudgetView();
+          renderIraView();
+          if ($('view-charts').classList.contains('active')) renderChartsView();
+          showToast(`${sub.name}: Marked ${formatCents(subCardInfo.unpaidCents)} credit card due as paid`);
+          return;
+        }
         const dueVal = sub.monthlyDueCents ? sub.monthlyDueCents[activeMonth] : null;
         if (dueVal === null || dueVal === undefined || dueVal <= 0) return;
         if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
@@ -7831,6 +7814,8 @@
 
       const toggleAuditBtn = e.target.closest('[data-toggle-sub-audit]');
       if (toggleAuditBtn) {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
+        if (!cat) return;
         const sId = toggleAuditBtn.dataset.toggleSubAudit;
         if (expandedSubItemAudits.has(sId)) expandedSubItemAudits.delete(sId);
         else expandedSubItemAudits.add(sId);
@@ -7840,10 +7825,13 @@
 
       const jumpMoBtn = e.target.closest('[data-submodal-jump-month]');
       if (jumpMoBtn) {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
+        if (!cat) return;
         activeMonth = jumpMoBtn.dataset.submodalJumpMonth;
         renderYearAndMonthSelectors();
         renderSubItemsModal(cat);
         renderBudgetView();
+        renderReserveBucketView();
         renderLoansView();
         renderIraView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
@@ -8124,7 +8112,7 @@
       const payMethod = normalizePaymentMethod($('catPayMethodInput').value);
       const dueDay = normalizeDueDay($('catDueDayInput').value);
       const frequency = normalizeFrequency($('catFreqInput').value);
-      const billMonth = frequency === 'monthly'
+      const billMonth = (frequency === 'monthly' || frequency === 'as_needed')
         ? null
         : (normalizeBillMonth($('catBillMonthInput').value) || activeMonth);
       const rollover = $('catRolloverInput').checked;
@@ -8633,6 +8621,11 @@
       (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     document.documentElement.setAttribute('data-theme', savedTheme);
     $('btnThemeToggle').textContent = savedTheme === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode';
+    const hdrThemeBtn = $('btnThemeHeader');
+    if (hdrThemeBtn) {
+      hdrThemeBtn.textContent = savedTheme === 'dark' ? '☀️' : '🌙';
+      hdrThemeBtn.title = savedTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+    }
     const verEl = $('appVersionDisplay');
     if (verEl) verEl.textContent = `v${APP_VERSION}`;
     const bidEl = $('appBuildIdDisplay');
