@@ -1,4 +1,4 @@
-/* Budget Master v51 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v52 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -4054,4 +4054,117 @@ table.audit-table tr.excluded-row {
   border-radius: 8px;
   background: var(--surface);
   border: 1px solid var(--border);
+}
+
+
+/* Budget Master v52 — Monthly Credit Card Spending Summary Modal */
+.cc-summary-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cc-sum-card-group {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cc-sum-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cc-sum-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text);
+  flex-wrap: wrap;
+}
+
+.cc-sum-card-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cc-sum-card-total {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.cc-sum-card-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.cc-sum-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+.cc-sum-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.cc-sum-item-row.is-unpaid {
+  border-color: rgba(217, 119, 6, 0.4);
+}
+
+.cc-sum-item-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cc-sum-item-store {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cc-sum-item-cat {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.cc-sum-item-amt {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+  flex-shrink: 0;
 }

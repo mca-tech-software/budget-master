@@ -1,17 +1,15 @@
-# Budget Master v51 — Encrypted Offline Budget PWA
+# Budget Master v52 — Encrypted Offline Budget PWA
 
 **Budget Master** is a zero-dependency, completely offline budget application built for iPadOS/iOS, Android, and desktop browsers, ready to host as a static site on **GitHub Pages**.
 
-## What's New in v51
-- **Credit Card Picker & Customizable Card List:**
-  - When logging a **💳 Credit Card (Unpaid)** receipt (Single or Split mode), a **Which Credit Card?** selector appears with one-tap chips pre-seeded with **Amex**, **Costco Visa**, **Prime Visa**, and **PayPal**.
-  - Type any new card name to automatically add it to your saved card list, or tap **✎ Edit Cards** to rename (updating matching receipts across all categories) or remove cards.
-- **Per-Card Display in Receipts Menu & Unpaid Summary Bar:**
-  - Each credit card receipt in the **🧾 Receipts (N) ▾** pull-down menu now displays its specific card badge (e.g., `💳 Amex`, `💳 Costco Visa`).
-  - Tapping a receipt opens the inline editor where you can assign or switch the credit card at any time.
-  - The top **Credit Card Unpaid** bar on the Categories page now displays a per-card subtotal breakdown for the active month.
+## What's New in v52
+- **Monthly Credit Card Summary Window (`💳 Card Summary`):**
+  - Added a **`💳 Card Summary`** button to the top toolbar of the Categories page (always accessible whether viewing the Categories grid or a specific category).
+  - Opens a full monthly summary grouped by credit card (**Amex**, **Costco Visa**, **Prime Visa**, **PayPal**, plus any custom cards), showing **Total Card Spend**, **Unpaid (Owed)**, and **Paid Off** totals across all categories for the active month.
+  - Lists every purchase under its card with the store name, category (and sub-item), payment status, and dollar amount.
+  - Includes **All Card Spend** / **Unpaid Only** filters and one-tap **per-card `✓ Mark Paid`** buttons so you can pay off individual cards as each statement comes due.
 
 ## Deploying to GitHub Pages (Static ZIP)
-1. Extract `budget-master-v51.zip`.
+1. Extract `budget-master-v52.zip`.
 2. Upload all 12 files (`index.html`, `styles.css`, `app.js`, `crypto-storage.js`, `xlsx-engine.js`, `sw.js`, `manifest.json`, `icon.svg`, `icon-192.png`, `icon-512.png`, `.nojekyll`, `README.md`) to the root of your GitHub repository.
-3. Open your live `https://<username>.github.io/<repo-name>/` URL in Safari or Chrome and verify **⚙️ Settings** shows **`v51`**.
+3. Open your live `https://<username>.github.io/<repo-name>/` URL in Safari or Chrome and verify **⚙️ Settings** shows **`v52`**.

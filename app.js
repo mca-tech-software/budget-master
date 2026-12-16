@@ -1,5 +1,5 @@
 /**
- * Budget Master v51 — Main Application Controller
+ * Budget Master v52 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '51';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '52';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -54,6 +54,7 @@
   let managingRecentStoresCatId = null; // catId when editing/deleting Recent store names
   let managingGlobalStores = false;
   let managingGlobalCards = false;
+  let ccSummaryFilter = 'all'; // 'all' | 'unpaid'
   let globalReceiptMode = 'single'; // 'single' | 'split'
   let globalSplitLines = [];
   const expandedSubItemAudits = new Set(); // sub.id keys with 12-month audit open
@@ -255,7 +256,8 @@
       amountCents: deltaCents,
       label: String(label || '').trim(),
       payType: resolvedPayType,
-      cardName: resolvedCard
+      cardName: resolvedCard,
+      wasCard: resolvedPayType === 'card'
     });
     syncSubItemFromEntries(sub, monthKey);
     syncCategoryFromSubItems(cat);
@@ -319,6 +321,7 @@
       const entries = getMonthEntries(cat, monthKey);
       for (const ent of entries) {
         if (normalizeEntryPayType(ent.payType) === 'card') {
+          ent.wasCard = true;
           ent.payType = 'paid';
           markedCount++;
           markedCents += ent.amountCents || 0;
@@ -330,6 +333,7 @@
         let subChanged = false;
         for (const ent of subEntries) {
           if (normalizeEntryPayType(ent.payType) === 'card') {
+            ent.wasCard = true;
             ent.payType = 'paid';
             markedCount++;
             markedCents += ent.amountCents || 0;
@@ -344,6 +348,252 @@
       if (touchedSub) syncCategoryFromSubItems(cat);
     }
     return { markedCount, markedCents };
+  }
+
+  function markSingleCardPaidForMonth(yearObj, monthKey, targetCardKey) {
+    const cats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    let markedCount = 0;
+    let markedCents = 0;
+    const matchesCard = (ent) => {
+      if (normalizeEntryPayType(ent.payType) !== 'card') return false;
+      const cKey = (String(ent.cardName || '').trim() || '__UNSPECIFIED__').toLowerCase();
+      return cKey === targetCardKey;
+    };
+    for (const cat of cats) {
+      for (const ent of getMonthEntries(cat, monthKey)) {
+        if (matchesCard(ent)) {
+          ent.wasCard = true;
+          ent.payType = 'paid';
+          markedCount++;
+          markedCents += ent.amountCents || 0;
+        }
+      }
+      let touchedSub = false;
+      for (const sub of getCategorySubItems(cat)) {
+        let subChanged = false;
+        for (const ent of getSubItemMonthEntries(sub, monthKey)) {
+          if (matchesCard(ent)) {
+            ent.wasCard = true;
+            ent.payType = 'paid';
+            markedCount++;
+            markedCents += ent.amountCents || 0;
+            subChanged = true;
+          }
+        }
+        if (subChanged) {
+          syncSubItemFromEntries(sub, monthKey);
+          touchedSub = true;
+        }
+      }
+      if (touchedSub) syncCategoryFromSubItems(cat);
+    }
+    return { markedCount, markedCents };
+  }
+
+  function getYearMonthAllCardBreakdown(yearObj, monthKey) {
+    const cats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    const cardMap = new Map(); // lowerKey -> { key, displayName, totalCents, unpaidCents, paidCents, count, unpaidCount, paidCount, items: [] }
+
+    let totalCents = 0;
+    let unpaidCents = 0;
+    let paidCents = 0;
+    let totalCount = 0;
+    let unpaidCount = 0;
+    let paidCount = 0;
+
+    const recordEntry = (ent, catName, subName) => {
+      const isUnpaid = normalizeEntryPayType(ent.payType) === 'card';
+      const rawCard = String(ent.cardName || '').trim();
+      const isCardCharge = isUnpaid || Boolean(rawCard) || Boolean(ent.wasCard);
+      if (!isCardCharge) return;
+
+      const amt = ent.amountCents || 0;
+      const displayName = rawCard || 'Unspecified Card';
+      const mapKey = (rawCard || '__UNSPECIFIED__').toLowerCase();
+
+      if (!cardMap.has(mapKey)) {
+        cardMap.set(mapKey, {
+          key: mapKey,
+          displayName,
+          totalCents: 0,
+          unpaidCents: 0,
+          paidCents: 0,
+          count: 0,
+          unpaidCount: 0,
+          paidCount: 0,
+          items: []
+        });
+      }
+      const grp = cardMap.get(mapKey);
+      grp.totalCents += amt;
+      grp.count++;
+      totalCents += amt;
+      totalCount++;
+
+      if (isUnpaid) {
+        grp.unpaidCents += amt;
+        grp.unpaidCount++;
+        unpaidCents += amt;
+        unpaidCount++;
+      } else {
+        grp.paidCents += amt;
+        grp.paidCount++;
+        paidCents += amt;
+        paidCount++;
+      }
+
+      grp.items.push({
+        storeLabel: String(ent.label || '').trim() || 'Receipt',
+        catName,
+        subName: subName || '',
+        amountCents: amt,
+        isUnpaid
+      });
+    };
+
+    for (const cat of cats) {
+      for (const ent of getMonthEntries(cat, monthKey)) {
+        recordEntry(ent, cat.name, '');
+      }
+      for (const sub of getCategorySubItems(cat)) {
+        for (const ent of getSubItemMonthEntries(sub, monthKey)) {
+          recordEntry(ent, cat.name, sub.name);
+        }
+      }
+    }
+
+    // Order cards by the user's saved credit card list order first, then any extra cards, then Unspecified
+    const savedOrder = getCreditCardList().map((c) => c.toLowerCase());
+    const groups = Array.from(cardMap.values()).sort((a, b) => {
+      if (a.key === '__unspecified__') return 1;
+      if (b.key === '__unspecified__') return -1;
+      const idxA = savedOrder.indexOf(a.key);
+      const idxB = savedOrder.indexOf(b.key);
+      if (idxA >= 0 && idxB >= 0) return idxA - idxB;
+      if (idxA >= 0) return -1;
+      if (idxB >= 0) return 1;
+      return b.totalCents - a.totalCents;
+    });
+
+    return {
+      totalCents,
+      unpaidCents,
+      paidCents,
+      totalCount,
+      unpaidCount,
+      paidCount,
+      groups
+    };
+  }
+
+  function renderCreditCardSummaryModal() {
+    const yearObj = ensureYearObj(activeYear);
+    const mIdx = MONTHS.indexOf(activeMonth);
+    const mName = MONTH_NAMES[mIdx] || activeMonth;
+    const data = getYearMonthAllCardBreakdown(yearObj, activeMonth);
+
+    $('ccSummaryModalTitle').textContent = `💳 Credit Card Summary — ${mName} ${activeYear}`;
+    $('ccSummaryModalSub').textContent = `Everything spent on each credit card for ${mName} ${activeYear} across all categories.`;
+
+    $('ccSumTotalSpend').textContent = formatCents(data.totalCents);
+    $('ccSumTotalCount').textContent = `${data.totalCount} ${data.totalCount === 1 ? 'receipt' : 'receipts'}`;
+
+    $('ccSumUnpaid').textContent = formatCents(data.unpaidCents);
+    $('ccSumUnpaidCount').textContent = `${data.unpaidCount} unpaid`;
+
+    $('ccSumPaid').textContent = formatCents(data.paidCents);
+    $('ccSumPaidCount').textContent = `${data.paidCount} paid`;
+
+    $('btnCcFilterAll').classList.toggle('active', ccSummaryFilter === 'all');
+    $('btnCcFilterUnpaid').classList.toggle('active', ccSummaryFilter === 'unpaid');
+
+    const markAllBtn = $('btnCcSumMarkAllPaid');
+    if (markAllBtn) {
+      if (data.unpaidCount > 0) {
+        markAllBtn.style.display = 'inline-flex';
+        markAllBtn.textContent = `✓ Mark All Cards Paid (${formatCents(data.unpaidCents)})`;
+      } else {
+        markAllBtn.style.display = 'none';
+      }
+    }
+
+    const listEl = $('ccSummaryCardsList');
+    const visibleGroups = data.groups
+      .map((g) => {
+        const filteredItems = ccSummaryFilter === 'unpaid'
+          ? g.items.filter((it) => it.isUnpaid)
+          : g.items;
+        return { ...g, filteredItems };
+      })
+      .filter((g) => g.filteredItems.length > 0);
+
+    if (visibleGroups.length === 0) {
+      const emptyMsg = ccSummaryFilter === 'unpaid' && data.totalCount > 0
+        ? `All credit card charges for ${escapeHtml(mName)} ${escapeHtml(activeYear)} have been marked Paid.`
+        : `No credit card purchases recorded for ${escapeHtml(mName)} ${escapeHtml(activeYear)} yet. Log a purchase with <strong>🧾 + Receipt</strong> and select <strong>💳 Credit Card (Unpaid)</strong> to see per-card totals here.`;
+      listEl.innerHTML = `<div class="empty-state" style="padding:20px 12px;">${emptyMsg}</div>`;
+      return;
+    }
+
+    listEl.innerHTML = visibleGroups.map((g) => {
+      const shownTotal = ccSummaryFilter === 'unpaid' ? g.unpaidCents : g.totalCents;
+      const shownCount = g.filteredItems.length;
+      const statusPill = g.unpaidCount > 0
+        ? `<span class="v-pill v-warn num">Unpaid: ${formatCents(g.unpaidCents)}</span>`
+        : `<span class="v-pill v-good">✓ All Paid</span>`;
+      const markCardBtn = g.unpaidCount > 0
+        ? `<button type="button" class="btn-pay-cc-bill num" style="min-height:30px; padding:4px 10px; font-size:11.5px;" data-cc-mark-card-paid="${escapeHtml(g.key)}" data-cc-card-label="${escapeHtml(g.displayName)}">✓ Mark Paid</button>`
+        : '';
+
+      const subbarText = g.unpaidCount > 0 && g.paidCount > 0
+        ? `Unpaid: ${formatCents(g.unpaidCents)} (${g.unpaidCount}) • Paid: ${formatCents(g.paidCents)} (${g.paidCount})`
+        : `${shownCount} ${shownCount === 1 ? 'purchase' : 'purchases'} in ${mName} ${activeYear}`;
+
+      const rowsHtml = g.filteredItems.map((it) => {
+        const catPath = it.subName ? `${it.catName} → ${it.subName}` : it.catName;
+        const badge = it.isUnpaid
+          ? '<span class="receipt-dd-status is-card">💳 Unpaid</span>'
+          : '<span class="receipt-dd-status is-paid">✓ Paid</span>';
+        return `
+          <div class="cc-sum-item-row${it.isUnpaid ? ' is-unpaid' : ''}">
+            <div class="cc-sum-item-left">
+              <div class="cc-sum-item-store">
+                ${badge}
+                <span>${escapeHtml(it.storeLabel)}</span>
+              </div>
+              <div class="cc-sum-item-cat">${escapeHtml(catPath)}</div>
+            </div>
+            <div class="cc-sum-item-amt num">${formatCents(it.amountCents)}</div>
+          </div>`;
+      }).join('');
+
+      return `
+        <div class="cc-sum-card-group">
+          <div class="cc-sum-card-header">
+            <div class="cc-sum-card-title">
+              <span>💳 ${escapeHtml(g.displayName)}</span>
+              <span class="badge-mini num">${shownCount} ${shownCount === 1 ? 'item' : 'items'}</span>
+              ${statusPill}
+            </div>
+            <div class="cc-sum-card-right">
+              <span class="cc-sum-card-total num">${formatCents(shownTotal)}</span>
+              ${markCardBtn}
+            </div>
+          </div>
+          <div class="cc-sum-card-subbar num">
+            <span>${escapeHtml(subbarText)}</span>
+          </div>
+          <div class="cc-sum-items-list">
+            ${rowsHtml}
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  function openCreditCardSummaryModal() {
+    ccSummaryFilter = 'all';
+    renderCreditCardSummaryModal();
+    $('modalCreditCardSummary').classList.add('open');
   }
 
   function applyDeltaToCategoryMonth(cat, monthKey, deltaCents, label = '', payType = null, cardName = '') {
@@ -366,7 +616,8 @@
       amountCents: deltaCents,
       label: String(label || '').trim(),
       payType: resolvedPayType,
-      cardName: resolvedCard
+      cardName: resolvedCard,
+      wasCard: resolvedPayType === 'card'
     });
     syncCategoryFromEntries(cat, monthKey);
     return true;
@@ -1904,6 +2155,8 @@
     managingRecentStoresCatId = null;
     managingGlobalStores = false;
     managingGlobalCards = false;
+    ccSummaryFilter = 'all';
+    if ($('ccSummaryCardsList')) $('ccSummaryCardsList').innerHTML = '';
     globalSplitLines = [];
     selectedCategoryDetailId = null;
     showMainMonthDetails = false;
@@ -1953,6 +2206,7 @@
       'modalAllocatedBudget',
       'modalHelpGuide',
       'modalGlobalReceipt',
+      'modalCreditCardSummary',
       'modalItemFinance',
       'modalIncomeManager',
       'modalIncomeSource',
@@ -7717,6 +7971,59 @@
       showToast(`Marked ${markedCount} ${mLabel} credit card ${markedCount === 1 ? 'receipt' : 'receipts'} (${formatCents(markedCents)}) as Paid`);
     });
 
+    // ---- Monthly Credit Card Spending Summary Modal Events ----
+    $('btnOpenCardSummary').addEventListener('click', () => {
+      closeCategoryJumpDropdown();
+      openCreditCardSummaryModal();
+    });
+    const closeCardSummaryModal = () => {
+      $('modalCreditCardSummary').classList.remove('open');
+    };
+    $('btnCloseCardSummaryTop').addEventListener('click', closeCardSummaryModal);
+    $('btnCloseCardSummaryBottom').addEventListener('click', closeCardSummaryModal);
+    $('modalCreditCardSummary').addEventListener('click', (e) => {
+      if (e.target === $('modalCreditCardSummary')) closeCardSummaryModal();
+    });
+
+    [$('btnCcFilterAll'), $('btnCcFilterUnpaid')].forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ccSummaryFilter = btn.dataset.ccSumFilter === 'unpaid' ? 'unpaid' : 'all';
+        renderCreditCardSummaryModal();
+      });
+    });
+
+    $('ccSummaryCardsList').addEventListener('click', async (e) => {
+      const markBtn = e.target.closest('[data-cc-mark-card-paid]');
+      if (!markBtn) return;
+      const cardKey = markBtn.dataset.ccMarkCardPaid;
+      const cardLabel = markBtn.dataset.ccCardLabel || 'Credit Card';
+      const yearObj = ensureYearObj(activeYear);
+      const mLabel = MONTH_NAMES[MONTHS.indexOf(activeMonth)] || activeMonth;
+      const { markedCount, markedCents } = markSingleCardPaidForMonth(yearObj, activeMonth, cardKey);
+      if (markedCount === 0) {
+        showToast(`No unpaid ${cardLabel} charges for ${mLabel}.`);
+        return;
+      }
+      await persistState();
+      renderAll();
+      renderCreditCardSummaryModal();
+      showToast(`Marked ${cardLabel} (${formatCents(markedCents)}) as Paid for ${mLabel}`);
+    });
+
+    $('btnCcSumMarkAllPaid').addEventListener('click', async () => {
+      const yearObj = ensureYearObj(activeYear);
+      const mLabel = MONTH_NAMES[MONTHS.indexOf(activeMonth)] || activeMonth;
+      const { markedCount, markedCents } = markAllCardReceiptsPaidForMonth(yearObj, activeMonth);
+      if (markedCount === 0) {
+        showToast('No unpaid credit card charges for this month.');
+        return;
+      }
+      await persistState();
+      renderAll();
+      renderCreditCardSummaryModal();
+      showToast(`Marked all ${markedCount} ${mLabel} card ${markedCount === 1 ? 'receipt' : 'receipts'} (${formatCents(markedCents)}) as Paid`);
+    });
+
     // ---- Previous-Year Analysis & New-Year Adjustment Events ----
     $('btnOpenYearAnalysis').addEventListener('click', () => {
       const btn = $('btnOpenYearAnalysis');
@@ -8060,10 +8367,13 @@
         ent.label = newLabel;
         ent.amountCents = parsed.cents;
         if (payTypeInp) ent.payType = normalizeEntryPayType(payTypeInp.value);
-        if (cardInp && ent.payType === 'card') {
-          const nextCard = cardInp.value.trim();
-          ent.cardName = nextCard;
-          if (nextCard) rememberCreditCard(nextCard);
+        if (ent.payType === 'card') {
+          ent.wasCard = true;
+          if (cardInp) {
+            const nextCard = cardInp.value.trim();
+            ent.cardName = nextCard;
+            if (nextCard) rememberCreditCard(nextCard);
+          }
         }
         if (sub) {
           syncSubItemFromEntries(sub, activeMonth);
