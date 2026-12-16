@@ -1,5 +1,5 @@
 /**
- * Budget Master v56 — Main Application Controller
+ * Budget Master v57 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '56';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '57';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -4886,6 +4886,7 @@
         type: s.type,
         annualTargetCents: Math.round((s.annualTargetCents || 0) * ratio),
         defaultTaxWithholdingRate: s.defaultTaxWithholdingRate,
+        syncNetToBudget: s.type === 'ira_taxes_only' ? false : s.syncNetToBudget !== false,
         monthlyDistributions: createEmptyMonthMap()
       }));
 
@@ -5812,7 +5813,39 @@
     }
   }
 
-  // ---- IRA / Cash Flow View ----
+  // ---- IRA / Cash Flow View & Auto-Sync Helper ----
+  function syncIraNetToBudgetExtraIncome(yearObj, src, monthKey) {
+    if (!Array.isArray(yearObj.extraIncome)) yearObj.extraIncome = [];
+    const existingIdx = yearObj.extraIncome.findIndex(
+      (x) => x.iraSourceId === src.id && x.month === monthKey
+    );
+
+    const isTaxesOnly = src.type === 'ira_taxes_only';
+    const shouldSync = !isTaxesOnly && src.syncNetToBudget !== false;
+    const rec = src.monthlyDistributions ? src.monthlyDistributions[monthKey] : null;
+    const netCents = rec && rec.netCents > 0 ? rec.netCents : 0;
+
+    if (!shouldSync || netCents <= 0) {
+      if (existingIdx >= 0) yearObj.extraIncome.splice(existingIdx, 1);
+      return;
+    }
+
+    const entryName = `${src.name} (Net)`;
+    if (existingIdx >= 0) {
+      yearObj.extraIncome[existingIdx].name = entryName;
+      yearObj.extraIncome[existingIdx].amountCents = netCents;
+    } else {
+      yearObj.extraIncome.push({
+        id: uid('ext'),
+        name: entryName,
+        amountCents: netCents,
+        month: monthKey,
+        note: 'Auto-synced from IRA / Cash tab',
+        iraSourceId: src.id
+      });
+    }
+  }
+
   function renderIraView() {
     const yearObj = ensureYearObj(activeYear);
     const sources = yearObj.fundingSources;
@@ -5855,6 +5888,7 @@
 
     const typeLabels = {
       ira_traditional: 'Traditional IRA',
+      ira_taxes_only: 'Taxes Only (100% Withheld)',
       ira_roth: 'Roth IRA',
       social_security: 'Social Security / Pension',
       brokerage: 'Brokerage / Other'
@@ -5871,8 +5905,51 @@
         }
         const target = src.annualTargetCents || 0;
         const pct = target > 0 ? (ytdGross / target) * 100 : 0;
+        const isTaxesOnly = src.type === 'ira_taxes_only';
         const grossVal = cur ? (cur.grossCents / 100).toFixed(2) : '';
-        const taxPct = ((src.defaultTaxWithholdingRate || 0) * 100).toFixed(1);
+        const fedVal = cur && cur.fedCents ? (cur.fedCents / 100).toFixed(2) : '';
+        const stateVal = cur && cur.stateCents ? (cur.stateCents / 100).toFixed(2) : '';
+        const taxPct = isTaxesOnly ? '100.0' : ((src.defaultTaxWithholdingRate || 0) * 100).toFixed(1);
+        const syncBadge = !isTaxesOnly && src.syncNetToBudget !== false && cur && cur.netCents > 0
+          ? '<span class="v-pill v-good">✓ Synced to Budget</span>'
+          : '';
+
+        const inputsHtml = isTaxesOnly
+          ? `
+            <div class="ira-tax-split-grid">
+              <div class="mini-field-box">
+                <label class="mini-field-label">Federal (IRS) ($)</label>
+                <div class="entry-input-wrap">
+                  <span class="entry-prefix">$</span>
+                  <input type="text" class="month-input num" inputmode="decimal" data-ira-tax-fed="${src.id}" value="${escapeHtml(fedVal)}" placeholder="${mLabel} federal tax">
+                </div>
+              </div>
+              <div class="mini-field-box">
+                <label class="mini-field-label">State Tax ($)</label>
+                <div class="entry-input-wrap">
+                  <span class="entry-prefix">$</span>
+                  <input type="text" class="month-input num" inputmode="decimal" data-ira-tax-state="${src.id}" value="${escapeHtml(stateVal)}" placeholder="${mLabel} state tax">
+                </div>
+              </div>
+            </div>`
+          : `
+            <div class="month-entry-row">
+              <div class="entry-input-wrap">
+                <span class="entry-prefix">$</span>
+                <input type="text" class="month-input num" inputmode="decimal" data-ira-input="${src.id}" value="${escapeHtml(grossVal)}" placeholder="${mLabel} gross distribution">
+              </div>
+            </div>`;
+
+        const pillsHtml = isTaxesOnly
+          ? `
+            <span class="v-pill v-neutral num">Gross: ${cur ? formatCents(cur.grossCents) : '—'}</span>
+            <span class="v-pill v-warn num">100% Withheld: ${cur ? formatCents(cur.withheldCents) : '—'}</span>
+            <span class="v-pill v-neutral num">Net Deposit: $0.00</span>`
+          : `
+            <span class="v-pill v-neutral num">Gross: ${cur ? formatCents(cur.grossCents) : '—'}</span>
+            <span class="v-pill v-warn num">Tax Withheld: ${cur ? formatCents(cur.withheldCents) : '—'}</span>
+            <span class="v-pill v-good num">Net Deposit: ${cur ? formatCents(cur.netCents) : '—'}</span>
+            ${syncBadge}`;
 
         return `
           <div class="cat-card">
@@ -5883,16 +5960,9 @@
               </div>
               <button type="button" class="icon-btn" data-edit-fund="${src.id}" title="Edit source">✏</button>
             </div>
-            <div class="month-entry-row">
-              <div class="entry-input-wrap">
-                <span class="entry-prefix">$</span>
-                <input type="text" class="month-input num" inputmode="decimal" data-ira-input="${src.id}" value="${escapeHtml(grossVal)}" placeholder="${mLabel} gross distribution">
-              </div>
-            </div>
+            ${inputsHtml}
             <div class="variance-row" style="margin-top:10px;">
-              <span class="v-pill v-neutral num">Gross: ${cur ? formatCents(cur.grossCents) : '—'}</span>
-              <span class="v-pill v-warn num">Tax Withheld: ${cur ? formatCents(cur.withheldCents) : '—'}</span>
-              <span class="v-pill v-good num">Net Deposit: ${cur ? formatCents(cur.netCents) : '—'}</span>
+              ${pillsHtml}
             </div>
           </div>`;
       })
@@ -9944,6 +10014,27 @@
     });
 
     // ---- IRA / Funding Source Events ----
+    function syncFundingModalVisibility() {
+      const isTaxOnly = $('fundTypeInput').value === 'ira_taxes_only';
+      const taxWrap = $('fundTaxWrap');
+      if (taxWrap) taxWrap.style.display = isTaxOnly ? 'none' : 'block';
+      const syncWrap = $('fundSyncIncomeWrap');
+      if (syncWrap) syncWrap.style.display = isTaxOnly ? 'none' : 'flex';
+      if (isTaxOnly) {
+        $('fundTaxInput').value = '100';
+        $('fundSyncIncomeInput').checked = false;
+      }
+    }
+
+    $('fundTypeInput').addEventListener('change', () => {
+      const isTaxOnly = $('fundTypeInput').value === 'ira_taxes_only';
+      if (!isTaxOnly && Number($('fundTaxInput').value) === 100) {
+        $('fundTaxInput').value = '15';
+        $('fundSyncIncomeInput').checked = true;
+      }
+      syncFundingModalVisibility();
+    });
+
     $('btnAddFundingSource').addEventListener('click', () => {
       $('modalFundTitle').textContent = 'Add IRA / Funding Source';
       $('fundEditId').value = '';
@@ -9951,6 +10042,8 @@
       $('fundTypeInput').value = 'ira_traditional';
       $('fundTargetInput').value = '';
       $('fundTaxInput').value = '15';
+      $('fundSyncIncomeInput').checked = true;
+      syncFundingModalVisibility();
       $('btnDeleteFund').style.display = 'none';
       $('modalFunding').classList.add('open');
     });
@@ -9958,8 +10051,12 @@
     $('btnSaveFund').addEventListener('click', async () => {
       const name = $('fundNameInput').value.trim();
       const type = $('fundTypeInput').value;
+      const isTaxOnly = type === 'ira_taxes_only';
       const targetCents = XlsxEngine.parseCurrencyToCents($('fundTargetInput').value) ?? 0;
-      const taxRate = Math.max(0, Math.min(100, Number($('fundTaxInput').value) || 0)) / 100;
+      const taxRate = isTaxOnly
+        ? 1
+        : Math.max(0, Math.min(100, Number($('fundTaxInput').value) || 0)) / 100;
+      const syncNetToBudget = isTaxOnly ? false : $('fundSyncIncomeInput').checked;
       if (!name) {
         showToast('Enter a funding source name.');
         return;
@@ -9973,6 +10070,22 @@
           src.type = type;
           src.annualTargetCents = targetCents;
           src.defaultTaxWithholdingRate = taxRate;
+          src.syncNetToBudget = syncNetToBudget;
+          if (!src.monthlyDistributions) src.monthlyDistributions = createEmptyMonthMap();
+          for (const mk of MONTHS) {
+            const rec = src.monthlyDistributions[mk];
+            if (rec && rec.grossCents !== undefined && rec.grossCents !== null) {
+              if (isTaxOnly) {
+                rec.withheldCents = rec.grossCents;
+                rec.netCents = 0;
+              } else {
+                const withheld = Math.round(rec.grossCents * taxRate);
+                rec.withheldCents = withheld;
+                rec.netCents = rec.grossCents - withheld;
+              }
+            }
+            syncIraNetToBudgetExtraIncome(yearObj, src, mk);
+          }
         }
       } else {
         yearObj.fundingSources.push({
@@ -9981,26 +10094,61 @@
           type,
           annualTargetCents: targetCents,
           defaultTaxWithholdingRate: taxRate,
+          syncNetToBudget,
           monthlyDistributions: createEmptyMonthMap()
         });
       }
       $('modalFunding').classList.remove('open');
       await persistState();
-      renderIraView();
+      renderAll();
       showToast('Funding source saved');
     });
     $('btnDeleteFund').addEventListener('click', async () => {
+      const delId = $('fundEditId').value;
       const yearObj = ensureYearObj(activeYear);
-      yearObj.fundingSources = yearObj.fundingSources.filter((s) => s.id !== $('fundEditId').value);
+      yearObj.fundingSources = yearObj.fundingSources.filter((s) => s.id !== delId);
+      yearObj.extraIncome = (yearObj.extraIncome || []).filter((x) => x.iraSourceId !== delId);
       $('modalFunding').classList.remove('open');
       await persistState();
-      renderIraView();
+      renderAll();
       showToast('Funding source deleted');
     });
     $('fundingSourcesContainer').addEventListener('change', async (e) => {
+      const yearObj = ensureYearObj(activeYear);
+
+      const taxInp = e.target.closest('input[data-ira-tax-fed], input[data-ira-tax-state]');
+      if (taxInp) {
+        const srcId = taxInp.dataset.iraTaxFed || taxInp.dataset.iraTaxState;
+        const src = yearObj.fundingSources.find((s) => s.id === srcId);
+        if (!src) return;
+        if (!src.monthlyDistributions) src.monthlyDistributions = createEmptyMonthMap();
+
+        const card = taxInp.closest('.cat-card');
+        const fedEl = card ? card.querySelector(`[data-ira-tax-fed="${srcId}"]`) : null;
+        const stEl = card ? card.querySelector(`[data-ira-tax-state="${srcId}"]`) : null;
+        const fedParsed = parseMathExpressionToCents(fedEl ? fedEl.value : '');
+        const stParsed = parseMathExpressionToCents(stEl ? stEl.value : '');
+        if (fedParsed.error) { showToast(fedParsed.error); return; }
+        if (stParsed.error) { showToast(stParsed.error); return; }
+
+        const fedCents = fedParsed.cents && fedParsed.cents > 0 ? fedParsed.cents : 0;
+        const stateCents = stParsed.cents && stParsed.cents > 0 ? stParsed.cents : 0;
+        const grossCents = fedCents + stateCents;
+
+        src.monthlyDistributions[activeMonth] = grossCents > 0
+          ? { grossCents, withheldCents: grossCents, netCents: 0, fedCents, stateCents }
+          : null;
+
+        syncIraNetToBudgetExtraIncome(yearObj, src, activeMonth);
+        await persistState();
+        renderAll();
+        showToast(grossCents > 0 ? `Saved ${formatCents(grossCents)} IRA tax withholding` : 'Cleared tax withholding');
+        return;
+      }
+
       const inp = e.target.closest('input[data-ira-input]');
       if (!inp) return;
-      const src = ensureYearObj(activeYear).fundingSources.find((s) => s.id === inp.dataset.iraInput);
+      const src = yearObj.fundingSources.find((s) => s.id === inp.dataset.iraInput);
       if (!src) return;
       const parsed = parseMathExpressionToCents(inp.value);
       if (parsed.error) {
@@ -10018,8 +10166,9 @@
           netCents: parsed.cents - withheld
         };
       }
+      syncIraNetToBudgetExtraIncome(yearObj, src, activeMonth);
       await persistState();
-      renderIraView();
+      renderAll();
     });
     $('fundingSourcesContainer').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-edit-fund]');
@@ -10032,6 +10181,8 @@
       $('fundTypeInput').value = src.type;
       $('fundTargetInput').value = ((src.annualTargetCents || 0) / 100).toFixed(2);
       $('fundTaxInput').value = ((src.defaultTaxWithholdingRate || 0) * 100).toFixed(1);
+      $('fundSyncIncomeInput').checked = src.type === 'ira_taxes_only' ? false : src.syncNetToBudget !== false;
+      syncFundingModalVisibility();
       $('btnDeleteFund').style.display = 'inline-flex';
       $('modalFunding').classList.add('open');
     });

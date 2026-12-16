@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="56">
+<html lang="en" data-app-version="57">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="56">
+  <meta id="appBuildId" name="app-build-id" content="57">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=56">
+  <link rel="stylesheet" href="./styles.css?v=57">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v56 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v57 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -591,8 +591,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v56</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">56</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v57</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">57</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1602,6 +1602,7 @@
         <label for="fundTypeInput">Account Type</label>
         <select id="fundTypeInput">
           <option value="ira_traditional">Traditional IRA (Taxable)</option>
+          <option value="ira_taxes_only">Traditional IRA — Taxes Only (100% Withheld)</option>
           <option value="ira_roth">Roth IRA (Tax-Free)</option>
           <option value="social_security">Social Security / Pension</option>
           <option value="brokerage">Taxable Brokerage / Other</option>
@@ -1611,10 +1612,14 @@
         <label for="fundTargetInput">Annual Target / RMD ($)</label>
         <input id="fundTargetInput" type="text" inputmode="decimal" placeholder="36000.00">
       </div>
-      <div class="form-field">
+      <div id="fundTaxWrap" class="form-field">
         <label for="fundTaxInput">Default Tax Withholding (%)</label>
         <input id="fundTaxInput" type="number" step="0.1" min="0" max="100" value="15">
       </div>
+      <label id="fundSyncIncomeWrap" class="checkbox-row">
+        <input id="fundSyncIncomeInput" type="checkbox" checked>
+        <span>Auto-sync monthly Net Deposit to Budget tab (Extra Income)</span>
+      </label>
       <div class="btn-row" style="margin-top:14px;">
         <button id="btnSaveFund" class="btn btn-primary" type="button">Save Source</button>
         <button id="btnDeleteFund" class="btn btn-danger" type="button" style="display:none;">Delete</button>
@@ -1922,8 +1927,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=56"></script>
-  <script src="./xlsx-engine.js?v=56"></script>
-  <script src="./app.js?v=56"></script>
+  <script src="./crypto-storage.js?v=57"></script>
+  <script src="./xlsx-engine.js?v=57"></script>
+  <script src="./app.js?v=57"></script>
 </body>
 </html>

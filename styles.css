@@ -1,4 +1,4 @@
-/* Budget Master v56 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v57 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -4226,4 +4226,19 @@ button.cc-sum-item-row:active {
 /* Budget Master v56 — Optional Last-Year Reserve Pool Override Row */
 .sav-balance-edit-row.is-override-row {
   flex-wrap: wrap;
+}
+
+
+/* Budget Master v57 — IRA Taxes-Only Federal / State Split */
+.ira-tax-split-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+@media (max-width: 480px) {
+  .ira-tax-split-grid {
+    grid-template-columns: 1fr;
+  }
 }
