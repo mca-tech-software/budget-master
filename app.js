@@ -1,5 +1,5 @@
 /**
- * Budget Master v44 — Main Application Controller
+ * Budget Master v45 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '44';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '45';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -52,6 +52,9 @@
   let inspectedOverMonth = null; // monthKey when user clicks a month to view over-budget categories
   let activeInlinePill = null; // { kind: 'entry'|'new-entry'|'sub'|'new-sub', catId, itemId }
   let managingRecentStoresCatId = null; // catId when editing/deleting Recent store names
+  let managingGlobalStores = false;
+  let globalReceiptMode = 'single'; // 'single' | 'split'
+  let globalSplitLines = [];
   const expandedSubItemAudits = new Set(); // sub.id keys with 12-month audit open
   let selectedCategoryDetailId = null; // null = show compact summary grid; catId = show full detail card for that category
 
@@ -497,6 +500,148 @@
   }
 
 
+
+
+  function getAllRememberedStores() {
+    const counts = new Map();
+    const displayMap = new Map();
+    const skipGeneric = new Set([
+      'payment', 'prior balance', 'reserve draw', 'reserve return',
+      'reserve bucket pull', 'savings purchase'
+    ]);
+
+    const recordLabel = (raw, weight = 1) => {
+      const cleaned = String(raw || '').trim();
+      if (!cleaned) return;
+      const key = cleaned.toLowerCase();
+      if (skipGeneric.has(key) || /^receipt\s*#?\d+$/i.test(cleaned)) return;
+      counts.set(key, (counts.get(key) || 0) + weight);
+      if (!displayMap.has(key)) displayMap.set(key, cleaned);
+    };
+
+    const scanObjEntries = (obj) => {
+      if (!obj || !obj.monthlyEntries || typeof obj.monthlyEntries !== 'object') return;
+      for (const mk of MONTHS) {
+        const list = obj.monthlyEntries[mk];
+        if (Array.isArray(list)) {
+          for (const ent of list) recordLabel(ent.label, 1);
+        }
+      }
+    };
+
+    if (state && state.years) {
+      for (const yrKey of Object.keys(state.years)) {
+        const yrObj = state.years[yrKey];
+        if (!yrObj || !Array.isArray(yrObj.categories)) continue;
+        for (const c of yrObj.categories) {
+          scanObjEntries(c);
+          if (Array.isArray(c.subItems)) {
+            for (const sub of c.subItems) scanObjEntries(sub);
+          }
+        }
+      }
+    }
+
+    if (state && Array.isArray(state.customStores)) {
+      for (const st of state.customStores) recordLabel(st, 0.5);
+    }
+
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 30)
+      .map(([key]) => displayMap.get(key));
+  }
+
+  function rememberGlobalStore(storeName) {
+    const cleaned = String(storeName || '').trim();
+    if (!cleaned || !state) return;
+    if (!Array.isArray(state.customStores)) state.customStores = [];
+    const key = cleaned.toLowerCase();
+    if (!state.customStores.some((s) => String(s || '').trim().toLowerCase() === key)) {
+      state.customStores.push(cleaned);
+    }
+  }
+
+  function renameRememberedStoreGlobally(oldStoreName, newStoreName) {
+    const oldKey = String(oldStoreName || '').trim().toLowerCase();
+    const cleanedNew = String(newStoreName || '').trim();
+    if (!oldKey || !cleanedNew || !state) return 0;
+
+    let updatedCount = 0;
+    const scanObjEntries = (obj) => {
+      if (!obj || !obj.monthlyEntries || typeof obj.monthlyEntries !== 'object') return;
+      for (const mk of MONTHS) {
+        const list = obj.monthlyEntries[mk];
+        if (!Array.isArray(list)) continue;
+        for (const ent of list) {
+          if (String(ent.label || '').trim().toLowerCase() === oldKey) {
+            ent.label = cleanedNew;
+            updatedCount++;
+          }
+        }
+      }
+    };
+
+    if (state.years) {
+      for (const yrKey of Object.keys(state.years)) {
+        const yrObj = state.years[yrKey];
+        if (!yrObj || !Array.isArray(yrObj.categories)) continue;
+        for (const c of yrObj.categories) {
+          scanObjEntries(c);
+          if (Array.isArray(c.subItems)) {
+            for (const sub of c.subItems) scanObjEntries(sub);
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(state.customStores)) {
+      state.customStores = state.customStores.map((s) =>
+        String(s || '').trim().toLowerCase() === oldKey ? cleanedNew : s
+      );
+    }
+    return updatedCount;
+  }
+
+  function removeRememberedStoreGlobally(storeNameToRemove) {
+    const targetKey = String(storeNameToRemove || '').trim().toLowerCase();
+    if (!targetKey || !state) return 0;
+
+    let clearedCount = 0;
+    const cleanObjEntries = (obj) => {
+      if (!obj || !obj.monthlyEntries || typeof obj.monthlyEntries !== 'object') return;
+      for (const mk of MONTHS) {
+        const list = obj.monthlyEntries[mk];
+        if (!Array.isArray(list)) continue;
+        for (const ent of list) {
+          if (String(ent.label || '').trim().toLowerCase() === targetKey) {
+            ent.label = '';
+            clearedCount++;
+          }
+        }
+      }
+    };
+
+    if (state.years) {
+      for (const yrKey of Object.keys(state.years)) {
+        const yrObj = state.years[yrKey];
+        if (!yrObj || !Array.isArray(yrObj.categories)) continue;
+        for (const c of yrObj.categories) {
+          cleanObjEntries(c);
+          if (Array.isArray(c.subItems)) {
+            for (const sub of c.subItems) cleanObjEntries(sub);
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(state.customStores)) {
+      state.customStores = state.customStores.filter(
+        (s) => String(s || '').trim().toLowerCase() !== targetKey
+      );
+    }
+    return clearedCount;
+  }
 
   // ---- Sub-Items Roll-Up & Bill Schedule Engine ----
   function getOrdinalSuffix(n) {
@@ -1600,6 +1745,8 @@
     inspectedOverMonth = null;
     activeInlinePill = null;
     managingRecentStoresCatId = null;
+    managingGlobalStores = false;
+    globalSplitLines = [];
     selectedCategoryDetailId = null;
     const sumGridEl = $('categorySummaryGrid');
     if (sumGridEl) sumGridEl.innerHTML = '';
@@ -1641,6 +1788,7 @@
       'modalYearCompare',
       'modalAllocatedBudget',
       'modalHelpGuide',
+      'modalGlobalReceipt',
       'modalItemFinance',
       'modalIncomeManager',
       'modalIncomeSource',
@@ -2760,32 +2908,7 @@
               </div>`
             : '';
 
-          const addEntInlineHtml = isAddingNewEnt
-            ? `
-              <div class="inline-pill-editor" data-inline-editor="new-entry" data-cat-id="${cat.id}">
-                ${storeDatalistHtml}
-                ${subSelectHtml}
-                <div class="inline-pill-editor-grid">
-                  <input type="text" class="inline-pill-name-inp" data-inl-newent-label list="${datalistId}" placeholder="Store / receipt name" aria-label="New receipt name">
-                  <div class="inline-pill-amt-wrap">
-                    <span class="entry-prefix" style="left:7px;">$</span>
-                    <input type="text" class="num" inputmode="decimal" data-inl-newent-amt placeholder="0.00" aria-label="New receipt amount">
-                  </div>
-                </div>
-                <div class="pay-type-toggle-row" data-paytype-group>
-                  <input type="hidden" data-inl-newent-paytype value="${defPay}">
-                  <button type="button" class="pay-type-pill${defIsCard ? ' active-card' : ''}" data-set-paytype="card">💳 Credit Card (Unpaid)</button>
-                  <button type="button" class="pay-type-pill${!defIsCard ? ' active-paid' : ''}" data-set-paytype="paid">✓ Paid (Cash/Bank)</button>
-                </div>
-                ${storeChipsRowHtml}
-                <div class="inline-pill-editor-actions">
-                  <button type="button" class="inline-pill-mini-btn is-save" data-inl-create-ent="${cat.id}">+ Add Receipt</button>
-                  <button type="button" class="inline-pill-mini-btn" data-inl-cancel>Cancel</button>
-                </div>
-              </div>`
-            : `<button type="button" class="inline-pill-btn is-add-pill" data-open-new-ent-pill="${cat.id}">+ Receipt</button>`;
-
-          receiptPillsHtml = `<div class="inline-pills-wrap">${pillsList}${addEntInlineHtml}</div>`;
+          receiptPillsHtml = pillsList ? `<div class="inline-pills-wrap">${pillsList}</div>` : '';
         }
 
         let drawerHtml = '';
@@ -2850,20 +2973,14 @@
                 })()}
                 ${itemDueBadgeHtml}
               </div>
-              <button type="button" class="entries-pill-btn${itemOverdue ? ' is-overdue' : ''} num" data-open-entries="${cat.id}" title="Set Amount Due, Due Date, or Billing Frequency">
-                📅 Due / Schedule
-              </button>
-            </div>
-            ${receiptPillsHtml}
-            <div class="quick-entry-row">
-              <div class="entry-input-wrap">
-                <span class="entry-prefix">$</span>
-                <input type="text" class="month-input num" inputmode="decimal" data-quick-entry-input="${cat.id}" placeholder="Quick amount...">
+              <div style="display:flex; align-items:center; gap:6px;">
+                <button type="button" class="entries-pill-btn${itemOverdue ? ' is-overdue' : ''} num" data-open-entries="${cat.id}" title="Set Amount Due, Due Date, or Billing Frequency">
+                  📅 Due / Schedule
+                </button>
+                <button type="button" class="icon-btn" data-open-subitems="${cat.id}" title="Split into named sub-items">${subBtnLabel}</button>
               </div>
-              <button type="button" class="btn-quick-add" data-quick-add="${cat.id}" title="Add to ${MONTH_SHORT[mIdx]} Paid total">+ Add</button>
-              <button type="button" class="btn-quick-sub" data-quick-sub="${cat.id}" title="Subtract from ${MONTH_SHORT[mIdx]} Paid total">− Sub</button>
-              <button type="button" class="icon-btn" data-open-subitems="${cat.id}" title="Split into named sub-items">${subBtnLabel}</button>
-            </div>`;
+            </div>
+            ${receiptPillsHtml}`;
 
         html += `
           <div class="cat-card">
@@ -2885,6 +3002,388 @@
       html += `</div>`;
     }
     container.innerHTML = html;
+  }
+
+
+  // ---- Centralized Global Receipt & Multi-Category Split Receipt Engine ----
+  function buildGlobalReceiptTargetOptionsHtml(selectedVal = '') {
+    const yearObj = ensureYearObj(activeYear);
+    const stdCats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    if (stdCats.length === 0) {
+      return '<option value="">No categories available</option>';
+    }
+    const groups = new Map();
+    for (const c of stdCats) {
+      const g = (c.group || 'General').trim() || 'General';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(c);
+    }
+    let html = '';
+    for (const [gName, gCats] of groups.entries()) {
+      html += `<optgroup label="${escapeHtml(gName)}">`;
+      for (const c of gCats) {
+        const subs = getCategorySubItems(c);
+        if (subs.length > 0) {
+          for (const sub of subs) {
+            const val = `${c.id}::${sub.id}`;
+            html += `<option value="${escapeHtml(val)}"${selectedVal === val ? ' selected' : ''}>${escapeHtml(c.name)} → ${escapeHtml(sub.name)}</option>`;
+          }
+        } else {
+          const val = c.id;
+          html += `<option value="${escapeHtml(val)}"${selectedVal === val ? ' selected' : ''}>${escapeHtml(c.name)}</option>`;
+        }
+      }
+      html += `</optgroup>`;
+    }
+    return html;
+  }
+
+  function getFirstReceiptTargetValue(preferredCatId = null) {
+    const yearObj = ensureYearObj(activeYear);
+    const stdCats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    if (stdCats.length === 0) return '';
+    let cat = preferredCatId ? stdCats.find((c) => c.id === preferredCatId) : null;
+    if (!cat) cat = stdCats[0];
+    const subs = getCategorySubItems(cat);
+    return subs.length > 0 ? `${cat.id}::${subs[0].id}` : cat.id;
+  }
+
+  function resolveReceiptTarget(targetVal) {
+    const yearObj = ensureYearObj(activeYear);
+    if (!targetVal) return null;
+    const parts = String(targetVal).split('::');
+    const cat = (yearObj.categories || []).find((c) => c.id === parts[0]);
+    if (!cat) return null;
+    if (parts.length > 1 && parts[1]) {
+      const sub = getCategorySubItems(cat).find((s) => s.id === parts[1]);
+      if (sub) return { cat, sub, label: `${cat.name} → ${sub.name}` };
+    }
+    return { cat, sub: null, label: cat.name };
+  }
+
+  function renderGlobalRecentStoresUI() {
+    const stores = getAllRememberedStores();
+    const dl = $('globalStoreDatalist');
+    if (dl) {
+      dl.innerHTML = stores.map((st) => `<option value="${escapeHtml(st)}"></option>`).join('');
+    }
+    const wrap = $('grRecentStoresWrap');
+    if (!wrap) return;
+    if (stores.length === 0) {
+      wrap.innerHTML = '';
+      return;
+    }
+    const manageBox = managingGlobalStores
+      ? `<div class="store-manage-box" style="margin-top:6px;">
+          <div class="muted" style="font-size:11px;">Fix a typo or remove an unwanted name from your global <strong>Recent</strong> store list (updates matching receipts across all categories):</div>
+          ${stores.map((st) => `
+            <div class="store-manage-row" data-gr-store-row>
+              <input type="text" data-gr-store-rename-inp value="${escapeHtml(st)}" aria-label="Edit store name ${escapeHtml(st)}">
+              <button type="button" class="store-manage-btn is-rename" data-gr-rename-store="${escapeHtml(st)}">✓ Save</button>
+              <button type="button" class="store-manage-btn is-remove" data-gr-remove-store="${escapeHtml(st)}" title="Remove from Recent list">🗑</button>
+            </div>`).join('')}
+        </div>`
+      : '';
+    wrap.innerHTML = `
+      <div class="store-suggest-row">
+        <span class="store-suggest-label">Recent:</span>
+        ${stores.map((st) => `<button type="button" class="store-pick-chip" data-gr-pick-store="${escapeHtml(st)}">${escapeHtml(st)}</button>`).join('')}
+        <button type="button" class="store-manage-toggle${managingGlobalStores ? ' is-active' : ''}" data-gr-toggle-manage>${managingGlobalStores ? 'Done' : '✎ Edit List'}</button>
+      </div>
+      ${manageBox}`;
+  }
+
+  function setGlobalReceiptPayTypeUI(payType) {
+    const chosen = payType === 'paid' ? 'paid' : 'card';
+    $('grPayTypeInput').value = chosen;
+    const grp = $('grPayTypeGroup');
+    if (!grp) return;
+    grp.querySelectorAll('[data-set-paytype]').forEach((btn) => {
+      btn.classList.remove('active-card', 'active-paid');
+      if (btn.dataset.setPaytype === chosen) {
+        btn.classList.add(chosen === 'card' ? 'active-card' : 'active-paid');
+      }
+    });
+  }
+
+  function setGlobalReceiptMode(mode) {
+    globalReceiptMode = mode === 'split' ? 'split' : 'single';
+    $('btnReceiptModeSingle').classList.toggle('active', globalReceiptMode === 'single');
+    $('btnReceiptModeSplit').classList.toggle('active', globalReceiptMode === 'split');
+    $('grSinglePanel').style.display = globalReceiptMode === 'single' ? 'block' : 'none';
+    $('grSplitPanel').style.display = globalReceiptMode === 'split' ? 'block' : 'none';
+    $('btnSaveGlobalReceipt').textContent = globalReceiptMode === 'split' ? '✓ Save Split Receipt' : '✓ Save Receipt';
+    if (globalReceiptMode === 'split') {
+      if (globalSplitLines.length === 0) {
+        globalSplitLines.push({
+          id: uid('spl'),
+          targetVal: getFirstReceiptTargetValue(null),
+          rawExpr: '',
+          taxable: true
+        });
+      }
+      renderSplitLinesUI();
+      updateSplitReceiptCalculations();
+    } else {
+      updateSingleReceiptMathPreview();
+    }
+  }
+
+  function updateSingleReceiptMathPreview() {
+    const raw = ($('grSingleAmountInput').value || '').trim();
+    const el = $('grSingleMathPreview');
+    if (!el) return;
+    if (!raw) {
+      el.textContent = '';
+      el.className = 'math-live-preview num';
+      return;
+    }
+    const parsed = parseMathExpressionToCents(raw);
+    if (parsed.error) {
+      el.textContent = parsed.error;
+      el.className = 'math-live-preview num is-err';
+    } else if (parsed.cents !== null) {
+      el.textContent = parsed.expr
+        ? `= ${formatCents(parsed.cents)} total`
+        : `Amount: ${formatCents(parsed.cents)}`;
+      el.className = 'math-live-preview num';
+    }
+  }
+
+  function computeSplitReceiptBreakdown() {
+    const totalRaw = ($('grSplitTotalInput').value || '').trim();
+    const taxRaw = ($('grSplitTaxInput').value || '').trim();
+    const parsedTotal = totalRaw ? parseMathExpressionToCents(totalRaw) : { cents: 0 };
+    const parsedTax = taxRaw ? parseMathExpressionToCents(taxRaw) : { cents: 0 };
+
+    if (parsedTotal.error) return { error: `Receipt Total: ${parsedTotal.error}` };
+    if (parsedTax.error) return { error: `Receipt Tax: ${parsedTax.error}` };
+
+    const totalCents = Math.max(0, parsedTotal.cents || 0);
+    const taxCents = Math.max(0, parsedTax.cents || 0);
+    if (totalCents > 0 && taxCents >= totalCents) {
+      return { error: 'Tax must be less than the Receipt Total.' };
+    }
+    const preTaxSubtotalCents = Math.max(0, totalCents - taxCents);
+    const effectiveTaxPct = preTaxSubtotalCents > 0 ? (taxCents / preTaxSubtotalCents) * 100 : 0;
+
+    const evaluatedLines = [];
+    let allocatedPreTaxCents = 0;
+    for (const line of globalSplitLines) {
+      const raw = (line.rawExpr || '').trim();
+      let preTaxCents = 0;
+      let lineErr = null;
+      if (raw) {
+        const p = parseMathExpressionToCents(raw);
+        if (p.error) {
+          lineErr = p.error;
+        } else if (p.cents !== null) {
+          preTaxCents = p.cents;
+        }
+      }
+      if (preTaxCents < 0) lineErr = 'Line amount cannot be negative.';
+      allocatedPreTaxCents += Math.max(0, preTaxCents);
+      evaluatedLines.push({
+        id: line.id,
+        targetVal: line.targetVal,
+        rawExpr: line.rawExpr,
+        taxable: Boolean(line.taxable),
+        preTaxCents: Math.max(0, preTaxCents),
+        taxCents: 0,
+        finalCents: Math.max(0, preTaxCents),
+        error: lineErr
+      });
+    }
+
+    const remPreTaxCents = preTaxSubtotalCents - allocatedPreTaxCents;
+    const remTaxable = Boolean($('grSplitRemTaxable') && $('grSplitRemTaxable').checked);
+
+    let error = null;
+    const firstLineErr = evaluatedLines.find((l) => l.error);
+    if (firstLineErr) {
+      error = firstLineErr.error;
+    } else if (totalCents > 0 && remPreTaxCents < 0) {
+      error = `Split items (${formatCents(allocatedPreTaxCents)}) exceed the pre-tax subtotal (${formatCents(preTaxSubtotalCents)}) by ${formatCents(Math.abs(remPreTaxCents))}.`;
+    }
+
+    let remTaxCents = 0;
+    if (!error && totalCents > 0 && taxCents > 0) {
+      let taxableBaseCents = 0;
+      for (const l of evaluatedLines) {
+        if (l.taxable && l.preTaxCents > 0) taxableBaseCents += l.preTaxCents;
+      }
+      if (remTaxable && remPreTaxCents > 0) {
+        taxableBaseCents += remPreTaxCents;
+      }
+
+      if (taxableBaseCents > 0) {
+        let assignedTaxCents = 0;
+        for (const l of evaluatedLines) {
+          if (l.taxable && l.preTaxCents > 0) {
+            l.taxCents = Math.round((taxCents * l.preTaxCents) / taxableBaseCents);
+            assignedTaxCents += l.taxCents;
+          }
+        }
+        if (remTaxable && remPreTaxCents > 0) {
+          remTaxCents = taxCents - assignedTaxCents;
+        } else {
+          const residual = taxCents - assignedTaxCents;
+          const taxableLines = evaluatedLines.filter((l) => l.taxable && l.preTaxCents > 0);
+          if (taxableLines.length > 0 && residual !== 0) {
+            taxableLines.sort((a, b) => b.preTaxCents - a.preTaxCents);
+            taxableLines[0].taxCents += residual;
+          } else if (remPreTaxCents > 0) {
+            remTaxCents = residual;
+          }
+        }
+      } else if (remPreTaxCents > 0) {
+        remTaxCents = taxCents;
+      }
+    }
+
+    for (const l of evaluatedLines) {
+      l.finalCents = l.preTaxCents + l.taxCents;
+    }
+    const remFinalCents = Math.max(0, remPreTaxCents) + remTaxCents;
+    const sumFinalCents = evaluatedLines.reduce((s, l) => s + l.finalCents, 0) + (remPreTaxCents > 0 ? remFinalCents : 0);
+
+    return {
+      error,
+      totalCents,
+      taxCents,
+      preTaxSubtotalCents,
+      effectiveTaxPct,
+      lines: evaluatedLines,
+      remPreTaxCents: Math.max(0, remPreTaxCents),
+      remTaxCents,
+      remFinalCents,
+      sumFinalCents
+    };
+  }
+
+  function renderSplitLinesUI() {
+    const container = $('grSplitLinesContainer');
+    if (!container) return;
+    container.innerHTML = globalSplitLines.map((line, idx) => `
+      <div class="split-line-card" data-split-line-id="${line.id}">
+        <div class="split-line-top">
+          <select data-split-target="${line.id}" aria-label="Split item ${idx + 1} category">
+            ${buildGlobalReceiptTargetOptionsHtml(line.targetVal)}
+          </select>
+          <button type="button" class="icon-btn-sm danger" data-split-remove="${line.id}" title="Remove split line">✕</button>
+        </div>
+        <div class="split-line-bottom">
+          <div class="entry-input-wrap">
+            <span class="entry-prefix">$</span>
+            <input type="text" class="num" inputmode="decimal" data-split-expr="${line.id}" value="${escapeHtml(line.rawExpr || '')}" placeholder="Pre-tax (e.g., 10 + 14.99)">
+          </div>
+          <label class="split-tax-check">
+            <input type="checkbox" data-split-taxable="${line.id}"${line.taxable ? ' checked' : ''}>
+            <span>Taxable</span>
+          </label>
+        </div>
+        <div class="split-line-calc num" data-split-calc="${line.id}">Pre-tax: $0.00 • +Tax: $0.00 = <strong>$0.00</strong></div>
+      </div>`).join('');
+  }
+
+  function updateSplitReceiptCalculations() {
+    const res = computeSplitReceiptBreakdown();
+    const sumBar = $('grSplitSummaryBar');
+    const errBox = $('grSplitErrorBox');
+    const remBreak = $('grSplitRemBreakdown');
+    const remBadge = $('grSplitRemTotalBadge');
+    const verifyLine = $('grSplitVerifyLine');
+
+    if (res.error && res.preTaxSubtotalCents === undefined) {
+      if (errBox) {
+        errBox.textContent = res.error;
+        errBox.style.display = 'block';
+      }
+      return;
+    }
+
+    if (sumBar) {
+      sumBar.innerHTML = `<span>Pre-tax subtotal: <strong>${formatCents(res.preTaxSubtotalCents)}</strong></span><span>Effective tax: <strong>${res.effectiveTaxPct.toFixed(2)}%</strong></span>`;
+    }
+
+    for (const l of (res.lines || [])) {
+      const calcEl = $('grSplitLinesContainer').querySelector(`[data-split-calc="${l.id}"]`);
+      if (!calcEl) continue;
+      if (l.error) {
+        calcEl.innerHTML = `<span class="text-bad">${escapeHtml(l.error)}</span>`;
+      } else {
+        calcEl.innerHTML = `<span>Pre-tax: ${formatCents(l.preTaxCents)} + Tax: ${formatCents(l.taxCents)}</span><strong>= ${formatCents(l.finalCents)}</strong>`;
+      }
+    }
+
+    if (remBreak) {
+      remBreak.textContent = `Pre-tax: ${formatCents(res.remPreTaxCents)} + Tax: ${formatCents(res.remTaxCents)}`;
+    }
+    if (remBadge) {
+      remBadge.textContent = formatCents(res.remFinalCents);
+      remBadge.className = `v-pill ${res.error ? 'v-bad' : 'v-good'} num`;
+    }
+
+    if (errBox) {
+      if (res.error) {
+        errBox.textContent = res.error;
+        errBox.style.display = 'block';
+      } else {
+        errBox.style.display = 'none';
+      }
+    }
+
+    if (verifyLine) {
+      if (res.totalCents > 0 && !res.error) {
+        verifyLine.textContent = `Exact check: Split pieces total ${formatCents(res.sumFinalCents)} of ${formatCents(res.totalCents)} receipt total.`;
+      } else {
+        verifyLine.textContent = '';
+      }
+    }
+  }
+
+  function openGlobalReceiptModal(preferredCatId = null) {
+    const yearObj = ensureYearObj(activeYear);
+    const stdCats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    if (stdCats.length === 0) {
+      showToast('Add at least one budget category before logging a receipt.');
+      return;
+    }
+
+    const mIdx = MONTHS.indexOf(activeMonth);
+    const mName = MONTH_NAMES[mIdx] || activeMonth;
+    $('globalReceiptTitle').textContent = `🧾 Add Receipt — ${mName} ${activeYear}`;
+    $('globalReceiptMonthHint').textContent = `Logs into ${mName} ${activeYear}. Enter exact cents or inline math (e.g. 10 + 14.99 + 6.50).`;
+
+    const preTarget = getFirstReceiptTargetValue(preferredCatId || selectedCategoryDetailId);
+    $('grSingleTargetSelect').innerHTML = buildGlobalReceiptTargetOptionsHtml(preTarget);
+    $('grSplitRemTargetSelect').innerHTML = buildGlobalReceiptTargetOptionsHtml(preTarget);
+
+    // Default payment type from pre-selected category (defaults to 'card')
+    const resolvedPre = resolveReceiptTarget(preTarget);
+    setGlobalReceiptPayTypeUI(resolvedPre ? getCategoryDefaultPayType(resolvedPre.cat) : 'card');
+
+    $('grStoreInput').value = '';
+    $('grSingleAmountInput').value = '';
+    $('grSingleMathPreview').textContent = '';
+    $('grSplitTotalInput').value = '';
+    $('grSplitTaxInput').value = '';
+    $('grSplitRemTaxable').checked = true;
+    $('grSplitErrorBox').style.display = 'none';
+    $('grSplitVerifyLine').textContent = '';
+
+    managingGlobalStores = false;
+    globalSplitLines = [{
+      id: uid('spl'),
+      targetVal: getFirstReceiptTargetValue(null),
+      rawExpr: '',
+      taxable: true
+    }];
+
+    renderGlobalRecentStoresUI();
+    setGlobalReceiptMode('single');
+    $('modalGlobalReceipt').classList.add('open');
+    setTimeout(() => $('grStoreInput').focus(), 60);
   }
 
 
@@ -6096,6 +6595,230 @@
 
     $('btnThemeToggle').addEventListener('click', toggleAppTheme);
     $('btnThemeHeader').addEventListener('click', toggleAppTheme);
+
+    // ---- Global Receipt & Split Receipt Modal Events ----
+    $('btnOpenGlobalReceiptMain').addEventListener('click', () => openGlobalReceiptModal(null));
+    $('btnOpenGlobalReceiptCats').addEventListener('click', () => openGlobalReceiptModal(selectedCategoryDetailId));
+
+    const closeGlobalReceipt = () => {
+      managingGlobalStores = false;
+      $('modalGlobalReceipt').classList.remove('open');
+    };
+    $('btnCloseGlobalReceiptTop').addEventListener('click', closeGlobalReceipt);
+    $('btnCancelGlobalReceipt').addEventListener('click', closeGlobalReceipt);
+    $('modalGlobalReceipt').addEventListener('click', (e) => {
+      if (e.target === $('modalGlobalReceipt')) closeGlobalReceipt();
+    });
+
+    $('btnReceiptModeSingle').addEventListener('click', () => setGlobalReceiptMode('single'));
+    $('btnReceiptModeSplit').addEventListener('click', () => setGlobalReceiptMode('split'));
+
+    $('grPayTypeGroup').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-set-paytype]');
+      if (!btn) return;
+      setGlobalReceiptPayTypeUI(btn.dataset.setPaytype);
+    });
+
+    $('grSingleTargetSelect').addEventListener('change', () => {
+      const res = resolveReceiptTarget($('grSingleTargetSelect').value);
+      if (res && res.cat) {
+        setGlobalReceiptPayTypeUI(getCategoryDefaultPayType(res.cat));
+      }
+    });
+
+    $('grSingleAmountInput').addEventListener('input', updateSingleReceiptMathPreview);
+    $('grSingleAmountInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        $('btnSaveGlobalReceipt').click();
+      }
+    });
+
+    $('grRecentStoresWrap').addEventListener('click', async (e) => {
+      const pickBtn = e.target.closest('[data-gr-pick-store]');
+      if (pickBtn) {
+        $('grStoreInput').value = pickBtn.dataset.grPickStore || '';
+        if (globalReceiptMode === 'single') $('grSingleAmountInput').focus();
+        else $('grSplitTotalInput').focus();
+        return;
+      }
+
+      if (e.target.closest('[data-gr-toggle-manage]')) {
+        managingGlobalStores = !managingGlobalStores;
+        renderGlobalRecentStoresUI();
+        return;
+      }
+
+      const renBtn = e.target.closest('[data-gr-rename-store]');
+      if (renBtn) {
+        const oldName = renBtn.dataset.grRenameStore;
+        const row = renBtn.closest('[data-gr-store-row]');
+        const inp = row ? row.querySelector('[data-gr-store-rename-inp]') : null;
+        const newName = inp ? inp.value.trim() : '';
+        if (!newName) {
+          showToast('Store name cannot be blank.');
+          return;
+        }
+        const count = renameRememberedStoreGlobally(oldName, newName);
+        if ($('grStoreInput').value.trim().toLowerCase() === String(oldName).trim().toLowerCase()) {
+          $('grStoreInput').value = newName;
+        }
+        await persistState();
+        renderGlobalRecentStoresUI();
+        renderBudgetView();
+        showToast(`Renamed "${oldName}" to "${newName}" (${count} ${count === 1 ? 'receipt' : 'receipts'})`);
+        return;
+      }
+
+      const remBtn = e.target.closest('[data-gr-remove-store]');
+      if (remBtn) {
+        const stName = remBtn.dataset.grRemoveStore;
+        if (!confirm(`Remove "${stName}" from your global Recent store list? Matching receipts keep their amounts.`)) return;
+        removeRememberedStoreGlobally(stName);
+        if ($('grStoreInput').value.trim().toLowerCase() === String(stName).trim().toLowerCase()) {
+          $('grStoreInput').value = '';
+        }
+        await persistState();
+        renderGlobalRecentStoresUI();
+        renderBudgetView();
+        showToast(`Removed "${stName}" from Recent stores`);
+      }
+    });
+
+    $('grSplitTotalInput').addEventListener('input', updateSplitReceiptCalculations);
+    $('grSplitTaxInput').addEventListener('input', updateSplitReceiptCalculations);
+    $('grSplitRemTaxable').addEventListener('change', updateSplitReceiptCalculations);
+
+    $('btnAddSplitLine').addEventListener('click', () => {
+      globalSplitLines.push({
+        id: uid('spl'),
+        targetVal: getFirstReceiptTargetValue(null),
+        rawExpr: '',
+        taxable: true
+      });
+      renderSplitLinesUI();
+      updateSplitReceiptCalculations();
+    });
+
+    $('grSplitLinesContainer').addEventListener('input', (e) => {
+      const exprInp = e.target.closest('input[data-split-expr]');
+      if (exprInp) {
+        const line = globalSplitLines.find((l) => l.id === exprInp.dataset.splitExpr);
+        if (line) {
+          line.rawExpr = exprInp.value;
+          updateSplitReceiptCalculations();
+        }
+      }
+    });
+
+    $('grSplitLinesContainer').addEventListener('change', (e) => {
+      const sel = e.target.closest('select[data-split-target]');
+      if (sel) {
+        const line = globalSplitLines.find((l) => l.id === sel.dataset.splitTarget);
+        if (line) line.targetVal = sel.value;
+        return;
+      }
+      const chk = e.target.closest('input[data-split-taxable]');
+      if (chk) {
+        const line = globalSplitLines.find((l) => l.id === chk.dataset.splitTaxable);
+        if (line) {
+          line.taxable = chk.checked;
+          updateSplitReceiptCalculations();
+        }
+      }
+    });
+
+    $('grSplitLinesContainer').addEventListener('click', (e) => {
+      const remBtn = e.target.closest('[data-split-remove]');
+      if (!remBtn) return;
+      globalSplitLines = globalSplitLines.filter((l) => l.id !== remBtn.dataset.splitRemove);
+      renderSplitLinesUI();
+      updateSplitReceiptCalculations();
+    });
+
+    $('btnSaveGlobalReceipt').addEventListener('click', async () => {
+      const storeLabel = ($('grStoreInput').value || '').trim();
+      const payType = normalizeEntryPayType($('grPayTypeInput').value);
+
+      if (globalReceiptMode === 'single') {
+        const target = resolveReceiptTarget($('grSingleTargetSelect').value);
+        if (!target) {
+          showToast('Select a category or sub-item.');
+          return;
+        }
+        const parsed = parseMathExpressionToCents($('grSingleAmountInput').value);
+        if (parsed.error || parsed.cents === null || parsed.cents === 0) {
+          showToast(parsed.error || 'Enter a non-zero receipt amount.');
+          $('grSingleAmountInput').focus();
+          return;
+        }
+        if (storeLabel) rememberGlobalStore(storeLabel);
+        if (target.sub) {
+          applyDeltaToSubItemMonth(target.cat, target.sub, activeMonth, parsed.cents, storeLabel, payType);
+        } else {
+          applyDeltaToCategoryMonth(target.cat, activeMonth, parsed.cents, storeLabel, payType);
+        }
+        await persistState();
+        closeGlobalReceipt();
+        renderAll();
+        showToast(`Saved ${formatCents(parsed.cents)} to ${target.label}${payType === 'card' ? ' (Credit Card)' : ''}`);
+        return;
+      }
+
+      // Split Receipt Save
+      const res = computeSplitReceiptBreakdown();
+      if (res.error) {
+        showToast(res.error);
+        return;
+      }
+      if (!res.totalCents || res.totalCents <= 0) {
+        showToast('Enter the Receipt Total to split.');
+        $('grSplitTotalInput').focus();
+        return;
+      }
+
+      const postings = [];
+      for (const l of res.lines) {
+        if (l.finalCents > 0) {
+          const t = resolveReceiptTarget(l.targetVal);
+          if (!t) {
+            showToast('Select a valid category for each split line.');
+            return;
+          }
+          postings.push({ target: t, cents: l.finalCents });
+        }
+      }
+      if (res.remPreTaxCents > 0 || (postings.length === 0 && res.remFinalCents > 0)) {
+        const remT = resolveReceiptTarget($('grSplitRemTargetSelect').value);
+        if (!remT) {
+          showToast('Select a category for the Remaining Balance.');
+          return;
+        }
+        if (res.remFinalCents > 0) {
+          postings.push({ target: remT, cents: res.remFinalCents });
+        }
+      }
+
+      if (postings.length === 0) {
+        showToast('No positive split amounts to save.');
+        return;
+      }
+
+      if (storeLabel) rememberGlobalStore(storeLabel);
+      const lbl = storeLabel || 'Split Receipt';
+      for (const p of postings) {
+        if (p.target.sub) {
+          applyDeltaToSubItemMonth(p.target.cat, p.target.sub, activeMonth, p.cents, lbl, payType);
+        } else {
+          applyDeltaToCategoryMonth(p.target.cat, activeMonth, p.cents, lbl, payType);
+        }
+      }
+
+      await persistState();
+      closeGlobalReceipt();
+      renderAll();
+      showToast(`Split ${formatCents(res.totalCents)} across ${postings.length} ${postings.length === 1 ? 'item' : 'items'}${payType === 'card' ? ' (Credit Card)' : ''}`);
+    });
 
     $('btnOpenHelp').addEventListener('click', () => {
       $('modalHelpGuide').classList.add('open');

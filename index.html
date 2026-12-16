@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="44">
+<html lang="en" data-app-version="45">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="44">
+  <meta id="appBuildId" name="app-build-id" content="45">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v44 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v45 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -125,6 +125,7 @@
             <label for="selectMonth">Active Month</label>
             <select id="selectMonth"></select>
           </div>
+          <button id="btnOpenGlobalReceiptMain" class="btn btn-primary" type="button">🧾 + Receipt</button>
           <button id="btnAddCategory" class="btn btn-accent" type="button">+ Category</button>
         </div>
 
@@ -238,7 +239,10 @@
         <div class="categories-page-header-row">
           <button id="btnBackToBudgetSummary" class="btn btn-outline btn-sm" type="button">← Summary</button>
           <h2 id="categoriesPageTitle" class="categories-page-title num">December 2026 Categories</h2>
-          <button id="btnAddCategoryFromSubpage" class="btn btn-accent btn-sm" type="button">+ Category</button>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button id="btnOpenGlobalReceiptCats" class="btn btn-primary btn-sm" type="button">🧾 + Receipt</button>
+            <button id="btnAddCategoryFromSubpage" class="btn btn-accent btn-sm" type="button">+ Category</button>
+          </div>
         </div>
         <div class="categories-page-controls">
           <div class="select-wrap">
@@ -574,8 +578,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v44</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">44</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v45</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">45</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1696,6 +1700,7 @@
           <h4>3. Categories, Sub-Items &amp; Credit Card vs. Cash Receipts</h4>
           <ul>
             <li><strong>Compact Category Summary Grid:</strong> Tap <strong>📂 View Categories for [Month]</strong> to see a clean summary pill for every category showing <em>Mo Target</em>, <em>Month Spent</em>, <em>Month Under/Over</em>, and <em>Jan–Month Under/Over</em>. Tap any summary pill to open that category's full interactive card.</li>
+            <li><strong>🧾 Centralized + Receipt &amp; Split Receipt:</strong> Tap <strong>🧾 + Receipt</strong> at the top of the <strong>Budget</strong> or <strong>Categories</strong> screen to log any receipt using one shared global store list (with <strong>✎ Edit List</strong>) and inline math (<code>10 + 14.99 + 6.50</code>). Switch to <strong>✂️ Split Receipt (+ Tax)</strong> to divide one store trip across multiple categories or sub-items with automatic proportional tax and a <strong>Remainder</strong> bucket.</li>
             <li><strong>Default Payment Method (Credit Card vs. Paid):</strong> Inside <strong>+ Category</strong> or <strong>✏ Edit Category</strong>, choose whether new receipts default to <strong>💳 Credit Card (Unpaid)</strong> or <strong>✓ Paid (Cash/Bank)</strong>. You can still toggle any individual receipt pill anytime.</li>
             <li><strong>End-of-Month Credit Card Payoff:</strong> Unpaid credit card charges count toward your monthly budget right away so you never overspend, while showing an amber <strong>💳 Card Due</strong> badge. When you pay your credit card bill, tap <strong>✓ Mark Card Paid</strong> at the top of the Categories screen to flip all card charges for that month to green <strong>Paid</strong> without double-counting them.</li>
             <li><strong>Sub-Items &amp; Recurring Schedules:</strong> Split categories like Utilities into named sub-items (Power, Gas, Water) with Auto-Pay vs. Manual mode, Due Dates, and Monthly, Bi-Monthly, Quarterly, Semi-Annual, or Annual billing cycles.</li>
@@ -1742,6 +1747,112 @@
 
       <div class="btn-row" style="margin-top:12px;">
         <button id="btnCloseHelpBottom" class="btn btn-primary" type="button" style="margin-left:auto;">Got It</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Global Receipt & Multi-Category Split Receipt Entry -->
+  <div id="modalGlobalReceipt" class="modal-backdrop">
+    <div class="modal-card modal-wide">
+      <div class="panel-header-row" style="margin-bottom:6px;">
+        <div>
+          <h3 id="globalReceiptTitle" style="margin:0;">🧾 Add Receipt</h3>
+          <p id="globalReceiptMonthHint" class="muted" style="margin:2px 0 0; font-size:12.5px;">Log a single receipt or split one store trip across multiple categories with automatic tax allocation.</p>
+        </div>
+        <button id="btnCloseGlobalReceiptTop" class="btn btn-outline btn-sm" type="button">✕</button>
+      </div>
+
+      <!-- Mode Switch: Single Receipt vs Split Receipt -->
+      <div class="receipt-mode-switch" role="group" aria-label="Receipt entry mode">
+        <button type="button" id="btnReceiptModeSingle" class="receipt-mode-btn active" data-receipt-mode="single">🧾 Single Category</button>
+        <button type="button" id="btnReceiptModeSplit" class="receipt-mode-btn" data-receipt-mode="split">✂️ Split Receipt (+ Tax)</button>
+      </div>
+
+      <!-- Shared Store Name + Global Recent Store Chips & Edit List -->
+      <div class="form-field" style="margin-bottom:8px;">
+        <label for="grStoreInput">Store / Merchant Name</label>
+        <input id="grStoreInput" type="text" list="globalStoreDatalist" placeholder="e.g., Costco, Lowe's, Home Depot, Walmart">
+        <datalist id="globalStoreDatalist"></datalist>
+      </div>
+      <div id="grRecentStoresWrap"></div>
+
+      <!-- Shared Payment Type Toggle -->
+      <div class="pay-type-toggle-row" id="grPayTypeGroup" data-paytype-group style="margin:8px 0 12px;">
+        <input id="grPayTypeInput" type="hidden" value="card">
+        <button type="button" class="pay-type-pill active-card" data-set-paytype="card">💳 Credit Card (Unpaid)</button>
+        <button type="button" class="pay-type-pill" data-set-paytype="paid">✓ Paid (Cash/Bank)</button>
+      </div>
+
+      <!-- SINGLE RECEIPT PANEL -->
+      <div id="grSinglePanel">
+        <div class="form-field">
+          <label for="grSingleTargetSelect">Category / Sub-Item</label>
+          <select id="grSingleTargetSelect"></select>
+        </div>
+        <div class="form-field" style="margin-bottom:6px;">
+          <label for="grSingleAmountInput">Amount ($) — supports inline math (e.g. <code>10 + 14.99 + 6.50</code>)</label>
+          <div class="entry-input-wrap">
+            <span class="entry-prefix">$</span>
+            <input id="grSingleAmountInput" class="num" type="text" inputmode="decimal" placeholder="0.00 or 15 + 12.99">
+          </div>
+          <div id="grSingleMathPreview" class="math-live-preview num"></div>
+        </div>
+      </div>
+
+      <!-- SPLIT RECEIPT PANEL -->
+      <div id="grSplitPanel" style="display:none;">
+        <div class="wizard-grid" style="margin-bottom:8px;">
+          <div class="form-field" style="margin-bottom:0;">
+            <label for="grSplitTotalInput">Receipt Total ($)</label>
+            <div class="entry-input-wrap">
+              <span class="entry-prefix">$</span>
+              <input id="grSplitTotalInput" class="num" type="text" inputmode="decimal" placeholder="e.g., 86.84">
+            </div>
+          </div>
+          <div class="form-field" style="margin-bottom:0;">
+            <label for="grSplitTaxInput">Receipt Tax ($)</label>
+            <div class="entry-input-wrap">
+              <span class="entry-prefix">$</span>
+              <input id="grSplitTaxInput" class="num" type="text" inputmode="decimal" placeholder="e.g., 4.92">
+            </div>
+          </div>
+        </div>
+
+        <div id="grSplitSummaryBar" class="split-summary-bar num">
+          <span>Pre-tax subtotal: <strong>$0.00</strong></span>
+          <span>Effective tax: <strong>0.00%</strong></span>
+        </div>
+
+        <div class="income-sub-heading" style="margin-top:10px;">
+          <span>Pull Out Specific Items (Pre-Tax • supports <code>10 + 14.99</code>)</span>
+          <button id="btnAddSplitLine" class="btn btn-accent btn-sm" type="button">+ Add Line</button>
+        </div>
+        <div id="grSplitLinesContainer" class="split-lines-list"></div>
+
+        <div class="split-remainder-card">
+          <div class="split-remainder-top">
+            <div>
+              <span class="split-rem-k">Remaining Balance Goes To</span>
+              <div id="grSplitRemBreakdown" class="split-rem-sub num">Pre-tax: $0.00 + Tax: $0.00</div>
+            </div>
+            <span id="grSplitRemTotalBadge" class="v-pill v-good num">$0.00</span>
+          </div>
+          <div class="split-rem-controls">
+            <select id="grSplitRemTargetSelect" aria-label="Remainder category or sub-item"></select>
+            <label class="split-tax-check">
+              <input id="grSplitRemTaxable" type="checkbox" checked>
+              <span>Taxable</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="grSplitErrorBox" class="form-error" style="display:none; margin-top:8px;"></div>
+        <div id="grSplitVerifyLine" class="muted num" style="font-size:12px; margin-top:6px;"></div>
+      </div>
+
+      <div class="btn-row" style="margin-top:14px;">
+        <button id="btnCancelGlobalReceipt" class="btn btn-outline" type="button">Cancel</button>
+        <button id="btnSaveGlobalReceipt" class="btn btn-primary" type="button" style="margin-left:auto;">✓ Save Receipt</button>
       </div>
     </div>
   </div>
