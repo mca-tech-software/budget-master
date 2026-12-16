@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="49">
+<html lang="en" data-app-version="50">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="49">
+  <meta id="appBuildId" name="app-build-id" content="50">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=49">
+  <link rel="stylesheet" href="./styles.css?v=50">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v49 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v50 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -582,8 +582,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v49</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">49</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v50</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">50</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1209,7 +1209,13 @@
   <!-- Modal: Category Sub-Items / Breakdown Window -->
   <div id="modalSubItems" class="modal-backdrop">
     <div class="modal-card modal-wide">
-      <h3 id="subItemsModalTitle">Sub-Items</h3>
+      <div class="subitems-modal-header">
+        <h3 id="subItemsModalTitle">Sub-Items</h3>
+        <div id="subItemsJumpWrap" class="cat-jump-wrap" style="display:none;">
+          <button id="btnJumpSubItemMenu" class="btn btn-outline btn-sm" type="button" aria-haspopup="true" aria-expanded="false">📂 Sub-Items ▾</button>
+          <div id="subItemsJumpDropdown" class="cat-jump-dropdown" role="menu" style="display:none;"></div>
+        </div>
+      </div>
       <p id="subItemsModalSubtitle" class="muted" style="margin-top:0; font-size:13px;">
         Enter <strong>Amount Due</strong> and <strong>Due Date</strong> when a bill arrives, then enter <strong>Paid</strong> once paid. Paid amounts roll up automatically to the category total.
       </p>
@@ -1865,8 +1871,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=49"></script>
-  <script src="./xlsx-engine.js?v=49"></script>
-  <script src="./app.js?v=49"></script>
+  <script src="./crypto-storage.js?v=50"></script>
+  <script src="./xlsx-engine.js?v=50"></script>
+  <script src="./app.js?v=50"></script>
 </body>
 </html>

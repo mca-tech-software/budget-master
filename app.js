@@ -1,5 +1,5 @@
 /**
- * Budget Master v49 — Main Application Controller
+ * Budget Master v50 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '49';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '50';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -58,6 +58,7 @@
   const expandedSubItemAudits = new Set(); // sub.id keys with 12-month audit open
   let selectedCategoryDetailId = null; // null = show compact summary grid; catId = show full detail card for that category
   let showMainMonthDetails = false; // false = compact main amount only; true = show over/under category details
+  let openReceiptsMenuCatId = null; // catId whose Receipts pull-down menu is currently open
 
   // Passphrase modal callback
   let passModalCallback = null;
@@ -1750,8 +1751,11 @@
     globalSplitLines = [];
     selectedCategoryDetailId = null;
     showMainMonthDetails = false;
+    openReceiptsMenuCatId = null;
     const jumpDd = $('catJumpDropdown');
     if (jumpDd) jumpDd.style.display = 'none';
+    const subJumpDd = $('subItemsJumpDropdown');
+    if (subJumpDd) subJumpDd.style.display = 'none';
     const sumGridEl = $('categorySummaryGrid');
     if (sumGridEl) sumGridEl.innerHTML = '';
     const detWrapEl = $('categoryDetailWrap');
@@ -2379,10 +2383,43 @@
     dd.innerHTML = html;
   }
 
+  function positionDropdownWithinViewport(dd) {
+    if (!dd) return;
+    dd.style.left = '0';
+    dd.style.right = 'auto';
+    dd.style.transform = '';
+    const rect = dd.getBoundingClientRect();
+    const margin = 12;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 360;
+    let shiftX = 0;
+    if (rect.right > vw - margin) {
+      shiftX = (vw - margin) - rect.right;
+    }
+    if (rect.left + shiftX < margin) {
+      shiftX = margin - rect.left;
+    }
+    if (shiftX !== 0) {
+      dd.style.transform = `translateX(${Math.round(shiftX)}px)`;
+    }
+  }
+
   function closeCategoryJumpDropdown() {
     const dd = $('catJumpDropdown');
     const btn = $('btnJumpCategoryMenu');
-    if (dd) dd.style.display = 'none';
+    if (dd) {
+      dd.style.display = 'none';
+      dd.style.transform = '';
+    }
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  function closeSubItemsJumpDropdown() {
+    const dd = $('subItemsJumpDropdown');
+    const btn = $('btnJumpSubItemMenu');
+    if (dd) {
+      dd.style.display = 'none';
+      dd.style.transform = '';
+    }
     if (btn) btn.setAttribute('aria-expanded', 'false');
   }
 
@@ -2897,20 +2934,25 @@
               ${storeManageBoxHtml}`
             : '';
 
-          const pillsList = combinedReceiptItems.map((item, eIdx) => {
+          let activeReceiptEditorHtml = '';
+          let ccUnpaidInMenuCount = 0;
+
+          const dropdownRowsHtml = combinedReceiptItems.map((item, eIdx) => {
             const ent = item.ent;
             const entLabel = (ent.label || '').trim() || `Receipt #${eIdx + 1}`;
             const entAmt = ent.amountCents || 0;
             const entPayType = normalizeEntryPayType(ent.payType);
             const isCardUnpaid = entPayType === 'card';
+            if (isCardUnpaid) ccUnpaidInMenuCount++;
+
             const isEditingThisEnt = activeInlinePill
               && activeInlinePill.kind === 'entry'
               && activeInlinePill.catId === cat.id
               && activeInlinePill.itemId === ent.id;
 
             if (isEditingThisEnt) {
-              return `
-                <div class="inline-pill-editor" data-inline-editor="entry" data-cat-id="${cat.id}" data-sub-id="${item.subId || ''}" data-ent-id="${ent.id}">
+              activeReceiptEditorHtml = `
+                <div class="inline-pill-editor" style="margin-top:8px;" data-inline-editor="entry" data-cat-id="${cat.id}" data-sub-id="${item.subId || ''}" data-ent-id="${ent.id}">
                   ${storeDatalistHtml}
                   <div class="inline-pill-editor-grid">
                     <input type="text" class="inline-pill-name-inp" data-inl-ent-label list="${datalistId}" value="${escapeHtml(ent.label || '')}" placeholder="Store / receipt name" aria-label="Receipt name">
@@ -2933,28 +2975,50 @@
                 </div>`;
             }
 
-            const pillStateCls = isCardUnpaid ? 'is-card-unpaid' : 'is-paid';
-            const pillIcon = isCardUnpaid ? '💳 ' : '✓ ';
-            const subTagHtml = item.subName ? `<span class="receipt-sub-tag">${escapeHtml(item.subName)}</span> ` : '';
-            const pillHint = isCardUnpaid ? 'Credit Card charge (unpaid) — tap to edit or mark paid' : 'Paid — tap to edit inline';
-            return `<button type="button" class="inline-pill-btn ${pillStateCls} num" data-edit-ent-pill="${cat.id}" data-sub-id="${item.subId || ''}" data-ent-id="${ent.id}" title="${pillHint}">${pillIcon}${subTagHtml}${escapeHtml(entLabel)}: ${formatCents(entAmt)} ✎</button>`;
+            const rowStateCls = isCardUnpaid ? 'is-card-unpaid' : 'is-paid';
+            const statusBadgeHtml = isCardUnpaid
+              ? '<span class="receipt-dd-status is-card">💳 Card</span>'
+              : '<span class="receipt-dd-status is-paid">✓ Paid</span>';
+            const subTagHtml = item.subName ? `<span class="receipt-sub-tag">${escapeHtml(item.subName)}</span>` : '';
+            const rowHint = isCardUnpaid ? 'Credit Card charge (unpaid) — tap to edit or mark paid' : 'Paid — tap to edit';
+
+            return `
+              <button type="button" class="receipt-dd-row ${rowStateCls}" data-edit-ent-pill="${cat.id}" data-sub-id="${item.subId || ''}" data-ent-id="${ent.id}" title="${rowHint}" role="menuitem">
+                <div class="receipt-dd-left">
+                  <div class="receipt-dd-top">
+                    ${statusBadgeHtml}
+                    ${subTagHtml}
+                    <span class="receipt-dd-store">${escapeHtml(entLabel)}</span>
+                  </div>
+                </div>
+                <div class="receipt-dd-right num">
+                  <span>${formatCents(entAmt)}</span>
+                  <span class="receipt-dd-edit-ic">✎</span>
+                </div>
+              </button>`;
           }).join('');
 
-          const isAddingNewEnt = activeInlinePill
-            && activeInlinePill.kind === 'new-entry'
-            && activeInlinePill.catId === cat.id;
-
-          const defPay = getCategoryDefaultPayType(cat);
-          const defIsCard = defPay === 'card';
-          const subSelectHtml = hasSubs
-            ? `<div class="form-field" style="margin-bottom:0;">
-                <select data-inl-newent-sub aria-label="Select sub-item for receipt">
-                  ${subs.map((s) => `<option value="${escapeHtml(s.id)}"${(activeInlinePill && activeInlinePill.subId === s.id) ? ' selected' : ''}>Sub-Item: ${escapeHtml(s.name)}</option>`).join('')}
-                </select>
-              </div>`
+          const isReceiptsOpen = openReceiptsMenuCatId === cat.id;
+          const ccBadgeHtml = ccUnpaidInMenuCount > 0
+            ? `<span class="receipts-trigger-cc-badge num">💳 ${ccUnpaidInMenuCount} card</span>`
             : '';
 
-          receiptPillsHtml = pillsList ? `<div class="inline-pills-wrap">${pillsList}</div>` : '';
+          receiptPillsHtml = combinedReceiptItems.length > 0
+            ? `
+              <div class="receipts-dropdown-wrap" data-receipts-menu-wrap="${cat.id}">
+                <button type="button" class="receipts-dropdown-trigger${isReceiptsOpen ? ' is-open' : ''}" data-toggle-receipts-menu="${cat.id}" aria-haspopup="true" aria-expanded="${isReceiptsOpen ? 'true' : 'false'}">
+                  <span class="receipts-trigger-left">
+                    <span>🧾 Receipts (${combinedReceiptItems.length})</span>
+                    ${ccBadgeHtml}
+                  </span>
+                  <span class="receipts-trigger-caret">${isReceiptsOpen ? '▲' : '▾'}</span>
+                </button>
+                <div class="receipts-dropdown-menu" data-receipts-menu="${cat.id}" role="menu" style="display:${isReceiptsOpen ? 'flex' : 'none'};">
+                  ${dropdownRowsHtml}
+                </div>
+              </div>
+              ${activeReceiptEditorHtml}`
+            : '';
         }
 
         let drawerHtml = '';
@@ -4896,6 +4960,30 @@
     $('subItemsMonthTotal').textContent = monthVal !== null && monthVal !== undefined ? formatCents(monthVal) : '$0.00';
     $('subItemsCountBadge').textContent = String(subs.length);
 
+    const subJumpWrap = $('subItemsJumpWrap');
+    const subJumpDd = $('subItemsJumpDropdown');
+    const subJumpBtn = $('btnJumpSubItemMenu');
+    if (subJumpWrap && subJumpDd) {
+      if (subs.length > 0) {
+        subJumpWrap.style.display = 'inline-block';
+        if (subJumpBtn) subJumpBtn.textContent = `📂 Sub-Items (${subs.length}) ▾`;
+        subJumpDd.innerHTML = subs.map((s) => {
+          const sCard = getSubItemMonthCardUnpaidCents(s, activeMonth);
+          const sPaid = s.monthlyActualsCents ? s.monthlyActualsCents[activeMonth] : null;
+          const sDue = s.monthlyDueCents ? s.monthlyDueCents[activeMonth] : null;
+          let statusStr = '—';
+          if (sCard.count > 0) statusStr = `💳 ${formatCents(sCard.unpaidCents)}`;
+          else if (sPaid !== null && sPaid !== undefined) statusStr = `✓ ${formatCents(sPaid)}`;
+          else if (sDue !== null && sDue !== undefined && sDue > 0) statusStr = `Due ${formatCents(sDue)}`;
+          return `<button type="button" class="cat-jump-item" data-jump-sub-id="${escapeHtml(s.id)}" role="menuitem"><span>${escapeHtml(s.name)}</span><span class="cat-jump-item-sub num">${statusStr}</span></button>`;
+        }).join('');
+      } else {
+        subJumpWrap.style.display = 'none';
+        subJumpDd.innerHTML = '';
+        closeSubItemsJumpDropdown();
+      }
+    }
+
     const listEl = $('subItemsListContainer');
     if (subs.length === 0) {
       listEl.innerHTML = `<div class="empty-state" style="padding:16px 8px;">No sub-items yet for <strong>${escapeHtml(cat.name)}</strong>.<br>Add individual items below (e.g., Power, Gas, Phone) with Amount Due, Due Date, and Paid—Paid amounts fold up automatically into the ${escapeHtml(cat.name)} total.</div>`;
@@ -4953,7 +5041,7 @@
           : '';
 
         return `
-          <div class="subitem-row${isOverdue ? ' is-overdue' : ''}">
+          <div class="subitem-row${isOverdue ? ' is-overdue' : ''}" data-subitem-row-id="${escapeHtml(sub.id)}">
             <div class="subitem-header-top">
               <input type="text" class="subitem-name-input" data-sub-name="${sub.id}" value="${escapeHtml(sub.name)}" aria-label="Sub-item name" placeholder="Sub-item name">
               <button type="button" class="subitem-header-audit-btn${expandedSubItemAudits.has(sub.id) ? ' is-open' : ''}" data-toggle-sub-audit="${sub.id}" title="Show or hide 12-month paid audit trail">${expandedSubItemAudits.has(sub.id) ? '📅 12-Mo ▲' : '📅 12-Mo ▼'}</button>
@@ -7235,6 +7323,7 @@
     $('btnOpenCategoriesPage').addEventListener('click', () => {
       selectedCategoryDetailId = null;
       activeInlinePill = null;
+      openReceiptsMenuCatId = null;
       renderBudgetView();
       switchView('view-categories');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -7252,6 +7341,7 @@
       if (!pill) return;
       selectedCategoryDetailId = pill.dataset.openCatDetail;
       activeInlinePill = null;
+      openReceiptsMenuCatId = null;
       renderBudgetView();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -7259,6 +7349,7 @@
     $('btnCloseCategoryDetail').addEventListener('click', () => {
       selectedCategoryDetailId = null;
       activeInlinePill = null;
+      openReceiptsMenuCatId = null;
       renderBudgetView();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -7274,6 +7365,7 @@
       } else {
         renderCategoryJumpDropdown();
         dd.style.display = 'flex';
+        positionDropdownWithinViewport(dd);
         if (btn) btn.setAttribute('aria-expanded', 'true');
       }
     });
@@ -7284,16 +7376,54 @@
       const targetId = item.dataset.jumpCatId;
       selectedCategoryDetailId = targetId === '__ALL__' ? null : targetId;
       activeInlinePill = null;
+      openReceiptsMenuCatId = null;
       closeCategoryJumpDropdown();
       renderBudgetView();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
+    $('btnJumpSubItemMenu').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const dd = $('subItemsJumpDropdown');
+      const btn = $('btnJumpSubItemMenu');
+      if (!dd) return;
+      const isOpen = dd.style.display !== 'none';
+      if (isOpen) {
+        closeSubItemsJumpDropdown();
+      } else {
+        dd.style.display = 'flex';
+        positionDropdownWithinViewport(dd);
+        if (btn) btn.setAttribute('aria-expanded', 'true');
+      }
+    });
+
+    $('subItemsJumpDropdown').addEventListener('click', (e) => {
+      const item = e.target.closest('[data-jump-sub-id]');
+      if (!item) return;
+      const targetSubId = item.dataset.jumpSubId;
+      closeSubItemsJumpDropdown();
+      const row = $('subItemsListContainer').querySelector(`[data-subitem-row-id="${CSS.escape(targetSubId)}"]`);
+      if (row) {
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        row.classList.remove('is-jump-highlight');
+        void row.offsetWidth;
+        row.classList.add('is-jump-highlight');
+        setTimeout(() => row.classList.remove('is-jump-highlight'), 1600);
+      }
+    });
+
     document.addEventListener('click', (e) => {
       const dd = $('catJumpDropdown');
-      if (!dd || dd.style.display === 'none') return;
-      if (!e.target.closest('.cat-jump-wrap')) {
+      if (dd && dd.style.display !== 'none' && !e.target.closest('.cat-jump-wrap')) {
         closeCategoryJumpDropdown();
+      }
+      const subDd = $('subItemsJumpDropdown');
+      if (subDd && subDd.style.display !== 'none' && !e.target.closest('#subItemsJumpWrap')) {
+        closeSubItemsJumpDropdown();
+      }
+      if (openReceiptsMenuCatId && !e.target.closest('[data-receipts-menu-wrap]')) {
+        openReceiptsMenuCatId = null;
+        renderBudgetView();
       }
     });
 
@@ -7570,8 +7700,18 @@
       }
 
 
+      const toggleReceiptsMenuBtn = e.target.closest('[data-toggle-receipts-menu]');
+      if (toggleReceiptsMenuBtn) {
+        e.stopPropagation();
+        const cId = toggleReceiptsMenuBtn.dataset.toggleReceiptsMenu;
+        openReceiptsMenuCatId = openReceiptsMenuCatId === cId ? null : cId;
+        renderBudgetView();
+        return;
+      }
+
       const editEntPill = e.target.closest('[data-edit-ent-pill]');
       if (editEntPill) {
+        openReceiptsMenuCatId = null;
         activeInlinePill = {
           kind: 'entry',
           catId: editEntPill.dataset.editEntPill,
@@ -8385,6 +8525,7 @@
 
     // ---- Sub-Items Modal Events ----
     $('btnCloseSubItems').addEventListener('click', () => {
+      closeSubItemsJumpDropdown();
       $('modalSubItems').classList.remove('open');
     });
 
