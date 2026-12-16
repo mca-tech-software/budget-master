@@ -1,4 +1,4 @@
-/* Budget Master v52 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v54 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -4167,4 +4167,45 @@ table.audit-table tr.excluded-row {
   color: var(--text);
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+
+/* Budget Master v53 — Tappable Credit Card Summary Rows */
+button.cc-sum-item-row {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease, transform 0.08s ease;
+}
+
+button.cc-sum-item-row:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+button.cc-sum-item-row:active {
+  transform: scale(0.99);
+}
+
+.cc-sum-item-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+
+/* Budget Master v54 — Additional Savings Balance Row */
+.sav-balance-edit-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--border);
 }
