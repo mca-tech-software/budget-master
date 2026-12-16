@@ -1,4 +1,4 @@
-/* Budget Master v47 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v49 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -272,6 +272,10 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 
 .entry-input-wrap { position: relative; flex: 1; }
 
+.entry-input-wrap input {
+  padding-left: 26px !important;
+}
+
 .entry-prefix {
   position: absolute;
   left: 11px;
@@ -281,10 +285,11 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
   font-weight: 600;
   font-size: 14px;
   pointer-events: none;
+  z-index: 1;
 }
 
 .month-input {
-  padding-left: 24px !important;
+  padding-left: 26px !important;
   font-weight: 700;
   font-size: 16px !important;
 }
@@ -3772,4 +3777,14 @@ table.audit-table tr.excluded-row {
   font-size: 11px;
   color: var(--text-muted);
   white-space: nowrap;
+}
+
+
+/* Budget Master v49 Live Remainder Target Readout */
+.split-rem-target {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+  margin-top: 2px;
+  line-height: 1.25;
 }

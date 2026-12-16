@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="47">
+<html lang="en" data-app-version="49">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="47">
+  <meta id="appBuildId" name="app-build-id" content="49">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=47">
+  <link rel="stylesheet" href="./styles.css?v=49">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v47 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v49 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -582,8 +582,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v47</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">47</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v49</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">49</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1837,6 +1837,7 @@
           <div class="split-remainder-top">
             <div>
               <span class="split-rem-k">Remaining Balance Goes To</span>
+              <div id="grSplitRemTargetLabel" class="split-rem-target">Select category / sub-item</div>
               <div id="grSplitRemBreakdown" class="split-rem-sub num">Pre-tax: $0.00 + Tax: $0.00</div>
             </div>
             <span id="grSplitRemTotalBadge" class="v-pill v-good num">$0.00</span>
@@ -1864,8 +1865,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=47"></script>
-  <script src="./xlsx-engine.js?v=47"></script>
-  <script src="./app.js?v=47"></script>
+  <script src="./crypto-storage.js?v=49"></script>
+  <script src="./xlsx-engine.js?v=49"></script>
+  <script src="./app.js?v=49"></script>
 </body>
 </html>
