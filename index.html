@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="50">
+<html lang="en" data-app-version="51">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="50">
+  <meta id="appBuildId" name="app-build-id" content="51">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=50">
+  <link rel="stylesheet" href="./styles.css?v=51">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v50 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v51 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -582,8 +582,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v50</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">50</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v51</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">51</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1793,6 +1793,16 @@
         <button type="button" class="pay-type-pill" data-set-paytype="paid">✓ Paid (Cash/Bank)</button>
       </div>
 
+      <!-- Credit Card Picker (shown when Credit Card payment is selected) -->
+      <div id="grCardPickerWrap" class="card-picker-box">
+        <div class="form-field" style="margin-bottom:6px;">
+          <label for="grCardInput">Which Credit Card?</label>
+          <input id="grCardInput" type="text" list="globalCardDatalist" placeholder="Select a card below or type a new card name">
+          <datalist id="globalCardDatalist"></datalist>
+        </div>
+        <div id="grCardChipsWrap"></div>
+      </div>
+
       <!-- SINGLE RECEIPT PANEL -->
       <div id="grSinglePanel">
         <div class="form-field">
@@ -1871,8 +1881,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=50"></script>
-  <script src="./xlsx-engine.js?v=50"></script>
-  <script src="./app.js?v=50"></script>
+  <script src="./crypto-storage.js?v=51"></script>
+  <script src="./xlsx-engine.js?v=51"></script>
+  <script src="./app.js?v=51"></script>
 </body>
 </html>
