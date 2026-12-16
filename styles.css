@@ -1,4 +1,4 @@
-/* Budget Master v55 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v56 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -4220,4 +4220,10 @@ button.cc-sum-item-row:active {
   .summary-strip.is-four {
     grid-template-columns: repeat(4, 1fr);
   }
+}
+
+
+/* Budget Master v56 — Optional Last-Year Reserve Pool Override Row */
+.sav-balance-edit-row.is-override-row {
+  flex-wrap: wrap;
 }

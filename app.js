@@ -1,5 +1,5 @@
 /**
- * Budget Master v55 — Main Application Controller
+ * Budget Master v56 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '55';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '56';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -1719,6 +1719,13 @@
     if (!Array.isArray(state.years[yr].savingsTransfers)) state.years[yr].savingsTransfers = [];
     if (typeof state.years[yr].additionalSavingsBalanceCents !== 'number' || Number.isNaN(state.years[yr].additionalSavingsBalanceCents)) {
       state.years[yr].additionalSavingsBalanceCents = 0;
+    }
+    if (state.years[yr].priorReservePoolOverrideCents !== null && state.years[yr].priorReservePoolOverrideCents !== undefined) {
+      if (typeof state.years[yr].priorReservePoolOverrideCents !== 'number' || Number.isNaN(state.years[yr].priorReservePoolOverrideCents) || state.years[yr].priorReservePoolOverrideCents < 0) {
+        state.years[yr].priorReservePoolOverrideCents = null;
+      }
+    } else {
+      state.years[yr].priorReservePoolOverrideCents = null;
     }
     return state.years[yr];
   }
@@ -4009,14 +4016,20 @@
       }
     }
 
-    // Render Additional Savings balance, auto-populated reserve deductions, and Investment / Extra Expenses
+    // Render Additional Savings balance, auto-populated reserve deductions (with optional manual override), and Investment / Extra Expenses
     const savTransfers = Array.isArray(yearObj.savingsTransfers) ? yearObj.savingsTransfers : [];
     const manualSavPulledCents = savTransfers.reduce((s, t) => s + (t.amountCents || 0), 0);
     const savStartCents = Math.max(0, Math.round(Number(yearObj.additionalSavingsBalanceCents) || 0));
     const pulledNextYrCents = Math.max(0, Math.round(totals.nextYearReserveYtdCents || 0));
-    const priorPoolStartCents = Math.max(0, Math.round(totals.priorReserveTotalCents || 0));
+    const autoPriorPoolCents = Math.max(0, Math.round(totals.priorReserveTotalCents || 0));
+    const hasPriorPoolOverride = typeof yearObj.priorReservePoolOverrideCents === 'number'
+      && !Number.isNaN(yearObj.priorReservePoolOverrideCents)
+      && yearObj.priorReservePoolOverrideCents >= 0;
+    const priorPoolBaseCents = hasPriorPoolOverride
+      ? Math.round(yearObj.priorReservePoolOverrideCents)
+      : autoPriorPoolCents;
     const priorPoolDrawnCents = Math.max(0, Math.round(totals.priorReserveYtdDrawnCents || 0));
-    const priorPoolDeductCents = Math.max(priorPoolStartCents, priorPoolDrawnCents);
+    const priorPoolDeductCents = Math.max(priorPoolBaseCents, priorPoolDrawnCents);
     const savInvExtraCents = savStartCents - pulledNextYrCents - priorPoolDeductCents - manualSavPulledCents;
 
     const savStartDisp = $('savStartDisplay');
@@ -4035,13 +4048,17 @@
     const savPriorPoolDisp = $('savPriorPoolDisplay');
     if (savPriorPoolDisp) {
       savPriorPoolDisp.textContent = priorPoolDeductCents > 0 ? `−${formatCents(priorPoolDeductCents)}` : '$0.00';
-      savPriorPoolDisp.className = `v num ${priorPoolDrawnCents > priorPoolStartCents ? 'text-bad' : (priorPoolDeductCents > 0 ? 'text-warn' : '')}`;
+      savPriorPoolDisp.className = `v num ${priorPoolDrawnCents > priorPoolBaseCents ? 'text-bad' : (priorPoolDeductCents > 0 ? 'text-warn' : '')}`;
     }
     const savPriorPoolSub = $('savPriorPoolSub');
     if (savPriorPoolSub) {
-      savPriorPoolSub.textContent = priorPoolDrawnCents > priorPoolStartCents
-        ? `Includes +${formatCompact(priorPoolDrawnCents - priorPoolStartCents)} overage`
-        : `${prevYrStr} bucket total`;
+      if (priorPoolDrawnCents > priorPoolBaseCents) {
+        savPriorPoolSub.textContent = `Includes +${formatCompact(priorPoolDrawnCents - priorPoolBaseCents)} overage${hasPriorPoolOverride ? ' (override)' : ''}`;
+      } else if (hasPriorPoolOverride) {
+        savPriorPoolSub.textContent = `Manual override (auto: ${formatCompact(autoPriorPoolCents)})`;
+      } else {
+        savPriorPoolSub.textContent = `${prevYrStr} bucket total`;
+      }
     }
 
     const savRemDisp = $('savRemainingDisplay');
@@ -4059,6 +4076,18 @@
     const savBalInp = $('savStartBalanceInput');
     if (savBalInp && document.activeElement !== savBalInp) {
       savBalInp.value = savStartCents > 0 ? (savStartCents / 100).toFixed(2) : '';
+    }
+
+    const priorOvInp = $('savPriorPoolOverrideInput');
+    if (priorOvInp) {
+      priorOvInp.placeholder = `Auto: ${formatCents(autoPriorPoolCents)}`;
+      if (document.activeElement !== priorOvInp) {
+        priorOvInp.value = hasPriorPoolOverride ? (priorPoolBaseCents / 100).toFixed(2) : '';
+      }
+    }
+    const resetPriorOvBtn = $('btnResetPriorPoolOverride');
+    if (resetPriorOvBtn) {
+      resetPriorOvBtn.style.display = hasPriorPoolOverride ? 'inline-flex' : 'none';
     }
 
     const savBadgeEl = $('savTotalPulledBadge');
@@ -7620,6 +7649,43 @@
         e.preventDefault();
         saveAdditionalSavingsBalance();
       }
+    });
+
+    async function savePriorPoolOverride() {
+      const yearObj = ensureYearObj(activeYear);
+      const raw = ($('savPriorPoolOverrideInput').value || '').trim();
+      if (raw === '') {
+        yearObj.priorReservePoolOverrideCents = null;
+        await persistState();
+        renderAll();
+        showToast('Last-Year Reserve Pool reset to automatic');
+        return;
+      }
+      const parsed = parseMathExpressionToCents(raw);
+      if (parsed.error || parsed.cents === null || parsed.cents < 0) {
+        showToast(parsed.error || 'Enter a valid non-negative dollar amount (or leave blank for auto).');
+        return;
+      }
+      yearObj.priorReservePoolOverrideCents = parsed.cents;
+      await persistState();
+      renderAll();
+      showToast(`Last-Year Reserve Pool override set to ${formatCents(parsed.cents)}`);
+    }
+
+    $('btnSavePriorPoolOverride').addEventListener('click', savePriorPoolOverride);
+    $('savPriorPoolOverrideInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        savePriorPoolOverride();
+      }
+    });
+    $('btnResetPriorPoolOverride').addEventListener('click', async () => {
+      const yearObj = ensureYearObj(activeYear);
+      yearObj.priorReservePoolOverrideCents = null;
+      $('savPriorPoolOverrideInput').value = '';
+      await persistState();
+      renderAll();
+      showToast('Last-Year Reserve Pool reset to automatic');
     });
 
     async function handleExternalSavingsPull(mode) {
