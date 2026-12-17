@@ -1,5 +1,5 @@
 /**
- * Budget Master v60 — Main Application Controller
+ * Budget Master v61 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '60';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '61';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -2721,25 +2721,27 @@
     const paceSpikeCats = activeAlertList.filter((x) => !x.isAnnualOver);
     const activeSpent = totals.monthSpentCents;
     const activeDiff = monthlyTarget - activeSpent;
-    const isHardOver = totals.remainingBudgetCents < 0 || annualOverCats.length > 0;
-    const isSoftWarn = !isHardOver && (activeSpent > monthlyTarget || paceSpikeCats.length > 0);
+    const isHardOver = totals.remainingBudgetCents < 0;
+    const isSoftWarn = !isHardOver && activeSpent > monthlyTarget;
 
     const statusBox = $('mainMonthStatusBox');
     statusBox.className = `main-month-status-box ${isHardOver ? 'is-over' : isSoftWarn ? 'is-warn' : 'is-on-track'}`;
 
-    let statusHeadline = 'Underspent';
+    let statusHeadline = 'On Track';
     let statusPillCls = 'v-good';
     let statusBadgeText = `${formatCents(Math.max(0, activeDiff))} under mo target`;
-    if (activeDiff < 0) {
-      statusHeadline = isHardOver ? 'Overspent • Over Annual Budget' : 'Overspent for Month • Yr OK';
-      statusPillCls = isHardOver ? 'v-bad' : 'v-warn';
-      statusBadgeText = `+${formatCents(Math.abs(activeDiff))} over mo target`;
-    } else if (isHardOver) {
-      statusHeadline = 'Under Mo Target • Category Over Yr';
+    if (isHardOver) {
+      statusHeadline = 'Over Annual Budget';
       statusPillCls = 'v-bad';
-      statusBadgeText = `${formatCents(activeDiff)} under mo target`;
-    } else if (isSoftWarn) {
-      statusHeadline = 'Underspent • Category Spike';
+      statusBadgeText = activeDiff < 0
+        ? `+${formatCents(Math.abs(activeDiff))} over mo target`
+        : `${formatCents(activeDiff)} under mo target`;
+    } else if (activeDiff < 0) {
+      statusHeadline = 'Above Mo Avg • Yr OK';
+      statusPillCls = 'v-warn';
+      statusBadgeText = `+${formatCents(Math.abs(activeDiff))} over mo target`;
+    } else if (annualOverCats.length > 0) {
+      statusHeadline = `On Track (${annualOverCats.length} ${annualOverCats.length === 1 ? 'cat' : 'cats'} over)`;
       statusPillCls = 'v-good';
       statusBadgeText = `${formatCents(activeDiff)} under mo target`;
     }
@@ -2802,7 +2804,7 @@
     $('mainTrajectoryTitle').textContent = `Full-Year Budget Trajectory (${activeYear})`;
     drawMainTrajectoryChart($('canvasMainTrajectory'), monthlyActuals, monthlyTarget, totalAnnual, activeMonth, textCol, gridCol);
 
-    // 3. All 12 Months Summary Grid (Shows unspent excess per month; Red only if full-year budget or reserve is exceeded)
+    // 3. All 12 Months Summary Grid (Red strictly if overall full-year budget is exceeded; individual category overages stay quiet)
     let cumActual = 0;
     $('yearMonthsGrid12').innerHTML = MONTHS.map((mk, idx) => {
       const moSpent = monthlyActuals[idx] || 0;
@@ -2810,10 +2812,9 @@
       const cumTarget = idx === 11 ? totalAnnual : Math.round((totalAnnual * (idx + 1)) / 12);
       const alertCats = getOverBudgetCategoriesForMonth(yearObj, mk);
       const annualOverCount = alertCats.filter((x) => x.isAnnualOver).length;
-      const spikeCount = alertCats.filter((x) => !x.isAnnualOver).length;
 
-      const isTileHardOver = (totalAnnual > 0 && cumActual > totalAnnual) || annualOverCount > 0;
-      const isTileWarn = !isTileHardOver && (moSpent > monthlyTarget || cumActual > cumTarget || spikeCount > 0);
+      const isTileHardOver = totalAnnual > 0 && cumActual > totalAnnual;
+      const isTileWarn = !isTileHardOver && (moSpent > monthlyTarget || cumActual > cumTarget);
       const hasAnyData = moSpent > 0 || alertCats.length > 0;
       const isSelected = mk === activeMonth;
 
@@ -2827,16 +2828,14 @@
 
       const moExcess = monthlyTarget - moSpent;
       let subLabel = 'On track';
-      if (annualOverCount > 0) {
-        subLabel = `${annualOverCount} over yr • tap`;
-      } else if (totalAnnual > 0 && cumActual > totalAnnual) {
+      if (isTileHardOver) {
         subLabel = `Over yr budget • tap`;
-      } else if (spikeCount > 0) {
-        subLabel = `${spikeCount} spike • yr ok`;
       } else if (moSpent > monthlyTarget) {
         subLabel = `+${formatCompact(moSpent - monthlyTarget)} avg • yr ok`;
       } else if (cumActual > cumTarget) {
         subLabel = `Above pace • yr ok`;
+      } else if (annualOverCount > 0) {
+        subLabel = `${annualOverCount} ${annualOverCount === 1 ? 'cat' : 'cats'} over`;
       } else if (moSpent > 0 && moExcess > 0) {
         subLabel = `+${formatCompact(moExcess)} excess`;
       } else if (moSpent > 0) {
@@ -2846,7 +2845,7 @@
       }
 
       const iconChar = isTileHardOver ? '⚠️' : isTileWarn ? '•' : (hasAnyData ? '✓' : '•');
-      const hasInspectable = isTileHardOver || isTileWarn ? '1' : '0';
+      const hasInspectable = isTileHardOver || isTileWarn || alertCats.length > 0 ? '1' : '0';
 
       return `
         <button type="button" class="yr-mo-tile ${tileCls}${isSelected ? ' is-selected' : ''}" data-summary-month="${mk}" data-has-over="${hasInspectable}">
