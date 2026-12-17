@@ -1,5 +1,5 @@
 /**
- * Budget Master v57 — Main Application Controller
+ * Budget Master v58 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '57';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '58';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -173,19 +173,20 @@
   function syncCategoryFromEntries(cat, monthKey) {
     if (!cat.monthlyActualsCents) cat.monthlyActualsCents = createEmptyMonthMap();
     const entries = getMonthEntries(cat, monthKey);
-    if (entries.length === 0) {
-      cat.monthlyActualsCents[monthKey] = null;
-      return;
-    }
     let sum = 0;
+    let nonHsaCount = 0;
     for (const ent of entries) {
+      if (normalizeEntryPayType(ent.payType) === 'hsa') continue;
       sum += ent.amountCents || 0;
+      nonHsaCount++;
     }
-    cat.monthlyActualsCents[monthKey] = sum;
+    cat.monthlyActualsCents[monthKey] = nonHsaCount > 0 ? sum : null;
   }
 
   function normalizeEntryPayType(raw) {
-    return raw === 'card' ? 'card' : 'paid';
+    if (raw === 'card') return 'card';
+    if (raw === 'hsa') return 'hsa';
+    return 'paid';
   }
 
   function getCategoryDefaultPayType(cat) {
@@ -206,21 +207,83 @@
     if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
     if (!sub.monthlyDueCents) sub.monthlyDueCents = createEmptyMonthMap();
     const entries = getSubItemMonthEntries(sub, monthKey);
-    if (entries.length === 0) {
-      sub.monthlyActualsCents[monthKey] = null;
-      return;
-    }
     let sum = 0;
+    let nonHsaCount = 0;
     let cardUnpaid = 0;
     for (const ent of entries) {
+      const pt = normalizeEntryPayType(ent.payType);
+      if (pt === 'hsa') continue;
       const amt = ent.amountCents || 0;
       sum += amt;
-      if (normalizeEntryPayType(ent.payType) === 'card') {
+      nonHsaCount++;
+      if (pt === 'card') {
         cardUnpaid += amt;
       }
     }
-    sub.monthlyActualsCents[monthKey] = sum;
+    sub.monthlyActualsCents[monthKey] = nonHsaCount > 0 ? sum : null;
     sub.monthlyDueCents[monthKey] = cardUnpaid > 0 ? cardUnpaid : null;
+  }
+
+  function getCategoryMonthHsaCents(cat, monthKey) {
+    let hsaCents = 0;
+    let count = 0;
+    for (const ent of getMonthEntries(cat, monthKey)) {
+      if (normalizeEntryPayType(ent.payType) === 'hsa') {
+        hsaCents += ent.amountCents || 0;
+        count++;
+      }
+    }
+    for (const sub of getCategorySubItems(cat)) {
+      for (const ent of getSubItemMonthEntries(sub, monthKey)) {
+        if (normalizeEntryPayType(ent.payType) === 'hsa') {
+          hsaCents += ent.amountCents || 0;
+          count++;
+        }
+      }
+    }
+    return { hsaCents, count };
+  }
+
+  function getYearHsaSummary(yearObj, monthKey) {
+    const cats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    const mIdx = Math.max(0, MONTHS.indexOf(monthKey));
+    let monthCents = 0;
+    let ytdCents = 0;
+    let fullYearCents = 0;
+    const items = [];
+
+    const scanList = (list, mk, idx, cat, sub) => {
+      if (!Array.isArray(list)) return;
+      for (const ent of list) {
+        if (normalizeEntryPayType(ent.payType) !== 'hsa') continue;
+        const amt = ent.amountCents || 0;
+        fullYearCents += amt;
+        if (idx <= mIdx) ytdCents += amt;
+        if (mk === monthKey) monthCents += amt;
+        items.push({
+          catId: cat.id,
+          catName: cat.name,
+          subName: sub ? sub.name : '',
+          monthKey: mk,
+          monthIdx: idx,
+          label: String(ent.label || '').trim() || 'Medical / HSA',
+          amountCents: amt
+        });
+      }
+    };
+
+    for (const cat of cats) {
+      for (let i = 0; i < 12; i++) {
+        const mk = MONTHS[i];
+        scanList(cat.monthlyEntries ? cat.monthlyEntries[mk] : null, mk, i, cat, null);
+        for (const sub of getCategorySubItems(cat)) {
+          scanList(sub.monthlyEntries ? sub.monthlyEntries[mk] : null, mk, i, cat, sub);
+        }
+      }
+    }
+
+    items.sort((a, b) => b.monthIdx - a.monthIdx);
+    return { monthCents, ytdCents, fullYearCents, items };
   }
 
   function getSubItemMonthCardUnpaidCents(sub, monthKey) {
@@ -1727,6 +1790,9 @@
     } else {
       state.years[yr].priorReservePoolOverrideCents = null;
     }
+    if (typeof state.years[yr].hsaBalanceCents !== 'number' || Number.isNaN(state.years[yr].hsaBalanceCents)) {
+      state.years[yr].hsaBalanceCents = 0;
+    }
     return state.years[yr];
   }
 
@@ -1946,8 +2012,14 @@
     const remainingBudgetCents = effectiveAnnualBudgetCents - totalYtdOutflowCents;
     const unallocatedCents = hasIncomeBudget ? (totalIncomeBudgetCents - totalCommittedAnnualCents) : 0;
     const priorYearUnusedCents = getPriorYearUnusedBucketCents(yearObj.label ? String(yearObj.label).replace(/\D+/g, '') || activeYear : activeYear);
-    const totalBucketWithPriorUnusedCents = priorReserveTotalCents + priorYearUnusedCents;
-    const priorReserveRemainingCents = totalBucketWithPriorUnusedCents - priorReserveYtdDrawnCents;
+    const autoPriorReserveTotalCents = priorReserveTotalCents + priorYearUnusedCents;
+    const hasPriorPoolOverride = typeof yearObj.priorReservePoolOverrideCents === 'number'
+      && !Number.isNaN(yearObj.priorReservePoolOverrideCents)
+      && yearObj.priorReservePoolOverrideCents >= 0;
+    const effectivePriorReserveTotalCents = hasPriorPoolOverride
+      ? Math.round(yearObj.priorReservePoolOverrideCents)
+      : autoPriorReserveTotalCents;
+    const priorReserveRemainingCents = effectivePriorReserveTotalCents - priorReserveYtdDrawnCents;
 
     return {
       incSources,
@@ -1967,7 +2039,9 @@
       ytdPaceVarianceCents,
       remainingBudgetCents,
       priorYearUnusedCents,
-      priorReserveTotalCents: totalBucketWithPriorUnusedCents,
+      autoPriorReserveTotalCents,
+      hasPriorPoolOverride,
+      priorReserveTotalCents: effectivePriorReserveTotalCents,
       priorReserveCategoryStartCents: priorReserveTotalCents,
       priorReserveYtdDrawnCents,
       priorReserveMonthDrawnCents,
@@ -3357,6 +3431,7 @@
             const entAmt = ent.amountCents || 0;
             const entPayType = normalizeEntryPayType(ent.payType);
             const isCardUnpaid = entPayType === 'card';
+            const isHsaEntry = entPayType === 'hsa';
             if (isCardUnpaid) ccUnpaidInMenuCount++;
 
             const isEditingThisEnt = activeInlinePill
@@ -3378,7 +3453,8 @@
                   <div class="pay-type-toggle-row" data-paytype-group>
                     <input type="hidden" data-inl-ent-paytype value="${entPayType}">
                     <button type="button" class="pay-type-pill${isCardUnpaid ? ' active-card' : ''}" data-set-paytype="card">💳 Credit Card (Unpaid)</button>
-                    <button type="button" class="pay-type-pill${!isCardUnpaid ? ' active-paid' : ''}" data-set-paytype="paid">✓ Paid (Cash/Bank)</button>
+                    <button type="button" class="pay-type-pill${entPayType === 'paid' ? ' active-paid' : ''}" data-set-paytype="paid">✓ Paid (Cash/Bank)</button>
+                    <button type="button" class="pay-type-pill${isHsaEntry ? ' active-hsa' : ''}" data-set-paytype="hsa">🏥 HSA</button>
                   </div>
                   <div class="inline-card-picker-wrap" data-inl-card-wrap style="display:${isCardUnpaid ? 'flex' : 'none'};">
                     <input type="text" data-inl-ent-card value="${escapeHtml(ent.cardName || '')}" placeholder="Credit card (e.g., Amex, Costco Visa)" aria-label="Credit card name">
@@ -3396,13 +3472,17 @@
                 </div>`;
             }
 
-            const rowStateCls = isCardUnpaid ? 'is-card-unpaid' : 'is-paid';
+            const rowStateCls = isCardUnpaid ? 'is-card-unpaid' : (isHsaEntry ? 'is-hsa' : 'is-paid');
             const cardLblText = (ent.cardName || '').trim();
             const statusBadgeHtml = isCardUnpaid
               ? `<span class="receipt-dd-status is-card">💳 ${escapeHtml(cardLblText || 'Card')}</span>`
-              : `<span class="receipt-dd-status is-paid">✓ Paid${cardLblText ? ` (${escapeHtml(cardLblText)})` : ''}</span>`;
+              : (isHsaEntry
+                ? `<span class="receipt-dd-status is-hsa">🏥 HSA</span>`
+                : `<span class="receipt-dd-status is-paid">✓ Paid${cardLblText ? ` (${escapeHtml(cardLblText)})` : ''}</span>`);
             const subTagHtml = item.subName ? `<span class="receipt-sub-tag">${escapeHtml(item.subName)}</span>` : '';
-            const rowHint = isCardUnpaid ? 'Credit Card charge (unpaid) — tap to edit or mark paid' : 'Paid — tap to edit';
+            const rowHint = isCardUnpaid
+              ? 'Credit Card charge (unpaid) — tap to edit or mark paid'
+              : (isHsaEntry ? 'Paid from HSA bucket (not counted in living budget) — tap to edit' : 'Paid — tap to edit');
 
             return `
               <button type="button" class="receipt-dd-row ${rowStateCls}" data-edit-ent-pill="${cat.id}" data-sub-id="${item.subId || ''}" data-ent-id="${ent.id}" title="${rowHint}" role="menuitem">
@@ -3502,6 +3582,12 @@
                       <span class="cat-current-total-label">${MONTH_SHORT[mIdx]} Paid: </span>
                       <span class="cat-current-total-val num">${currentMonthDisplay}</span>
                     </span>`;
+                })()}
+                ${(() => {
+                  const hsaCat = getCategoryMonthHsaCents(cat, activeMonth);
+                  return hsaCat.count > 0
+                    ? `<span class="cat-hsa-tag num" title="Paid from HSA bucket (excluded from budget)">🏥 HSA: ${formatCents(hsaCat.hsaCents)}</span>`
+                    : '';
                 })()}
                 ${itemDueBadgeHtml}
               </div>
@@ -3655,14 +3741,14 @@
   }
 
   function setGlobalReceiptPayTypeUI(payType) {
-    const chosen = payType === 'paid' ? 'paid' : 'card';
+    const chosen = normalizeEntryPayType(payType);
     $('grPayTypeInput').value = chosen;
     const grp = $('grPayTypeGroup');
     if (grp) {
       grp.querySelectorAll('[data-set-paytype]').forEach((btn) => {
-        btn.classList.remove('active-card', 'active-paid');
+        btn.classList.remove('active-card', 'active-paid', 'active-hsa');
         if (btn.dataset.setPaytype === chosen) {
-          btn.classList.add(chosen === 'card' ? 'active-card' : 'active-paid');
+          btn.classList.add(chosen === 'card' ? 'active-card' : (chosen === 'hsa' ? 'active-hsa' : 'active-paid'));
         }
       });
     }
@@ -4016,20 +4102,20 @@
       }
     }
 
-    // Render Additional Savings balance, auto-populated reserve deductions (with optional manual override), and Investment / Extra Expenses
+    // Render Additional Savings balance, auto-populated reserve deductions (with manual override winning strictly), and Investment / Extra Expenses
     const savTransfers = Array.isArray(yearObj.savingsTransfers) ? yearObj.savingsTransfers : [];
     const manualSavPulledCents = savTransfers.reduce((s, t) => s + (t.amountCents || 0), 0);
     const savStartCents = Math.max(0, Math.round(Number(yearObj.additionalSavingsBalanceCents) || 0));
     const pulledNextYrCents = Math.max(0, Math.round(totals.nextYearReserveYtdCents || 0));
-    const autoPriorPoolCents = Math.max(0, Math.round(totals.priorReserveTotalCents || 0));
-    const hasPriorPoolOverride = typeof yearObj.priorReservePoolOverrideCents === 'number'
-      && !Number.isNaN(yearObj.priorReservePoolOverrideCents)
-      && yearObj.priorReservePoolOverrideCents >= 0;
+    const autoPriorPoolCents = Math.max(0, Math.round(totals.autoPriorReserveTotalCents || 0));
+    const hasPriorPoolOverride = Boolean(totals.hasPriorPoolOverride);
     const priorPoolBaseCents = hasPriorPoolOverride
       ? Math.round(yearObj.priorReservePoolOverrideCents)
       : autoPriorPoolCents;
     const priorPoolDrawnCents = Math.max(0, Math.round(totals.priorReserveYtdDrawnCents || 0));
-    const priorPoolDeductCents = Math.max(priorPoolBaseCents, priorPoolDrawnCents);
+    const priorPoolDeductCents = hasPriorPoolOverride
+      ? priorPoolBaseCents
+      : Math.max(priorPoolBaseCents, priorPoolDrawnCents);
     const savInvExtraCents = savStartCents - pulledNextYrCents - priorPoolDeductCents - manualSavPulledCents;
 
     const savStartDisp = $('savStartDisplay');
@@ -4048,14 +4134,14 @@
     const savPriorPoolDisp = $('savPriorPoolDisplay');
     if (savPriorPoolDisp) {
       savPriorPoolDisp.textContent = priorPoolDeductCents > 0 ? `−${formatCents(priorPoolDeductCents)}` : '$0.00';
-      savPriorPoolDisp.className = `v num ${priorPoolDrawnCents > priorPoolBaseCents ? 'text-bad' : (priorPoolDeductCents > 0 ? 'text-warn' : '')}`;
+      savPriorPoolDisp.className = `v num ${(!hasPriorPoolOverride && priorPoolDrawnCents > priorPoolBaseCents) ? 'text-bad' : (priorPoolDeductCents > 0 ? 'text-warn' : '')}`;
     }
     const savPriorPoolSub = $('savPriorPoolSub');
     if (savPriorPoolSub) {
-      if (priorPoolDrawnCents > priorPoolBaseCents) {
-        savPriorPoolSub.textContent = `Includes +${formatCompact(priorPoolDrawnCents - priorPoolBaseCents)} overage${hasPriorPoolOverride ? ' (override)' : ''}`;
-      } else if (hasPriorPoolOverride) {
+      if (hasPriorPoolOverride) {
         savPriorPoolSub.textContent = `Manual override (auto: ${formatCompact(autoPriorPoolCents)})`;
+      } else if (priorPoolDrawnCents > priorPoolBaseCents) {
+        savPriorPoolSub.textContent = `Includes +${formatCompact(priorPoolDrawnCents - priorPoolBaseCents)} overage`;
       } else {
         savPriorPoolSub.textContent = `${prevYrStr} bucket total`;
       }
@@ -4131,10 +4217,72 @@
     if (yrLbl) yrLbl.textContent = activeYear;
 
     $('resTabStartingTotal').textContent = formatCents(totals.priorReserveTotalCents);
-    const unusedBreakdown = totals.priorYearUnusedCents > 0
-      ? ` (${formatCompact(totals.priorYearUnusedCents)} unused ${prevYrStr})`
-      : '';
-    $('resTabCatCount').textContent = `${reserveCats.length} ${reserveCats.length === 1 ? 'category' : 'categories'}${unusedBreakdown}`;
+    if (hasPriorPoolOverride) {
+      $('resTabCatCount').textContent = `Manual override (auto: ${formatCompact(autoPriorPoolCents)})`;
+    } else {
+      const unusedBreakdown = totals.priorYearUnusedCents > 0
+        ? ` (${formatCompact(totals.priorYearUnusedCents)} unused ${prevYrStr})`
+        : '';
+      $('resTabCatCount').textContent = `${reserveCats.length} ${reserveCats.length === 1 ? 'category' : 'categories'}${unusedBreakdown}`;
+    }
+
+    // Render HSA Account Bucket Panel (completely separate from living budget)
+    const hsaSummary = getYearHsaSummary(yearObj, activeMonth);
+    const hsaStartCents = Math.max(0, Math.round(Number(yearObj.hsaBalanceCents) || 0));
+    const hsaRemainingCents = hsaStartCents - hsaSummary.ytdCents;
+
+    const hsaStartDisp = $('hsaStartDisplay');
+    if (hsaStartDisp) hsaStartDisp.textContent = formatCents(hsaStartCents);
+    const hsaSpentLbl = $('hsaSpentYtdLabel');
+    if (hsaSpentLbl) hsaSpentLbl.textContent = mIdx === 0 ? 'HSA Spent (Jan)' : `HSA Spent (Jan–${mShort})`;
+    const hsaSpentDisp = $('hsaSpentYtdDisplay');
+    if (hsaSpentDisp) {
+      hsaSpentDisp.textContent = hsaSummary.ytdCents > 0 ? `−${formatCents(hsaSummary.ytdCents)}` : '$0.00';
+      hsaSpentDisp.className = `v num ${hsaSummary.ytdCents > 0 ? 'text-warn' : ''}`;
+    }
+    const hsaMoSub = $('hsaSpentMonthSub');
+    if (hsaMoSub) {
+      hsaMoSub.textContent = `${mShort}: ${formatCents(hsaSummary.monthCents)} • Full Yr: ${formatCompact(hsaSummary.fullYearCents)}`;
+    }
+    const hsaRemDisp = $('hsaRemainingDisplay');
+    if (hsaRemDisp) {
+      hsaRemDisp.textContent = formatCents(hsaRemainingCents);
+      hsaRemDisp.className = `v num ${hsaRemainingCents >= 0 ? 'text-good' : 'text-bad'}`;
+    }
+    const hsaRemSub = $('hsaRemainingSub');
+    if (hsaRemSub) {
+      hsaRemSub.textContent = `${hsaSummary.items.length} HSA ${hsaSummary.items.length === 1 ? 'receipt' : 'receipts'} in ${activeYear}`;
+    }
+    const hsaBadge = $('hsaTotalSpentBadge');
+    if (hsaBadge) {
+      hsaBadge.textContent = `${formatCents(hsaSummary.ytdCents)} spent YTD`;
+    }
+    const hsaInp = $('hsaStartBalanceInput');
+    if (hsaInp && document.activeElement !== hsaInp) {
+      hsaInp.value = hsaStartCents > 0 ? (hsaStartCents / 100).toFixed(2) : '';
+    }
+    const hsaListEl = $('hsaReceiptsList');
+    if (hsaListEl) {
+      if (hsaSummary.items.length === 0) {
+        hsaListEl.innerHTML = '';
+      } else {
+        hsaListEl.innerHTML = hsaSummary.items.map((it) => {
+          const moShortH = MONTH_SHORT[it.monthIdx] || it.monthKey;
+          const pathLbl = it.subName ? `${it.catName} → ${it.subName}` : it.catName;
+          return `
+            <div class="income-item-row">
+              <div class="income-item-info">
+                <div class="income-item-name">
+                  <span>🏥 ${escapeHtml(it.label)}</span>
+                  <span class="badge-mini">${moShortH}</span>
+                  <span class="v-pill v-neutral num" style="padding:2px 7px;">−${formatCents(it.amountCents)}</span>
+                </div>
+                <div class="income-item-meta">${escapeHtml(pathLbl)} • Excluded from living budget</div>
+              </div>
+            </div>`;
+        }).join('');
+      }
+    }
 
     const drawnLbl = $('resTabDrawnLabel');
     if (drawnLbl) drawnLbl.textContent = mIdx === 0 ? 'Drawn (Jan)' : `Drawn (Jan–${mShort})`;
@@ -4890,12 +5038,15 @@
         monthlyDistributions: createEmptyMonthMap()
       }));
 
+      const srcHsaLeftCents = Math.max(0, Math.round(Number(srcObj.hsaBalanceCents) || 0) - getYearHsaSummary(srcObj, '12').fullYearCents);
       state.years[targetYr] = {
         label: `${targetYr} Budget`,
         incomeSources: clonedIncomeSources,
         extraIncome: [],
         categories: newCats,
-        fundingSources: clonedSources
+        fundingSources: clonedSources,
+        hsaBalanceCents: srcHsaLeftCents,
+        priorReservePoolOverrideCents: null
       };
     }
 
@@ -7571,7 +7722,7 @@
         await persistState();
         closeGlobalReceipt();
         renderAll();
-        showToast(`Saved ${formatCents(parsed.cents)} to ${target.label}${payType === 'card' ? ` (${cardName || 'Credit Card'})` : ''}`);
+        showToast(`Saved ${formatCents(parsed.cents)} to ${target.label}${payType === 'card' ? ` (${cardName || 'Credit Card'})` : (payType === 'hsa' ? ' (🏥 HSA)' : '')}`);
         return;
       }
 
@@ -7628,7 +7779,7 @@
       await persistState();
       closeGlobalReceipt();
       renderAll();
-      showToast(`Split ${formatCents(res.totalCents)} across ${postings.length} ${postings.length === 1 ? 'item' : 'items'}${payType === 'card' ? ` (${cardName || 'Credit Card'})` : ''}`);
+      showToast(`Split ${formatCents(res.totalCents)} across ${postings.length} ${postings.length === 1 ? 'item' : 'items'}${payType === 'card' ? ` (${cardName || 'Credit Card'})` : (payType === 'hsa' ? ' (🏥 HSA)' : '')}`);
     });
 
     $('btnOpenHelp').addEventListener('click', () => {
@@ -7756,6 +7907,32 @@
       await persistState();
       renderAll();
       showToast('Last-Year Reserve Pool reset to automatic');
+    });
+
+    async function saveHsaStartBalance() {
+      const yearObj = ensureYearObj(activeYear);
+      const raw = ($('hsaStartBalanceInput').value || '').trim();
+      if (raw === '') {
+        yearObj.hsaBalanceCents = 0;
+      } else {
+        const parsed = parseMathExpressionToCents(raw);
+        if (parsed.error || parsed.cents === null || parsed.cents < 0) {
+          showToast(parsed.error || 'Enter a valid non-negative HSA balance.');
+          return;
+        }
+        yearObj.hsaBalanceCents = parsed.cents;
+      }
+      await persistState();
+      renderAll();
+      showToast(`Starting HSA balance set to ${formatCents(yearObj.hsaBalanceCents)}`);
+    }
+
+    $('btnSaveHsaBalance').addEventListener('click', saveHsaStartBalance);
+    $('hsaStartBalanceInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveHsaStartBalance();
+      }
     });
 
     async function handleExternalSavingsPull(mode) {
@@ -8590,13 +8767,13 @@
       if (setPayTypeBtn) {
         const group = setPayTypeBtn.closest('[data-paytype-group]');
         if (!group) return;
-        const chosen = setPayTypeBtn.dataset.setPaytype === 'card' ? 'card' : 'paid';
+        const chosen = normalizeEntryPayType(setPayTypeBtn.dataset.setPaytype);
         const hiddenInp = group.querySelector('input[type="hidden"]');
         if (hiddenInp) hiddenInp.value = chosen;
         group.querySelectorAll('[data-set-paytype]').forEach((btn) => {
-          btn.classList.remove('active-card', 'active-paid');
+          btn.classList.remove('active-card', 'active-paid', 'active-hsa');
           if (btn.dataset.setPaytype === chosen) {
-            btn.classList.add(chosen === 'card' ? 'active-card' : 'active-paid');
+            btn.classList.add(chosen === 'card' ? 'active-card' : (chosen === 'hsa' ? 'active-hsa' : 'active-paid'));
           }
         });
         const editor = group.closest('[data-inline-editor]');
@@ -8647,6 +8824,9 @@
             ent.cardName = nextCard;
             if (nextCard) rememberCreditCard(nextCard);
           }
+        } else if (ent.payType === 'hsa') {
+          ent.wasCard = false;
+          ent.cardName = '';
         }
         if (sub) {
           syncSubItemFromEntries(sub, activeMonth);
@@ -8657,6 +8837,7 @@
         activeInlinePill = null;
         await persistState();
         renderBudgetView();
+        renderReserveBucketView();
         renderIraView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
         showToast('Receipt updated');
@@ -8715,6 +8896,7 @@
         activeInlinePill = null;
         await persistState();
         renderBudgetView();
+        renderReserveBucketView();
         renderIraView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
         showToast('Receipt removed');

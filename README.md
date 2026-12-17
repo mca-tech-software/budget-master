@@ -1,16 +1,17 @@
-# Budget Master v57 — Encrypted Offline Budget PWA
+# Budget Master v58 — Encrypted Offline Budget PWA
 
 **Budget Master** is a zero-dependency, completely offline budget application built for iPadOS/iOS, Android, and desktop browsers, ready to host as a static site on **GitHub Pages**.
 
-## What's New in v57
-- **Traditional IRA — Taxes Only (100% Withheld) on the `🏦 IRA / Cash` Tab:**
-  - Added a dedicated **Traditional IRA — Taxes Only (100% Withheld)** account type with separate **Federal (IRS) ($)** and **State Tax ($)** inputs.
-  - Automatically sums both into **Gross Distribution**, marks **100% Withheld**, keeps **Net Deposit** at **$0.00**, and stays completely self-contained without affecting your living budget.
-- **Auto-Sync Regular IRA Net Deposits to Budget Income:**
-  - Regular IRA and retirement funding sources include an **Auto-sync monthly Net Deposit to Budget tab (Extra Income)** toggle (enabled by default).
-  - Entering, editing, or clearing a monthly distribution automatically keeps your Budget tab's income in sync (and removing a source cleans up its synced entries).
+## What's New in v58
+- **Fixed `Last-Year Reserve Pool Override` (`🪣 Reserve` Tab):**
+  - Entering a manual override and tapping **Save Pool** now strictly applies your exact number without being clamped by `Drawn (YTD)`.
+  - Syncs across both the top **Last-Yr Bucket Total / Bucket Left** strip and the **🏦 Additional Savings** panel (and resets to automatic for future fiscal years).
+- **`🏥 HSA Account` Bucket & Receipt Payment Option:**
+  - Added a dedicated **🏥 HSA Account** panel on the **🪣 Reserve** tab tracking **Starting HSA Balance**, **HSA Spent (YTD)**, and **HSA Balance Left**.
+  - Added **🏥 HSA** as a payment option in **🧾 + Receipt**, the inline receipt editor, and category default payment settings.
+  - Receipts marked **🏥 HSA** log under your category for your records and deduct from your **HSA Balance Left**, while staying completely excluded from your living budget and Credit Card summary.
 
 ## Deploying to GitHub Pages (Static ZIP)
-1. Extract `budget-master-v57.zip`.
+1. Extract `budget-master-v58.zip`.
 2. Upload all 12 files (`index.html`, `styles.css`, `app.js`, `crypto-storage.js`, `xlsx-engine.js`, `sw.js`, `manifest.json`, `icon.svg`, `icon-192.png`, `icon-512.png`, `.nojekyll`, `README.md`) to the root of your GitHub repository.
-3. Open your live `https://<username>.github.io/<repo-name>/` URL in Safari or Chrome and verify **⚙️ Settings** shows **`v57`**.
+3. Open your live `https://<username>.github.io/<repo-name>/` URL in Safari or Chrome and verify **⚙️ Settings** shows **`v58`**.

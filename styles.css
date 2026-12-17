@@ -1,4 +1,4 @@
-/* Budget Master v57 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v58 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -4241,4 +4241,51 @@ button.cc-sum-item-row:active {
   .ira-tax-split-grid {
     grid-template-columns: 1fr;
   }
+}
+
+
+/* Budget Master v58 — HSA Receipt Pills & Badges */
+.pay-type-pill.active-hsa {
+  background: rgba(14, 165, 233, 0.16);
+  border-color: rgba(14, 165, 233, 0.55);
+  color: #0284c7;
+}
+
+[data-theme="dark"] .pay-type-pill.active-hsa {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #38bdf8;
+}
+
+.receipt-dd-row.is-hsa {
+  border-color: rgba(14, 165, 233, 0.4);
+  background: rgba(14, 165, 233, 0.08);
+}
+
+.receipt-dd-status.is-hsa {
+  background: rgba(14, 165, 233, 0.16);
+  color: #0284c7;
+  border: 1px solid rgba(14, 165, 233, 0.4);
+}
+
+[data-theme="dark"] .receipt-dd-status.is-hsa {
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.42);
+}
+
+.cat-hsa-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.16);
+  color: #0284c7;
+  border: 1px solid rgba(14, 165, 233, 0.38);
+}
+
+[data-theme="dark"] .cat-hsa-tag {
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.4);
 }
