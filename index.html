@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="62">
+<html lang="en" data-app-version="65">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="62">
+  <meta id="appBuildId" name="app-build-id" content="65">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=62">
+  <link rel="stylesheet" href="./styles.css?v=65">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v62 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v65 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -116,17 +116,6 @@
     <!-- TAB 1: BUDGET -->
     <section id="view-budget" class="view-section active">
       <div class="fiscal-bar">
-        <div class="budget-top-bar">
-          <div class="cat-jump-wrap">
-            <button id="btnBudgetCategoryMenu" class="btn btn-outline btn-sm" type="button" aria-haspopup="true" aria-expanded="false">📂 Categories ▾</button>
-            <div id="budgetCatJumpDropdown" class="cat-jump-dropdown" role="menu" style="display:none;"></div>
-          </div>
-          <div class="budget-top-actions">
-            <button id="btnOpenGlobalReceiptMain" class="btn btn-primary btn-sm" type="button">🧾 + Receipt</button>
-            <button id="btnAddCategory" class="btn btn-accent btn-sm" type="button">+ Category</button>
-          </div>
-        </div>
-
         <div class="fiscal-selectors is-two-col">
           <div class="select-wrap">
             <label for="selectYear">Fiscal Year</label>
@@ -154,6 +143,12 @@
             <span id="sumRemaining" class="v num">$0.00</span>
             <span id="sumYtdPace" class="sub num">YTD pace: $0</span>
           </div>
+        </div>
+
+        <div class="budget-quick-actions-row">
+          <button id="btnOpenAllCategoriesMain" class="btn btn-outline btn-sm" type="button">📂 All Categories</button>
+          <button id="btnOpenGlobalReceiptMain" class="btn btn-primary btn-sm" type="button">🧾 + Receipt</button>
+          <button id="btnAddCategory" class="btn btn-accent btn-sm" type="button">+ Category</button>
         </div>
 
         <!-- Live Income & Additional Income Strip -->
@@ -634,8 +629,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v62</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">62</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v65</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">65</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1990,8 +1985,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=62"></script>
-  <script src="./xlsx-engine.js?v=62"></script>
-  <script src="./app.js?v=62"></script>
+  <script src="./crypto-storage.js?v=65"></script>
+  <script src="./xlsx-engine.js?v=65"></script>
+  <script src="./app.js?v=65"></script>
 </body>
 </html>

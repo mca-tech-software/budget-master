@@ -1,4 +1,4 @@
-/* Budget Master v62 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v65 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -4523,4 +4523,28 @@ button.cc-sum-item-row:active {
   font-size: 12.5px !important;
   background: var(--surface) !important;
   border-radius: 8px !important;
+}
+
+
+/* Budget Master v63 — Budget Tab Quick Actions Row (All Categories, + Receipt, + Category) */
+.budget-quick-actions-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.budget-quick-actions-row .btn {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+
+/* Budget Master v64 — Quiet Informational Sub-Label on 12-Month Grid Tiles */
+.yr-mo-tile.is-on-track .yr-mo-tile-sub.is-quiet-info {
+  color: var(--text-muted);
+  font-weight: 600;
 }
