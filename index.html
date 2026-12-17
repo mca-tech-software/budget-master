@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="58">
+<html lang="en" data-app-version="60">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="58">
+  <meta id="appBuildId" name="app-build-id" content="60">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=58">
+  <link rel="stylesheet" href="./styles.css?v=60">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v58 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v60 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -173,6 +173,7 @@
           <div class="fiscal-review-actions">
             <button id="btnOpenYearCompare" class="btn btn-outline btn-sm" type="button">⚖️ Compare Years</button>
             <button id="btnOpenYearAnalysis" class="btn btn-outline btn-sm" type="button">📊 Prior-Year Review &amp; Adjust</button>
+            <button id="btnPlanNextYear" class="btn btn-outline btn-sm" type="button" style="display:none;">📅 Plan Next Year</button>
           </div>
         </div>
 
@@ -310,6 +311,8 @@
             <span id="resTabNextYrSub" class="sub num">Collected for Next Yr: $0.00</span>
           </div>
         </div>
+
+        <div id="resTabEmptyAlert" class="reserve-empty-alert" style="display:none;"></div>
       </div>
 
       <!-- Next-Year Reserve Accumulation Banner -->
@@ -409,7 +412,7 @@
         </div>
         <div class="btn-row" style="margin-top:10px;">
           <button id="btnSavPullExtraIncome" class="btn btn-outline btn-sm" type="button">+ Pull to Extra Income</button>
-          <button id="btnSavAddToCategoryBudget" class="btn btn-primary btn-sm" type="button">+ Add to Category Budget</button>
+          <button id="btnSavAddToCategoryBudget" class="btn btn-primary btn-sm" type="button">🏦 Cover Category Shortfall</button>
           <button id="btnSavCoverExpense" class="btn btn-accent btn-sm" type="button">+ Log Extra Expense &amp; Fund</button>
         </div>
         <div id="savTransfersList" class="income-item-list" style="margin-top:10px; margin-bottom:0;"></div>
@@ -630,8 +633,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v58</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">58</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v60</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">60</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -823,21 +826,7 @@
         </p>
       </div>
 
-      <!-- 6. Fiscal Year Management -->
-      <div class="panel">
-        <h2>Fiscal Year Management</h2>
-        <p class="muted">Analyze the entire previous year's over/under budget performance and customize next year's category budgets, or compare any two years side by side.</p>
-        <div class="form-field" style="max-width:220px;">
-          <label for="cloneTargetYear">New Fiscal Year</label>
-          <input id="cloneTargetYear" type="text" inputmode="numeric" maxlength="4" placeholder="2027">
-        </div>
-        <div class="btn-row">
-          <button id="btnOpenYearCompareSettings" class="btn btn-outline" type="button">⚖️ Compare Two Years</button>
-          <button id="btnOpenYearAnalysisSettings" class="btn btn-primary" type="button">📊 Analyze Prior Year &amp; Adjust New Year</button>
-        </div>
-      </div>
-
-      <!-- 7. Testing & Reset -->
+      <!-- 6. Testing & Reset -->
       <div class="panel">
         <h2>Testing &amp; Reset</h2>
         <div class="btn-row">
@@ -1968,8 +1957,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=58"></script>
-  <script src="./xlsx-engine.js?v=58"></script>
-  <script src="./app.js?v=58"></script>
+  <script src="./crypto-storage.js?v=60"></script>
+  <script src="./xlsx-engine.js?v=60"></script>
+  <script src="./app.js?v=60"></script>
 </body>
 </html>

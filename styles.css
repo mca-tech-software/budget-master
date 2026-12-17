@@ -1,4 +1,4 @@
-/* Budget Master v58 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v60 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -4288,4 +4288,82 @@ button.cc-sum-item-row:active {
   background: rgba(56, 189, 248, 0.18);
   color: #38bdf8;
   border-color: rgba(56, 189, 248, 0.4);
+}
+
+
+/* Budget Master v59 — Reserve Bucket Empty Alert, Uncovered Flags & Savings Cover Badges */
+.reserve-empty-alert {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bad-bg);
+  border: 1px solid rgba(220, 38, 38, 0.45);
+  color: var(--bad);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.reserve-empty-alert-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.reserve-empty-alert-text strong {
+  color: var(--bad);
+}
+
+.reserve-empty-alert-text span {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.btn-cover-savings {
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(13, 148, 136, 0.45);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.btn-cover-savings:hover {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.btn-cover-savings:active {
+  transform: scale(0.97);
+}
+
+.badge-savings-cover {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(13, 148, 136, 0.14);
+  color: var(--accent);
+  border: 1px solid rgba(13, 148, 136, 0.35);
+}
+
+.badge-uncovered {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bad-bg);
+  color: var(--bad);
+  border: 1px solid rgba(220, 38, 38, 0.4);
 }
