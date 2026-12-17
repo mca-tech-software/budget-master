@@ -1,4 +1,4 @@
-/* Budget Master v65 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v66 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -38,8 +38,8 @@
   --accent-soft: rgba(45, 212, 191, 0.14);
   --good: #34d399;
   --good-bg: rgba(52, 211, 153, 0.15);
-  --warn: #facc15;
-  --warn-bg: rgba(250, 204, 21, 0.18);
+  --warn: #fbbf24;
+  --warn-bg: rgba(245, 158, 11, 0.14);
   --bad: #f87171;
   --bad-bg: rgba(248, 113, 113, 0.16);
   --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
@@ -4547,4 +4547,12 @@ button.cc-sum-item-row:active {
 .yr-mo-tile.is-on-track .yr-mo-tile-sub.is-quiet-info {
   color: var(--text-muted);
   font-weight: 600;
+}
+
+
+/* Budget Master v66 — Cleaner Dark Mode Warning Banner Border */
+:root[data-theme="dark"] .main-month-status-box.is-warn,
+:root[data-theme="dark"] .yr-mo-tile.is-warn {
+  border-color: rgba(245, 158, 11, 0.42);
+  background: rgba(245, 158, 11, 0.14);
 }

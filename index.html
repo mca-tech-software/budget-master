@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="65">
+<html lang="en" data-app-version="66">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="65">
+  <meta id="appBuildId" name="app-build-id" content="66">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=65">
+  <link rel="stylesheet" href="./styles.css?v=66">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v65 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v66 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -244,6 +244,15 @@
             <select id="selectMonthCategoriesPage"></select>
           </div>
           <div id="categoriesPageCountBadge" class="muted num" style="font-size:12px; padding-bottom:8px;">0 categories</div>
+        </div>
+
+        <!-- Mirrored Month Summary Banner on Categories Page -->
+        <div id="catsMonthStatusBox" class="main-month-status-box" style="margin-top:0;">
+          <div class="main-month-status-top">
+            <div id="catsMonthStatusTitle" class="main-month-status-title num">December Summary: Loading...</div>
+            <button id="btnInspectMonthOverCats" class="btn btn-outline btn-sm" type="button" style="display:none;">▼ More Details</button>
+          </div>
+          <div id="catsMonthOverChips" class="main-month-over-chips"></div>
         </div>
 
         <!-- Credit Card Unpaid Charges & Month-End Statement Payoff Strip -->
@@ -629,8 +638,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v65</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">65</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v66</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">66</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1985,8 +1994,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=65"></script>
-  <script src="./xlsx-engine.js?v=65"></script>
-  <script src="./app.js?v=65"></script>
+  <script src="./crypto-storage.js?v=66"></script>
+  <script src="./xlsx-engine.js?v=66"></script>
+  <script src="./app.js?v=66"></script>
 </body>
 </html>
