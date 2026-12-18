@@ -1,4 +1,4 @@
-/* Budget Master v72 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v73 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -4813,4 +4813,84 @@ button.cc-sum-item-row:active {
   font-size: 11.5px;
   color: var(--text-muted);
   word-break: break-word;
+}
+
+
+/* Budget Master v73 — Additional Savings Balance Adjustments & Help Guide Table */
+.sav-adjust-box {
+  margin-top: 10px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.sav-adjust-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 7px;
+}
+
+.sav-adjust-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 560px) {
+  .sav-adjust-grid {
+    grid-template-columns: 0.75fr 1.25fr;
+  }
+}
+
+.sav-adjust-box .btn-quick-add,
+.sav-adjust-box .btn-quick-sub {
+  min-height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.sav-adjust-box .income-item-row {
+  background: var(--surface);
+}
+
+.help-subhead {
+  margin-top: 12px;
+  margin-bottom: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.help-note {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+table.audit-table.help-compare-table {
+  font-size: 12px;
+  background: var(--surface);
+}
+
+table.audit-table.help-compare-table th,
+table.audit-table.help-compare-table td {
+  white-space: normal;
+  vertical-align: top;
+  padding: 7px 8px;
+  line-height: 1.35;
+}
+
+table.audit-table.help-compare-table th:not(:first-child),
+table.audit-table.help-compare-table td:not(:first-child) {
+  text-align: center;
+}
+
+table.audit-table.help-compare-table tbody tr:last-child td {
+  border-bottom: none;
 }

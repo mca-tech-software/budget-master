@@ -1,5 +1,5 @@
 /**
- * Budget Master v72 — Main Application Controller
+ * Budget Master v73 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '72';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '73';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -1790,6 +1790,7 @@
     if (!Array.isArray(state.years[yr].categories)) state.years[yr].categories = [];
     if (!Array.isArray(state.years[yr].fundingSources)) state.years[yr].fundingSources = [];
     if (!Array.isArray(state.years[yr].savingsTransfers)) state.years[yr].savingsTransfers = [];
+    if (!Array.isArray(state.years[yr].savingsBalanceAdjustments)) state.years[yr].savingsBalanceAdjustments = [];
     if (typeof state.years[yr].additionalSavingsBalanceCents !== 'number' || Number.isNaN(state.years[yr].additionalSavingsBalanceCents)) {
       state.years[yr].additionalSavingsBalanceCents = 0;
     }
@@ -4581,6 +4582,42 @@
     const savBalInp = $('savStartBalanceInput');
     if (savBalInp && document.activeElement !== savBalInp) {
       savBalInp.value = savStartCents > 0 ? (savStartCents / 100).toFixed(2) : '';
+    }
+
+    const savAdjustListEl = $('savAdjustList');
+    if (savAdjustListEl) {
+      const savAdjusts = Array.isArray(yearObj.savingsBalanceAdjustments) ? yearObj.savingsBalanceAdjustments : [];
+      if (savAdjusts.length === 0) {
+        savAdjustListEl.innerHTML = '';
+      } else {
+        savAdjustListEl.innerHTML = savAdjusts
+          .slice()
+          .reverse()
+          .map((adj) => {
+            const isAdd = adj.dir === 'add';
+            const moIdxA = MONTHS.indexOf(adj.month || '01');
+            const moShortA = moIdxA >= 0 ? MONTH_SHORT[moIdxA] : '';
+            const pillCls = isAdd ? 'v-good' : 'v-bad';
+            const sign = isAdd ? '+' : '−';
+            const defaultNote = isAdd ? 'Transfer / deposit added' : 'Withdrawal / payoff';
+            const titleLbl = isAdd ? 'Added to Balance' : 'Subtracted from Balance';
+            return `
+              <div class="income-item-row">
+                <div class="income-item-info">
+                  <div class="income-item-name">
+                    <span>${escapeHtml(titleLbl)}</span>
+                    ${moShortA ? `<span class="badge-mini">${moShortA}</span>` : ''}
+                    <span class="v-pill ${pillCls} num" style="padding:2px 7px;">${sign}${formatCents(adj.amountCents)}</span>
+                  </div>
+                  <div class="income-item-meta">${escapeHtml(adj.note || defaultNote)}</div>
+                </div>
+                <div class="income-item-actions">
+                  <button type="button" class="icon-btn-sm danger" data-del-sav-adjust="${escapeHtml(adj.id)}" title="Undo balance adjustment">🗑</button>
+                </div>
+              </div>`;
+          })
+          .join('');
+      }
     }
 
     const priorOvInp = $('savPriorPoolOverrideInput');
@@ -8662,6 +8699,81 @@
         e.preventDefault();
         saveAdditionalSavingsBalance();
       }
+    });
+
+    async function handleAdditionalSavingsBalanceAdjust(dir) {
+      const yearObj = ensureYearObj(activeYear);
+      const amtInp = $('savAdjustAmountInput');
+      const noteInp = $('savAdjustNoteInput');
+      const parsed = parseMathExpressionToCents(amtInp ? amtInp.value : '');
+      if (parsed.error || parsed.cents === null || parsed.cents <= 0) {
+        showToast(parsed.error || 'Enter a positive dollar amount, then tap + Add or − Subtract.');
+        if (amtInp) amtInp.focus();
+        return;
+      }
+      const amtCents = parsed.cents;
+      const curBalCents = Math.max(0, Math.round(Number(yearObj.additionalSavingsBalanceCents) || 0));
+      const isAdd = dir === 'add';
+      if (!isAdd && amtCents > curBalCents) {
+        showToast(`Cannot subtract ${formatCents(amtCents)} — Additional Savings Balance is only ${formatCents(curBalCents)}.`);
+        if (amtInp) amtInp.focus();
+        return;
+      }
+      const note = noteInp ? noteInp.value.trim() : '';
+      yearObj.additionalSavingsBalanceCents = isAdd ? (curBalCents + amtCents) : (curBalCents - amtCents);
+      if (!Array.isArray(yearObj.savingsBalanceAdjustments)) yearObj.savingsBalanceAdjustments = [];
+      yearObj.savingsBalanceAdjustments.push({
+        id: uid('sadj'),
+        dir: isAdd ? 'add' : 'sub',
+        amountCents: amtCents,
+        month: activeMonth,
+        note,
+        createdAt: new Date().toISOString()
+      });
+      if (amtInp) amtInp.value = '';
+      if (noteInp) noteInp.value = '';
+      await persistState();
+      renderAll();
+      showToast(
+        isAdd
+          ? `Added ${formatCents(amtCents)} to Additional Savings (new balance: ${formatCents(yearObj.additionalSavingsBalanceCents)})`
+          : `Subtracted ${formatCents(amtCents)} from Additional Savings (new balance: ${formatCents(yearObj.additionalSavingsBalanceCents)})`
+      );
+    }
+
+    $('btnSavAdjustAdd').addEventListener('click', () => handleAdditionalSavingsBalanceAdjust('add'));
+    $('btnSavAdjustSub').addEventListener('click', () => handleAdditionalSavingsBalanceAdjust('sub'));
+
+    $('savAdjustList').addEventListener('click', async (e) => {
+      const delBtn = e.target.closest('[data-del-sav-adjust]');
+      if (!delBtn) return;
+      const yearObj = ensureYearObj(activeYear);
+      const list = Array.isArray(yearObj.savingsBalanceAdjustments) ? yearObj.savingsBalanceAdjustments : [];
+      const adj = list.find((a) => a.id === delBtn.dataset.delSavAdjust);
+      if (!adj) return;
+      const isAdd = adj.dir === 'add';
+      const label = isAdd ? `+${formatCents(adj.amountCents)}` : `−${formatCents(adj.amountCents)}`;
+      if (!confirm(`Undo ${label} Additional Savings balance adjustment${adj.note ? ` ("${adj.note}")` : ''}?`)) return;
+      const curBalCents = Math.max(0, Math.round(Number(yearObj.additionalSavingsBalanceCents) || 0));
+      let clamped = false;
+      if (isAdd) {
+        if (adj.amountCents > curBalCents) {
+          yearObj.additionalSavingsBalanceCents = 0;
+          clamped = true;
+        } else {
+          yearObj.additionalSavingsBalanceCents = curBalCents - adj.amountCents;
+        }
+      } else {
+        yearObj.additionalSavingsBalanceCents = curBalCents + adj.amountCents;
+      }
+      yearObj.savingsBalanceAdjustments = list.filter((a) => a.id !== adj.id);
+      await persistState();
+      renderAll();
+      showToast(
+        clamped
+          ? `Undid ${label} adjustment (balance clamped at $0.00)`
+          : `Undid ${label} adjustment (new balance: ${formatCents(yearObj.additionalSavingsBalanceCents)})`
+      );
     });
 
     async function savePriorPoolOverride() {

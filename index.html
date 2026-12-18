@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="72">
+<html lang="en" data-app-version="73">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="72">
+  <meta id="appBuildId" name="app-build-id" content="73">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=72">
+  <link rel="stylesheet" href="./styles.css?v=73">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v72 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v73 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -388,6 +388,25 @@
           <button id="btnSaveSavBalance" class="btn btn-outline btn-sm" type="button">Save Balance</button>
         </div>
 
+        <div class="sav-adjust-box">
+          <div class="sav-adjust-title">Adjust Additional Savings Balance <span class="muted" style="font-weight:500;">(separate from Budget &amp; category pulls)</span></div>
+          <div class="sav-adjust-grid">
+            <div class="form-field" style="margin-bottom:0;">
+              <label for="savAdjustAmountInput">Amount ($)</label>
+              <input id="savAdjustAmountInput" type="text" class="num" inputmode="decimal" placeholder="0.00 or 420 + 15.25">
+            </div>
+            <div class="form-field" style="margin-bottom:0;">
+              <label for="savAdjustNoteInput">Note (optional)</label>
+              <input id="savAdjustNoteInput" type="text" placeholder="e.g., Credit card payoff, transfer in, interest">
+            </div>
+          </div>
+          <div class="btn-row" style="margin-top:8px;">
+            <button id="btnSavAdjustAdd" class="btn-quick-add" type="button">+ Add</button>
+            <button id="btnSavAdjustSub" class="btn-quick-sub" type="button">− Subtract</button>
+          </div>
+          <div id="savAdjustList" class="income-item-list" style="margin-top:8px; margin-bottom:0;"></div>
+        </div>
+
         <div class="sav-balance-edit-row is-override-row">
           <div class="form-field" style="margin-bottom:0; flex:1;">
             <label for="savPriorPoolOverrideInput">Last-Year Reserve Pool Override ($, optional — leave blank for auto)</label>
@@ -635,8 +654,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v72</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">72</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v73</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">73</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1763,14 +1782,61 @@
         </div>
 
         <div id="help-sec-reserve" class="help-section-card">
-          <h4>4. 🪣 Reserve Tab — Bucket of Money from Last Year</h4>
+          <h4>4. 🪣 Reserve Tab — Bucket of Money from Last Year &amp; Additional Savings</h4>
           <ul>
             <li><strong>Purpose:</strong> Ideal for expenses funded from money you saved last year—such as <strong>Vacation, Christmas, Birthdays, HOA, Property Taxes, Federal Tax, or State Tax</strong>—so spending in those categories does <em>not</em> reduce your current year's income budget.</li>
             <li><strong>How to Enable on Any Category:</strong> In <strong>Add Category</strong> or <strong>Edit Category</strong>, check <strong>Funded from Prior-Year Reserve</strong> and enter your <strong>Starting Prior-Year Reserve Balance ($)</strong>. You can also enter a <strong>Next-Year Reserve Contribution ($/yr)</strong> to set aside funds from this year's income for next year.</li>
             <li><strong>Pulling &amp; Adjusting in the Reserve Tab:</strong> Tap <strong>🪣 Reserve</strong> in the bottom navigation bar to see your entire prior-year bucket, pull money for the active month (<strong>+ Draw</strong> / <strong>− Return</strong>), or adjust any category's starting reserve balance and next-year set-aside directly.</li>
             <li><strong>Selective Year-End Surplus Sweep:</strong> In <strong>📊 Prior-Year Review &amp; Adjust</strong>, you can sweep a specific dollar amount of unspent year-end surplus into next year's reserve categories while keeping the rest separate for investments.</li>
-            <li><strong>🏦 Savings Pulls:</strong> Use the <strong>Savings</strong> panel inside the <strong>🪣 Reserve</strong> tab to pull money from your external savings account into any category to cover an over-budget category or an extra expense purchase.</li>
+            <li><strong>Adjusting Additional Savings Balance (<code>+ Add</code> / <code>− Subtract</code>):</strong> Directly beneath <strong>Save Balance</strong>, enter an amount (supports inline math like <code>420 + 15.25</code>) and optional note (for example, <em>Credit card payoff</em>, <em>Next-month transfer in</em>, or <em>Interest earned</em>), then tap <strong>+ Add</strong> or <strong>− Subtract</strong>. These entries adjust your <strong>Starting Savings</strong> and <strong>Investment / Extra Expenses</strong> balance without touching your <strong>Budget</strong> Extra Income, category spending, or <strong>manual pulls</strong> log. Subtractions that would take the balance below <code>$0.00</code> are blocked, and every logged adjustment includes a <strong>🗑</strong> button to undo it. Use <strong>Save Balance</strong> above whenever you want to overwrite the balance directly.</li>
+            <li><strong>What <code>[UNCOVERED $X.XX]</code> Means:</strong> This tag does <em>not</em> mean a bill is unpaid or missing a payment—it means recorded spending from January through your Active Month (whether marked <strong>✓ Paid</strong> or <strong>💳 Credit Card (Unpaid)</strong>) has exceeded that category's Annual Allocation or Starting Prior-Year Reserve. Marking a bill as Paid will not clear it; to clear it, cover the shortfall from Additional Savings, raise the category's limit, or edit/remove a receipt. (<strong><code>[ABOVE PACE]</code></strong> simply means a regular category is spending ahead of its monthly roll-forward pace while staying inside its full-year total.)</li>
           </ul>
+
+          <div class="help-subhead">Additional Savings Pull Buttons</div>
+          <p class="help-note">All three buttons use the <strong>Pull Amount ($)</strong> box to pull money out of <strong>Investment / Extra Expenses</strong> (your free savings for the year) and log an undoable entry in the pull list below. None of them change your <strong>Starting Savings</strong> number.</p>
+          <ul>
+            <li><strong><code>+ Pull to Extra Income</code> — General budget boost (no category, no receipt):</strong> Ignores the Target Category dropdown and adds the dollar amount to <strong>Additional Income (Extra Income)</strong> on your <strong>Budget</strong> tab for the active month. Use it when you want extra cash room spread across your whole budget without tying it to one category or recording a purchase yet. <em>Example:</em> Pulling <strong>$500</strong> raises both <strong>Total Budget</strong> and <strong>Remaining</strong> by $500.</li>
+            <li><strong><code>🏦 Cover Category Shortfall</code> — Fix a category you <em>already</em> overspent (category, no new receipt):</strong> Uses the Target Category dropdown and adds a separate savings cover while leaving the category's original budget limit untouched (so next year's review still remembers what you originally budgeted). For regular budget categories, it also adds a matching <strong>Savings Cover</strong> line to Extra Income so your annual budget stays balanced. (For Prior-Year Reserve categories, it does not touch Extra Income.) <em>Example:</em> If Auto Maintenance already shows <strong>[UNCOVERED $200.00]</strong>, pick it, enter <strong>200</strong>, and tap this button to clear the flag without double-counting spending.</li>
+            <li><strong><code>+ Log Extra Expense &amp; Fund</code> — Pay for a <em>brand-new</em> unbudgeted purchase in one tap (category + new paid receipt):</strong> Uses the Target Category dropdown and does everything <strong>Cover Category Shortfall</strong> does—<em>plus</em> logs a new <strong>✓ Paid</strong> receipt in that category for the active month (using your Note, or <em>Savings Purchase</em> if blank). <em>Example:</em> Buying a <strong>$350</strong> surprise replacement appliance records the paid receipt and funds it from savings at the same time so the category won't turn <code>[UNCOVERED]</code> and (for regular categories) your remaining annual budget doesn't drop.</li>
+          </ul>
+
+          <div class="table-scroll" style="margin-top:8px;">
+            <table class="audit-table help-compare-table">
+              <thead>
+                <tr>
+                  <th>Button</th>
+                  <th>Uses Target Category?</th>
+                  <th>Adds to Extra Income?</th>
+                  <th>Logs a New Receipt?</th>
+                  <th>Clears <code>[UNCOVERED]</code>?</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>+ Pull to Extra Income</strong></td>
+                  <td>No</td>
+                  <td>Yes</td>
+                  <td>No</td>
+                  <td>No</td>
+                </tr>
+                <tr>
+                  <td><strong>🏦 Cover Category Shortfall</strong></td>
+                  <td>Yes</td>
+                  <td>Regular cats only</td>
+                  <td>No <em>(already spent)</em></td>
+                  <td>Yes</td>
+                </tr>
+                <tr>
+                  <td><strong>+ Log Extra Expense &amp; Fund</strong></td>
+                  <td>Yes</td>
+                  <td>Regular cats only</td>
+                  <td>Yes <em>(marked ✓ Paid)</em></td>
+                  <td>Prevents it <em>(self-funded)</em></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="help-note" style="margin-top:6px; margin-bottom:0;">If you ever tap the wrong button, click <strong>🗑</strong> next to that entry in the pull log to completely reverse everything it did (including any Extra Income line or receipt it created).</p>
         </div>
 
         <div id="help-sec-loans" class="help-section-card">
@@ -2019,8 +2085,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=72"></script>
-  <script src="./xlsx-engine.js?v=72"></script>
-  <script src="./app.js?v=72"></script>
+  <script src="./crypto-storage.js?v=73"></script>
+  <script src="./xlsx-engine.js?v=73"></script>
+  <script src="./app.js?v=73"></script>
 </body>
 </html>
