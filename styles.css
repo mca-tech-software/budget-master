@@ -1,4 +1,4 @@
-/* Budget Master v67 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v68 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -4555,4 +4555,16 @@ button.cc-sum-item-row:active {
 :root[data-theme="dark"] .yr-mo-tile.is-warn {
   border-color: rgba(245, 158, 11, 0.42);
   background: rgba(245, 158, 11, 0.14);
+}
+
+
+/* Budget Master v68 — Quiet Loan Due Reminder on 12-Month Grid Tiles */
+.yr-mo-tile-loan {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
 }

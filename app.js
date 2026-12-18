@@ -1,5 +1,5 @@
 /**
- * Budget Master v67 — Main Application Controller
+ * Budget Master v68 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '67';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '68';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -2613,6 +2613,26 @@
     return alertList;
   }
 
+  function getUnpaidScheduledLoansForMonth(yearObj, yearStr, monthKey) {
+    const loanCats = (yearObj.categories || []).filter((c) => isLoanCategory(c));
+    const dueList = [];
+    for (const cat of loanCats) {
+      const fin = computeFinancePlanStatus(cat.financePlan, yearStr, monthKey);
+      if (!fin || fin.isBeforeStart || fin.isCompletedAfterEnd) continue;
+      if (!fin.currentRow || !fin.currentRow.paymentCents || fin.currentRow.paymentCents <= 0) continue;
+      const paidVal = cat.monthlyActualsCents ? cat.monthlyActualsCents[monthKey] : null;
+      if (paidVal !== null && paidVal !== undefined && paidVal > 0) continue;
+      dueList.push({
+        cat,
+        fin,
+        paymentCents: fin.currentRow.paymentCents,
+        installmentNum: fin.currentRow.installmentNum,
+        termMonths: fin.termMonths
+      });
+    }
+    return dueList;
+  }
+
   function renderMonthOverDrilldown(yearObj, monthKey) {
     const panel = $('monthOverDrilldown');
     if (!inspectedOverMonth || inspectedOverMonth !== monthKey) {
@@ -2622,22 +2642,42 @@
     const mIdx = MONTHS.indexOf(monthKey);
     const mLabel = MONTH_NAMES[mIdx] || monthKey;
     const alertList = getOverBudgetCategoriesForMonth(yearObj, monthKey);
+    const unpaidLoans = getUnpaidScheduledLoansForMonth(yearObj, activeYear, monthKey);
     const totals = getYearBudgetTotals(yearObj, monthKey);
     const moTarget = Math.round(totals.effectiveAnnualBudgetCents / 12);
     const moSpent = totals.monthSpentCents;
 
     panel.style.display = 'block';
     const hasHardOver = alertList.some((x) => x.isAnnualOver);
-    panel.style.borderColor = hasHardOver ? 'rgba(220, 38, 38, 0.45)' : 'rgba(217, 119, 6, 0.45)';
-    $('overDrilldownTitle').textContent = `${mLabel} ${activeYear} — Category Pace & Annual Status (${alertList.length})`;
+    panel.style.borderColor = hasHardOver
+      ? 'rgba(220, 38, 38, 0.45)'
+      : alertList.length > 0
+        ? 'rgba(217, 119, 6, 0.45)'
+        : 'rgba(13, 148, 136, 0.45)';
+
+    const totalItemsCount = alertList.length + unpaidLoans.length;
+    $('overDrilldownTitle').textContent = unpaidLoans.length > 0 && alertList.length === 0
+      ? `${mLabel} ${activeYear} — Scheduled Loan Payments Due (${unpaidLoans.length})`
+      : `${mLabel} ${activeYear} — Month Details (${totalItemsCount})`;
     $('overDrilldownSub').textContent = `Month Spent: ${formatCents(moSpent)} vs. Monthly Avg: ${formatCents(moTarget)} • Annual Remaining: ${formatCents(totals.remainingBudgetCents)}`;
 
-    if (alertList.length === 0) {
+    if (alertList.length === 0 && unpaidLoans.length === 0) {
       $('overDrilldownList').innerHTML = `<div class="muted" style="font-size:12.5px; padding:4px 0;">All categories are within pace and annual budget in ${escapeHtml(mLabel)}.</div>`;
       return;
     }
 
-    $('overDrilldownList').innerHTML = alertList
+    const loanRowsHtml = unpaidLoans
+      .map(({ cat, paymentCents, installmentNum, termMonths }) => `
+        <div class="over-drilldown-row num">
+          <div>
+            <strong>💳 ${escapeHtml(cat.name)}</strong>
+            <div class="muted" style="font-size:11px;">Scheduled payment (Mo ${installmentNum} of ${termMonths}) • Due: ${formatCents(paymentCents)}</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" data-jump-to-loans="1">💳 Open Loans</button>
+        </div>`)
+      .join('');
+
+    const catRowsHtml = alertList
       .map(({ cat, met, isAnnualOver, overCents }) => `
         <div class="over-drilldown-row num">
           <div>
@@ -2649,6 +2689,8 @@
             : `<span class="v-pill v-warn">+${formatCents(overCents)} vs pace (${formatCents(met.remainingAnnual)} yr left)</span>`}
         </div>`)
       .join('');
+
+    $('overDrilldownList').innerHTML = loanRowsHtml + catRowsHtml;
   }
 
   function drawMainTrajectoryChart(canvas, monthlyActuals, monthlyTarget, totalAnnual, selectedMonthKey, textCol, gridCol) {
@@ -2909,8 +2951,13 @@
         subLabel = `Target ${formatCompact(monthlyTarget)}`;
       }
 
+      const unpaidLoans = getUnpaidScheduledLoansForMonth(yearObj, activeYear, mk);
+      const loanNoteHtml = unpaidLoans.length > 0
+        ? `<div class="yr-mo-tile-loan num">💳 ${unpaidLoans.length === 1 ? 'Loan due' : `${unpaidLoans.length} loans due`}</div>`
+        : '';
+
       const iconChar = isTileHardOver ? '⚠️' : isTileWarn ? '!' : (hasAnyData ? '✓' : '•');
-      const hasInspectable = (isTileHardOver || isTileWarn || annualOverCount > 0 || spikeCount > 0 || moSpent > monthlyTarget || cumActual > cumTarget) ? '1' : '0';
+      const hasInspectable = (isTileHardOver || isTileWarn || annualOverCount > 0 || spikeCount > 0 || moSpent > monthlyTarget || cumActual > cumTarget || unpaidLoans.length > 0) ? '1' : '0';
 
       return `
         <button type="button" class="yr-mo-tile ${tileCls}${isSelected ? ' is-selected' : ''}" data-summary-month="${mk}" data-has-over="${hasInspectable}">
@@ -2920,6 +2967,7 @@
           </div>
           <div class="yr-mo-tile-val num">${formatCompact(moSpent)}</div>
           <div class="yr-mo-tile-sub num${isQuietInfo ? ' is-quiet-info' : ''}">${escapeHtml(subLabel)}</div>
+          ${loanNoteHtml}
         </button>`;
     }).join('');
 
@@ -8729,6 +8777,13 @@
     $('btnCloseOverDrilldown').addEventListener('click', () => {
       inspectedOverMonth = null;
       $('monthOverDrilldown').style.display = 'none';
+    });
+
+    $('overDrilldownList').addEventListener('click', (e) => {
+      if (e.target.closest('[data-jump-to-loans]')) {
+        switchView('view-loans');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     });
 
     const btnOpenAllCats = $('btnOpenAllCategoriesMain');
