@@ -1,5 +1,5 @@
 /**
- * Budget Master v73 — Main Application Controller
+ * Budget Master v74 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '73';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '74';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -58,6 +58,7 @@
   let managingGlobalCards = false;
   let ccSummaryFilter = 'all'; // 'all' | 'unpaid'
   let globalReceiptMode = 'single'; // 'single' | 'split'
+  let globalSingleSign = 'charge'; // 'charge' | 'refund'
   let globalSplitLines = [];
   let globalSingleTargetVal = '';
   let globalSplitRemTargetVal = '';
@@ -68,6 +69,16 @@
   let showMainMonthDetails = false; // false = compact main amount only; true = show over/under category details
   let openReceiptsMenuCatId = null; // catId whose Receipts pull-down menu is currently open
   let savTransferFilterKey = '__ALL__'; // '__ALL__' | category key for Additional Savings pull log filter
+  let diagnosticsEnabled = localStorage.getItem('bm_diagnostics_enabled') === '1';
+  let diagSelectedYear = null;
+  let diagSelectedMonth = null;
+  let diagScope = 'month'; // 'month' | 'ytd' | 'year'
+  let diagHideZeros = false;
+  let diagMismatchesOnly = false;
+  let diagSearchQuery = '';
+  const expandedDiagKeys = new Set();
+  let lastDiagTsvText = '';
+  let lastDiagMismatchCatIds = [];
 
   // Passphrase modal callback
   let passModalCallback = null;
@@ -228,7 +239,7 @@
       }
     }
     sub.monthlyActualsCents[monthKey] = nonHsaCount > 0 ? sum : null;
-    sub.monthlyDueCents[monthKey] = cardUnpaid > 0 ? cardUnpaid : null;
+    sub.monthlyDueCents[monthKey] = cardUnpaid !== 0 ? cardUnpaid : null;
   }
 
   function getCategoryMonthHsaCents(cat, monthKey) {
@@ -1547,13 +1558,13 @@
         const vDue = subCardDue.count > 0
           ? subCardDue.unpaidCents
           : (sub.monthlyDueCents ? sub.monthlyDueCents[mk] : null);
-        if (vDue !== null && vDue !== undefined && vDue > 0) {
+        if (vDue !== null && vDue !== undefined && vDue !== 0) {
           sumDue += vDue;
           hasAnyDue = true;
         }
       }
       cat.monthlyActualsCents[mk] = hasAnyPaid ? sumPaid : null;
-      cat.monthlyDueCents[mk] = hasAnyDue ? sumDue : null;
+      cat.monthlyDueCents[mk] = (hasAnyDue && sumDue !== 0) ? sumDue : null;
     }
   }
 
@@ -2326,6 +2337,8 @@
     const curYr = String(new Date().getFullYear());
     activeYear = yrs.includes(curYr) ? curYr : (yrs[yrs.length - 1] || curYr);
     activeMonth = getCurrentMonthKey();
+    diagSelectedYear = activeYear;
+    diagSelectedMonth = activeMonth;
     $('vaultGateScreen').classList.add('hidden');
     renderAll();
     resetInactivityTimer();
@@ -2398,6 +2411,21 @@
     if (budgetJumpDd) budgetJumpDd.style.display = 'none';
 
     savTransferFilterKey = '__ALL__';
+    lastDiagTsvText = '';
+    lastDiagMismatchCatIds = [];
+    expandedDiagKeys.clear();
+    diagSelectedYear = null;
+    diagSelectedMonth = null;
+    diagSearchQuery = '';
+    if ($('diagSearchInput')) $('diagSearchInput').value = '';
+    if ($('diagTableBody')) $('diagTableBody').innerHTML = '';
+    if ($('diagTotalsSummary')) $('diagTotalsSummary').innerHTML = '';
+    if ($('diagHealthCard')) $('diagHealthCard').innerHTML = '';
+    if ($('diagIntegrityAlert')) {
+      $('diagIntegrityAlert').style.display = 'none';
+      $('diagIntegrityAlert').innerHTML = '';
+    }
+    if ($('diagPanelBody')) $('diagPanelBody').style.display = 'none';
     const subJumpDd = $('subItemsJumpDropdown');
     if (subJumpDd) subJumpDd.style.display = 'none';
     const sumGridEl = $('categorySummaryGrid');
@@ -2455,6 +2483,717 @@
     passModalCallback = null;
 
     showGateUnlock(hadBio);
+  }
+
+  // ---- Diagnostics Engine (Excel Reconciliation + App & Face ID Health) ----
+  function getDiagMonthKeys(scope, monthKey) {
+    if (scope === 'year') return MONTHS.slice();
+    const mIdx = Math.max(0, MONTHS.indexOf(monthKey));
+    if (scope === 'ytd') return MONTHS.slice(0, mIdx + 1);
+    return [MONTHS[mIdx]];
+  }
+
+  function sumActualsForMonths(obj, monthKeys) {
+    const map = obj && obj.monthlyActualsCents ? obj.monthlyActualsCents : {};
+    let sumCents = 0;
+    let hasAny = false;
+    for (const mk of monthKeys) {
+      const v = map[mk];
+      if (v !== null && v !== undefined) {
+        sumCents += v;
+        hasAny = true;
+      }
+    }
+    return { sumCents, hasAny };
+  }
+
+  function collectEntriesForMonths(obj, monthKeys) {
+    const entMap = obj && obj.monthlyEntries && typeof obj.monthlyEntries === 'object' ? obj.monthlyEntries : {};
+    const listOut = [];
+    let nonHsaSumCents = 0;
+    let nonHsaCount = 0;
+    let hsaSumCents = 0;
+    let hsaCount = 0;
+    let refundCount = 0;
+    for (const mk of monthKeys) {
+      const list = Array.isArray(entMap[mk]) ? entMap[mk] : [];
+      const moShort = MONTH_SHORT[MONTHS.indexOf(mk)] || mk;
+      for (const ent of list) {
+        const pt = normalizeEntryPayType(ent.payType);
+        const amt = ent.amountCents || 0;
+        if (amt < 0) refundCount++;
+        if (pt === 'hsa') {
+          hsaSumCents += amt;
+          hsaCount++;
+        } else {
+          nonHsaSumCents += amt;
+          nonHsaCount++;
+        }
+        listOut.push({
+          id: ent.id || '',
+          monthKey: mk,
+          monthShort: moShort,
+          label: String(ent.label || '').trim() || '(no store)',
+          note: String(ent.note || '').trim(),
+          amountCents: amt,
+          payType: pt,
+          cardName: String(ent.cardName || '').trim(),
+          isRefund: amt < 0,
+          isPriorBalance: String(ent.label || '').trim().toLowerCase() === 'prior balance'
+        });
+      }
+    }
+    return { entries: listOut, nonHsaSumCents, nonHsaCount, hsaSumCents, hsaCount, refundCount };
+  }
+
+  function computeDiagMonthEntriesCheck(obj, monthKeys) {
+    const map = obj && obj.monthlyActualsCents ? obj.monthlyActualsCents : {};
+    const entMap = obj && obj.monthlyEntries && typeof obj.monthlyEntries === 'object' ? obj.monthlyEntries : {};
+    const issues = [];
+    for (const mk of monthKeys) {
+      const list = Array.isArray(entMap[mk]) ? entMap[mk] : [];
+      if (list.length === 0) continue;
+      let nonHsaSum = 0;
+      let nonHsaCount = 0;
+      for (const ent of list) {
+        if (normalizeEntryPayType(ent.payType) === 'hsa') continue;
+        nonHsaSum += ent.amountCents || 0;
+        nonHsaCount++;
+      }
+      const storedRaw = map[mk];
+      const storedVal = (storedRaw !== null && storedRaw !== undefined) ? storedRaw : 0;
+      if (nonHsaCount > 0 && storedVal !== nonHsaSum) {
+        issues.push({ monthKey: mk, storedCents: storedVal, entriesCents: nonHsaSum, diffCents: storedVal - nonHsaSum });
+      } else if (nonHsaCount === 0 && storedVal !== 0) {
+        issues.push({ monthKey: mk, storedCents: storedVal, entriesCents: 0, diffCents: storedVal });
+      }
+    }
+    return issues;
+  }
+
+  function formatDiagIsoDate(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+
+  function renderDiagnosticsHealthCard() {
+    const el = $('diagHealthCard');
+    if (!el || !diagnosticsEnabled || !state) return;
+    let swState = 'None';
+    if (swRegistration) {
+      if (swRegistration.waiting) swState = 'Waiting (update ready)';
+      else if (swRegistration.installing) swState = 'Installing...';
+      else if (swRegistration.active) swState = 'Active';
+    } else if (!('serviceWorker' in navigator)) {
+      swState = 'Unsupported';
+    }
+
+    const info = (typeof CryptoStorage.getDiagnosticsInfo === 'function')
+      ? CryptoStorage.getDiagnosticsInfo()
+      : { hasBiometric: CryptoStorage.hasBiometricEnrolled(), bioMode: 'unknown', bioEnrolledAt: null, vaultUpdatedAt: null };
+
+    const bioText = info.hasBiometric
+      ? (info.bioMode === 'prf' ? 'Enrolled (prf)' : (info.bioMode === 'platform-uv' ? 'Enrolled (platform-uv)' : 'Enrolled'))
+      : 'Not enrolled';
+    const bioSub = info.bioEnrolledAt ? ` • ${formatDiagIsoDate(info.bioEnrolledAt)}` : '';
+    const netText = (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'Offline' : 'Online';
+    const savedText = formatDiagIsoDate(info.vaultUpdatedAt);
+
+    el.innerHTML = `
+      <div class="diag-health-item">
+        <span class="diag-health-k">App Version</span>
+        <span class="diag-health-v">v${escapeHtml(APP_VERSION)} (Build ${escapeHtml(APP_VERSION)})</span>
+      </div>
+      <div class="diag-health-item">
+        <span class="diag-health-k">Service Worker</span>
+        <span class="diag-health-v">${escapeHtml(swState)}</span>
+      </div>
+      <div class="diag-health-item">
+        <span class="diag-health-k">Face ID / Biometric</span>
+        <span class="diag-health-v" title="${escapeHtml(bioText + bioSub)}">${escapeHtml(bioText)}</span>
+      </div>
+      <div class="diag-health-item">
+        <span class="diag-health-k">Network • Vault Saved</span>
+        <span class="diag-health-v" title="${escapeHtml(netText + ' • ' + savedText)}">${escapeHtml(netText)} • ${escapeHtml(savedText)}</span>
+      </div>`;
+  }
+
+  function computeDiagnosticsSnapshot(yearStr, scope, monthKey) {
+    const yearObj = ensureYearObj(yearStr);
+    const monthKeys = getDiagMonthKeys(scope, monthKey);
+    const mCount = monthKeys.length;
+    const allCats = Array.isArray(yearObj.categories) ? yearObj.categories : [];
+
+    // Check duplicate category names across the entire year (merge-mode matches by name only!)
+    const catNameCounts = new Map();
+    for (const c of allCats) {
+      const k = String(c.name || '').trim().toLowerCase();
+      if (!k) continue;
+      catNameCounts.set(k, (catNameCounts.get(k) || 0) + 1);
+    }
+
+    const regularItems = [];
+    const reserveItems = [];
+    const loanItems = [];
+    const mismatchNotes = [];
+    const mismatchParentCatIds = new Set();
+
+    let regParentSumCents = 0;
+    let regLeafSumCents = 0;
+    let regBudgetSumCents = 0;
+    let resParentSumCents = 0;
+    let resLeafSumCents = 0;
+    let resLimitSumCents = 0;
+    let loanParentSumCents = 0;
+    let loanAnnualSumCents = 0;
+    let totalHsaCents = 0;
+    let totalRefundsCount = 0;
+    let totalNextYearReserveCents = 0;
+    let subItemCount = 0;
+
+    for (const cat of allCats) {
+      const isLoan = isLoanCategory(cat);
+      const isRes = !isLoan && Boolean(cat.usePriorReserve);
+      const subs = getCategorySubItems(cat);
+      const catAct = sumActualsForMonths(cat, monthKeys);
+      const catBudgetCents = isRes
+        ? Math.max(0, Math.round(Number(cat.priorReserveCents) || 0))
+        : (cat.annualBudgetCents || 0);
+      const catNameKey = String(cat.name || '').trim().toLowerCase();
+      const isDupCat = catNameKey && (catNameCounts.get(catNameKey) || 0) > 1;
+      if (isDupCat) {
+        mismatchNotes.push(`Duplicate category name "${cat.name}" (in "${cat.group || 'General'}") — merge-mode imports match by name only.`);
+      }
+      const isNegBudget = catBudgetCents < 0;
+      if (isNegBudget) {
+        mismatchNotes.push(`${cat.name}: negative budget/limit (${formatCents(catBudgetCents)}).`);
+      }
+
+      const nextResAnnual = Math.max(0, Math.round(Number(cat.nextYearReserveCents) || 0));
+      let nextResScopeCents = 0;
+      if (nextResAnnual > 0) {
+        if (scope === 'year' || mCount === 12) nextResScopeCents = nextResAnnual;
+        else if (scope === 'ytd') nextResScopeCents = Math.round((nextResAnnual * mCount) / 12);
+        else nextResScopeCents = Math.round(nextResAnnual / 12);
+        totalNextYearReserveCents += nextResScopeCents;
+      }
+
+      const catEntInfo = collectEntriesForMonths(cat, monthKeys);
+      const catHsa = catEntInfo.hsaSumCents;
+      totalRefundsCount += catEntInfo.refundCount;
+
+      let subsHsaTotal = 0;
+      let leafSumForCat = 0;
+      let hasAnySubVal = false;
+      const subRows = [];
+      const parentSubIssues = [];
+      let catEntIssues = [];
+      let hiddenParentEntryCount = 0;
+
+      if (subs.length > 0) {
+        subItemCount += subs.length;
+        // Detect hidden parent-level receipts sitting on a category that also has sub-items
+        if (catEntInfo.entries.length > 0) {
+          hiddenParentEntryCount = catEntInfo.entries.length;
+          mismatchNotes.push(`${cat.name}: has ${hiddenParentEntryCount} hidden parent-level ${hiddenParentEntryCount === 1 ? 'receipt' : 'receipts'} while also having ${subs.length} sub-items (parent total is overwritten by sub-items).`);
+        }
+
+        const subNameCounts = new Map();
+        for (const s of subs) {
+          const sk = String(s.name || '').trim().toLowerCase();
+          if (sk) subNameCounts.set(sk, (subNameCounts.get(sk) || 0) + 1);
+        }
+
+        for (const sub of subs) {
+          const sAct = sumActualsForMonths(sub, monthKeys);
+          const sEntInfo = collectEntriesForMonths(sub, monthKeys);
+          subsHsaTotal += sEntInfo.hsaSumCents;
+          totalRefundsCount += sEntInfo.refundCount;
+          if (sAct.hasAny) hasAnySubVal = true;
+          leafSumForCat += sAct.sumCents;
+          const sk = String(sub.name || '').trim().toLowerCase();
+          const isDupSub = Boolean(sk && (subNameCounts.get(sk) || 0) > 1);
+          if (isDupSub) {
+            mismatchNotes.push(`${cat.name}: duplicate sub-item name "${sub.name}".`);
+          }
+          const sEntIssues = computeDiagMonthEntriesCheck(sub, monthKeys);
+          for (const iss of sEntIssues) {
+            const moLbl = MONTH_SHORT[MONTHS.indexOf(iss.monthKey)] || iss.monthKey;
+            mismatchNotes.push(`${cat.name} → ${sub.name} (${moLbl}): stored ${formatCents(iss.storedCents)} vs. receipts ${formatCents(iss.entriesCents)} (diff ${formatCents(iss.diffCents, true)})`);
+          }
+          const isNegSubNet = sAct.sumCents < 0;
+          subRows.push({
+            id: sub.id,
+            name: sub.name,
+            amountCents: sAct.sumCents,
+            hasAny: sAct.hasAny,
+            hsaCents: sEntInfo.hsaSumCents,
+            refundCount: sEntInfo.refundCount,
+            entries: sEntInfo.entries,
+            entryIssues: sEntIssues,
+            isDupSub,
+            isNegNet: isNegSubNet
+          });
+        }
+
+        for (const mk of monthKeys) {
+          const pRaw = cat.monthlyActualsCents ? cat.monthlyActualsCents[mk] : null;
+          const pVal = (pRaw !== null && pRaw !== undefined) ? pRaw : 0;
+          let sSum = 0;
+          for (const sub of subs) {
+            const sv = sub.monthlyActualsCents ? sub.monthlyActualsCents[mk] : null;
+            if (sv !== null && sv !== undefined) sSum += sv;
+          }
+          if (pVal !== sSum) {
+            const moLbl = MONTH_SHORT[MONTHS.indexOf(mk)] || mk;
+            parentSubIssues.push({ monthKey: mk, parentCents: pVal, subSumCents: sSum, diffCents: pVal - sSum });
+            mismatchParentCatIds.add(cat.id);
+            mismatchNotes.push(`${cat.name} (${moLbl}): parent ${formatCents(pVal)} ≠ sub-items sum ${formatCents(sSum)} (diff ${formatCents(pVal - sSum, true)})`);
+          }
+        }
+      } else {
+        leafSumForCat = catAct.sumCents;
+        catEntIssues = computeDiagMonthEntriesCheck(cat, monthKeys);
+        for (const iss of catEntIssues) {
+          const moLbl = MONTH_SHORT[MONTHS.indexOf(iss.monthKey)] || iss.monthKey;
+          mismatchNotes.push(`${cat.name} (${moLbl}): stored ${formatCents(iss.storedCents)} vs. receipts ${formatCents(iss.entriesCents)} (diff ${formatCents(iss.diffCents, true)})`);
+        }
+      }
+
+      const isNegCatNet = catAct.sumCents < 0;
+      totalHsaCents += catHsa + subsHsaTotal;
+
+      const entry = {
+        catId: cat.id,
+        name: cat.name,
+        group: (cat.group || 'General').trim() || 'General',
+        typeLabel: isLoan ? 'Loan / 0%' : (isRes ? 'Prior-Yr Reserve' : 'Regular'),
+        budgetCents: catBudgetCents,
+        amountCents: catAct.sumCents,
+        hasAny: catAct.hasAny || hasAnySubVal,
+        subCount: subs.length,
+        leafSumCents: leafSumForCat,
+        subRows,
+        entries: catEntInfo.entries,
+        refundCount: catEntInfo.refundCount,
+        hsaCents: catHsa + subsHsaTotal,
+        nextResScopeCents,
+        parentSubIssues,
+        entryIssues: catEntIssues,
+        isDupCat,
+        isNegBudget,
+        isNegNet: isNegCatNet,
+        hiddenParentEntryCount
+      };
+
+      if (isLoan) {
+        loanParentSumCents += entry.amountCents;
+        loanAnnualSumCents += entry.budgetCents;
+        loanItems.push(entry);
+      } else if (isRes) {
+        resParentSumCents += entry.amountCents;
+        resLeafSumCents += entry.leafSumCents;
+        resLimitSumCents += entry.budgetCents;
+        reserveItems.push(entry);
+      } else {
+        regParentSumCents += entry.amountCents;
+        regLeafSumCents += entry.leafSumCents;
+        regBudgetSumCents += entry.budgetCents;
+        regularItems.push(entry);
+      }
+    }
+
+    // Extra Income source breakdown for tie-out context
+    const extraInc = Array.isArray(yearObj.extraIncome) ? yearObj.extraIncome : [];
+    let extraManualCents = 0;
+    let extraIraCents = 0;
+    let extraSavCoverCents = 0;
+    for (const ex of extraInc) {
+      const a = ex.amountCents || 0;
+      if (ex.iraSourceId || /auto-synced from ira/i.test(ex.note || '')) extraIraCents += a;
+      else if (/^savings (pull|cover)/i.test(ex.name || '') || /additional savings/i.test(ex.note || '')) extraSavCoverCents += a;
+      else extraManualCents += a;
+    }
+
+    return {
+      yearStr,
+      scope,
+      monthKey,
+      monthKeys,
+      regularItems,
+      reserveItems,
+      loanItems,
+      regularCount: regularItems.length,
+      reserveCount: reserveItems.length,
+      loanCount: loanItems.length,
+      subItemCount,
+      regParentSumCents,
+      regLeafSumCents,
+      regBudgetSumCents,
+      resParentSumCents,
+      resLeafSumCents,
+      resLimitSumCents,
+      loanParentSumCents,
+      loanAnnualSumCents,
+      totalHsaCents,
+      totalRefundsCount,
+      totalNextYearReserveCents,
+      extraManualCents,
+      extraIraCents,
+      extraSavCoverCents,
+      mismatchNotes,
+      mismatchParentCatIds: Array.from(mismatchParentCatIds)
+    };
+  }
+
+  function formatDiagCheckText(issues, fallbackText) {
+    if (issues && issues.length > 0) {
+      const totalDiff = issues.reduce((s, x) => s + (x.diffCents || 0), 0);
+      return `⚠️ Diff ${formatCents(totalDiff, true)}`;
+    }
+    return fallbackText;
+  }
+
+  function syncDiagnosticsToggleUI() {
+    const toggle = $('diagEnabledToggle');
+    const badge = $('diagStatusBadge');
+    const body = $('diagPanelBody');
+    if (toggle) toggle.checked = diagnosticsEnabled;
+    if (badge) {
+      badge.textContent = diagnosticsEnabled ? 'ON' : 'OFF';
+      badge.className = `v-pill ${diagnosticsEnabled ? 'v-good' : 'v-neutral'}`;
+    }
+    if (body) {
+      body.style.display = (diagnosticsEnabled && state) ? 'block' : 'none';
+    }
+  }
+
+  function matchesDiagSearch(q, parts) {
+    if (!q) return true;
+    for (const p of parts) {
+      if (p && String(p).toLowerCase().includes(q)) return true;
+    }
+    return false;
+  }
+
+  function buildDiagReceiptRowsHtml(entries, showRefundBadge) {
+    return entries.map((ent) => {
+      const payText = ent.payType === 'card'
+        ? `💳 ${ent.cardName || 'Card (unpaid)'}`
+        : (ent.payType === 'hsa' ? '🏥 HSA (excl.)' : `✓ Paid${ent.cardName ? ` (${ent.cardName})` : ''}`);
+      const tags = [];
+      if (showRefundBadge && ent.isRefund) tags.push('<span class="receipt-refund-badge">↩ Refund</span>');
+      if (ent.isPriorBalance) tags.push('<span class="badge-mini">Prior Balance</span>');
+      const noteTxt = ent.note ? ` • 📝 ${escapeHtml(ent.note)}` : '';
+      return `
+        <tr class="diag-receipt-row">
+          <td class="diag-receipt-indent" colspan="2">${tags.join(' ')} ${escapeHtml(ent.label)} <span class="muted">(${escapeHtml(ent.monthShort)})</span>${noteTxt}</td>
+          <td>Receipt</td>
+          <td class="diag-num">—</td>
+          <td class="diag-num">${formatCents(ent.amountCents)}</td>
+          <td>${escapeHtml(payText)}</td>
+        </tr>`;
+    }).join('');
+  }
+
+  function renderDiagnosticsPanel() {
+    syncDiagnosticsToggleUI();
+    if (!diagnosticsEnabled || !state) return;
+
+    renderDiagnosticsHealthCard();
+
+    const years = Object.keys(state.years || {}).sort();
+    if (!diagSelectedYear || !years.includes(diagSelectedYear)) diagSelectedYear = activeYear;
+    if (!diagSelectedMonth || !MONTHS.includes(diagSelectedMonth)) diagSelectedMonth = activeMonth;
+
+    const ySel = $('diagYearSelect');
+    if (ySel) {
+      ySel.innerHTML = years.map((y) => `<option value="${escapeHtml(y)}"${y === diagSelectedYear ? ' selected' : ''}>${escapeHtml(y)}</option>`).join('');
+    }
+    const scSel = $('diagScopeSelect');
+    if (scSel) scSel.value = diagScope;
+    const mSel = $('diagMonthSelect');
+    if (mSel) {
+      mSel.innerHTML = MONTHS.map((m, i) => `<option value="${m}"${m === diagSelectedMonth ? ' selected' : ''}>${MONTH_NAMES[i]}</option>`).join('');
+      mSel.disabled = diagScope === 'year';
+    }
+    const hzChk = $('diagHideZeroCheck');
+    if (hzChk) hzChk.checked = diagHideZeros;
+    const moChk = $('diagMismatchOnlyCheck');
+    if (moChk) moChk.checked = diagMismatchesOnly;
+    const srInp = $('diagSearchInput');
+    if (srInp && document.activeElement !== srInp) srInp.value = diagSearchQuery;
+
+    const snap = computeDiagnosticsSnapshot(diagSelectedYear, diagScope, diagSelectedMonth);
+    const qLower = (diagSearchQuery || '').trim().toLowerCase();
+    lastDiagMismatchCatIds = snap.mismatchParentCatIds;
+
+    const mIdx = Math.max(0, MONTHS.indexOf(diagSelectedMonth));
+    const scopeTitle = diagScope === 'year'
+      ? `Full Year ${diagSelectedYear} (Jan–Dec)`
+      : diagScope === 'ytd'
+        ? `YTD ${diagSelectedYear} (Jan–${MONTH_SHORT[mIdx]})`
+        : `${MONTH_NAMES[mIdx]} ${diagSelectedYear}`;
+
+    const alertEl = $('diagIntegrityAlert');
+    if (alertEl) {
+      alertEl.style.display = 'block';
+      if (snap.mismatchNotes.length === 0) {
+        alertEl.className = 'diag-integrity-box is-ok';
+        alertEl.innerHTML = `✓ Sync &amp; integrity check passed for ${escapeHtml(scopeTitle)}: no parent/sub-item diffs, stale receipts, duplicates, hidden parent entries, or negative budgets found.${snap.totalRefundsCount > 0 ? ` (${snap.totalRefundsCount} refund ${snap.totalRefundsCount === 1 ? 'entry' : 'entries'} netted cleanly.)` : ''}`;
+      } else {
+        alertEl.className = 'diag-integrity-box is-warn';
+        const fixBtnHtml = snap.mismatchParentCatIds.length > 0
+          ? `<div style="margin-top:7px;"><button id="btnDiagFixParentSync" type="button" class="btn btn-primary btn-sm">🛠 Fix Parent Roll-Ups (${snap.mismatchParentCatIds.length})</button></div>`
+          : '';
+        alertEl.innerHTML = `<strong>⚠️ Found ${snap.mismatchNotes.length} ${snap.mismatchNotes.length === 1 ? 'issue' : 'issues'} in ${escapeHtml(scopeTitle)}:</strong>`
+          + `<ul class="diag-integrity-list">${snap.mismatchNotes.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>${fixBtnHtml}`;
+      }
+    }
+
+    const rowsHtml = [];
+    const tsvLines = [
+      ['Section', 'Group', 'Category', 'Sub-Item', 'Type', 'Budget/Limit', 'Leaf Amount', 'Parent Roll-Up', 'Check'].join('\t')
+    ];
+    const fmtTsvAmt = (cents) => (cents / 100).toFixed(2);
+
+    const emitSection = (sectionTitle, items, subtotalLabel, parentSumCents, leafSumCents, budgetSumCents, sectionKey) => {
+      if (items.length === 0) return;
+      rowsHtml.push(`<tr class="diag-section-row"><td colspan="6">${escapeHtml(sectionTitle)} (${items.length})</td></tr>`);
+
+      let shownCount = 0;
+      for (const item of items) {
+        const isMismatchParent = item.parentSubIssues.length > 0 || item.entryIssues.length > 0 || item.isDupCat || item.isNegBudget || item.hiddenParentEntryCount > 0;
+        const catEntriesMatchSearch = item.entries.some((e) => matchesDiagSearch(qLower, [e.label, e.note, e.cardName]));
+        const catMatchesSelf = matchesDiagSearch(qLower, [item.name, item.group, item.typeLabel]) || catEntriesMatchSearch;
+
+        const filteredSubs = item.subRows.filter((s) => {
+          const sMismatch = s.entryIssues.length > 0 || s.isDupSub;
+          if (diagMismatchesOnly && !sMismatch) return false;
+          if (diagHideZeros && s.amountCents === 0 && s.hsaCents === 0 && !sMismatch) return false;
+          const sSearch = catMatchesSelf || matchesDiagSearch(qLower, [s.name]) || s.entries.some((e) => matchesDiagSearch(qLower, [e.label, e.note, e.cardName]));
+          return sSearch;
+        });
+
+        const hasSubMismatch = item.subRows.some((s) => s.entryIssues.length > 0 || s.isDupSub);
+        const keepForMismatch = !diagMismatchesOnly || isMismatchParent || hasSubMismatch;
+        const keepForZero = !diagHideZeros || item.amountCents !== 0 || item.hsaCents !== 0 || filteredSubs.length > 0 || isMismatchParent || item.isNegNet;
+        const keepForSearch = catMatchesSelf || filteredSubs.length > 0;
+
+        if (!(keepForMismatch && keepForZero && keepForSearch)) continue;
+        shownCount++;
+
+        const parentCheckParts = [];
+        if (item.parentSubIssues.length > 0) parentCheckParts.push(formatDiagCheckText(item.parentSubIssues, ''));
+        else if (item.entryIssues.length > 0) parentCheckParts.push(formatDiagCheckText(item.entryIssues, ''));
+        else if (item.subCount > 0) parentCheckParts.push(`Sum of ${item.subCount} sub-items`);
+        else if (!item.hasAny) parentCheckParts.push('No entry');
+        else parentCheckParts.push('✓');
+
+        if (item.isDupCat) parentCheckParts.push('Duplicate name');
+        if (item.hiddenParentEntryCount > 0) parentCheckParts.push(`${item.hiddenParentEntryCount} hidden parent rcpt`);
+        if (item.isNegBudget) parentCheckParts.push('Neg budget');
+        if (item.isNegNet) parentCheckParts.push('Net credit');
+        if (item.refundCount > 0) parentCheckParts.push(`${item.refundCount} refund`);
+        if (item.hsaCents > 0) parentCheckParts.push(`HSA ${formatCents(item.hsaCents)} excl.`);
+
+        const catExpandKey = `cat:${item.catId}`;
+        const hasExpandableCatRcpts = item.entries.length > 0;
+        const isCatExpanded = hasExpandableCatRcpts && (expandedDiagKeys.has(catExpandKey) || (qLower && catEntriesMatchSearch));
+        const catNameHtml = hasExpandableCatRcpts
+          ? `<button type="button" class="diag-expand-btn" data-diag-toggle-key="${escapeHtml(catExpandKey)}"><span class="diag-caret">${isCatExpanded ? '▾' : '▸'}</span><span>${escapeHtml(item.name)} <span class="muted" style="font-weight:500;">(${item.entries.length})</span></span></button>`
+          : escapeHtml(item.name);
+
+        rowsHtml.push(`
+          <tr class="diag-parent-row${isMismatchParent ? ' diag-mismatch-row' : ''}${hasExpandableCatRcpts ? ' diag-expandable' : ''}"${hasExpandableCatRcpts ? ` data-diag-row-key="${escapeHtml(catExpandKey)}"` : ''}>
+            <td>${catNameHtml}</td>
+            <td>${escapeHtml(item.group)}</td>
+            <td>${escapeHtml(item.typeLabel)}</td>
+            <td class="diag-num">${formatCents(item.budgetCents)}</td>
+            <td class="diag-num">${formatCents(item.amountCents)}</td>
+            <td>${escapeHtml(parentCheckParts.join(' • '))}</td>
+          </tr>`);
+
+        if (isCatExpanded) {
+          rowsHtml.push(buildDiagReceiptRowsHtml(item.entries, true));
+        }
+
+        // TSV always reflects full unfiltered dataset for accurate Excel reconciliation
+        tsvLines.push([
+          sectionKey,
+          item.group,
+          item.name,
+          '',
+          item.typeLabel,
+          fmtTsvAmt(item.budgetCents),
+          item.subCount > 0 ? '' : fmtTsvAmt(item.amountCents),
+          item.subCount > 0 ? fmtTsvAmt(item.amountCents) : '',
+          parentCheckParts.join(' | ')
+        ].join('\t'));
+
+        for (const sub of filteredSubs) {
+          const isSubMismatch = sub.entryIssues.length > 0 || sub.isDupSub;
+          const subCheckParts = [];
+          if (sub.entryIssues.length > 0) subCheckParts.push(formatDiagCheckText(sub.entryIssues, ''));
+          else if (!sub.hasAny) subCheckParts.push('No entry');
+          else subCheckParts.push('✓');
+          if (sub.isDupSub) subCheckParts.push('Duplicate name');
+          if (sub.isNegNet) subCheckParts.push('Net credit');
+          if (sub.refundCount > 0) subCheckParts.push(`${sub.refundCount} refund`);
+          if (sub.hsaCents > 0) subCheckParts.push(`HSA ${formatCents(sub.hsaCents)} excl.`);
+
+          const subExpandKey = `sub:${item.catId}:${sub.id}`;
+          const subEntMatchSearch = sub.entries.some((e) => matchesDiagSearch(qLower, [e.label, e.note, e.cardName]));
+          const hasExpandableSubRcpts = sub.entries.length > 0;
+          const isSubExpanded = hasExpandableSubRcpts && (expandedDiagKeys.has(subExpandKey) || (qLower && subEntMatchSearch));
+          const subNameHtml = hasExpandableSubRcpts
+            ? `<button type="button" class="diag-expand-btn" data-diag-toggle-key="${escapeHtml(subExpandKey)}"><span class="diag-caret">${isSubExpanded ? '▾' : '▸'}</span><span>↳ ${escapeHtml(sub.name)} <span class="muted">(${sub.entries.length})</span></span></button>`
+            : `↳ ${escapeHtml(sub.name)}`;
+
+          rowsHtml.push(`
+            <tr class="diag-sub-row${isSubMismatch ? ' diag-mismatch-row' : ''}${hasExpandableSubRcpts ? ' diag-expandable' : ''}"${hasExpandableSubRcpts ? ` data-diag-row-key="${escapeHtml(subExpandKey)}"` : ''}>
+              <td class="diag-indent">${subNameHtml}</td>
+              <td>${escapeHtml(item.group)}</td>
+              <td>Sub-Item</td>
+              <td class="diag-num">—</td>
+              <td class="diag-num">${formatCents(sub.amountCents)}</td>
+              <td>${escapeHtml(subCheckParts.join(' • '))}</td>
+            </tr>`);
+
+          if (isSubExpanded) {
+            rowsHtml.push(buildDiagReceiptRowsHtml(sub.entries, true));
+          }
+        }
+      }
+
+      // Emit ALL sub-items into TSV regardless of UI filters
+      for (const item of items) {
+        if (item.subRows.length === 0) continue;
+        for (const sub of item.subRows) {
+          const sParts = [];
+          if (sub.entryIssues.length > 0) sParts.push(formatDiagCheckText(sub.entryIssues, ''));
+          else if (!sub.hasAny) sParts.push('No entry');
+          else sParts.push('✓');
+          if (sub.isDupSub) sParts.push('Duplicate name');
+          if (sub.refundCount > 0) sParts.push(`${sub.refundCount} refund`);
+          if (sub.hsaCents > 0) sParts.push(`HSA ${formatCents(sub.hsaCents)} excl.`);
+          tsvLines.push([
+            sectionKey,
+            item.group,
+            item.name,
+            sub.name,
+            'Sub-Item',
+            '',
+            fmtTsvAmt(sub.amountCents),
+            '',
+            sParts.join(' | ')
+          ].join('\t'));
+        }
+      }
+
+      if (shownCount === 0) {
+        rowsHtml.push(`<tr class="diag-sub-row"><td colspan="6" style="font-style:italic;">No matching rows in this section.</td></tr>`);
+      }
+
+      const subMatchNote = parentSumCents === leafSumCents
+        ? '✓ Matches leaf sum'
+        : `⚠️ Leaf sum: ${formatCents(leafSumCents)}`;
+
+      rowsHtml.push(`
+        <tr class="diag-subtotal-row">
+          <td colspan="3">${escapeHtml(subtotalLabel)}</td>
+          <td class="diag-num">${formatCents(budgetSumCents)}</td>
+          <td class="diag-num">${formatCents(parentSumCents)}</td>
+          <td>${escapeHtml(subMatchNote)}</td>
+        </tr>`);
+    };
+
+    emitSection('Regular Budget Categories', snap.regularItems, `Subtotal: Regular Budget Categories (${snap.regularCount})`, snap.regParentSumCents, snap.regLeafSumCents, snap.regBudgetSumCents, 'Regular');
+    emitSection('Prior-Year Reserve Categories', snap.reserveItems, `Subtotal: Prior-Year Reserve Categories (${snap.reserveCount})`, snap.resParentSumCents, snap.resLeafSumCents, snap.resLimitSumCents, 'Reserve');
+    emitSection('Loans / 0% Financing', snap.loanItems, `Subtotal: Loans / 0% Financing (${snap.loanCount})`, snap.loanParentSumCents, snap.loanParentSumCents, snap.loanAnnualSumCents, 'Loan');
+
+    if (rowsHtml.length === 0) {
+      rowsHtml.push('<tr><td colspan="6" class="muted" style="text-align:center; padding:16px;">No categories found for this fiscal year.</td></tr>');
+    }
+
+    const tbody = $('diagTableBody');
+    if (tbody) tbody.innerHTML = rowsHtml.join('');
+
+    // Bottom Totals & Budget-Tab Tie-Out Box
+    const yearObj = ensureYearObj(diagSelectedYear);
+    const budgetTotals = getYearBudgetTotals(yearObj, diagScope === 'year' ? '12' : diagSelectedMonth);
+    const regAndResCents = snap.regParentSumCents + snap.resParentSumCents;
+    const grandAllCents = regAndResCents + snap.loanParentSumCents;
+    const allLeafSumCents = snap.regLeafSumCents + snap.resLeafSumCents + snap.loanParentSumCents;
+
+    const regLeafBadge = snap.regParentSumCents === snap.regLeafSumCents
+      ? `<span class="v-pill v-good" style="padding:1px 7px; font-size:10.5px;">✓ Leaf sum ok</span>`
+      : `<span class="v-pill v-bad" style="padding:1px 7px; font-size:10.5px;">⚠️ Leaf: ${formatCents(snap.regLeafSumCents)}</span>`;
+
+    let tieOutHtml = '';
+    if (diagScope === 'month') {
+      const rolledVal = budgetTotals.directCategoryMonthSpentCents;
+      const diff = snap.regParentSumCents - rolledVal;
+      tieOutHtml = `<div class="diag-total-row is-ref"><span>📋 Budget Tab "All Categories Rolled Up": ${formatCents(rolledVal)}</span><span>${diff === 0 ? '<span class="text-good" style="font-weight:700;">✓ $0.00 diff</span>' : `<span class="text-bad" style="font-weight:700;">⚠️ Diff ${formatCents(diff, true)}</span>`}</span></div>`;
+    } else {
+      const combinedYtdCheck = snap.regParentSumCents + snap.loanParentSumCents + snap.totalNextYearReserveCents;
+      const ytdTileVal = diagScope === 'year' ? budgetTotals.totalYearSpentCents : budgetTotals.ytdSpentCents;
+      const diff = combinedYtdCheck - ytdTileVal;
+      tieOutHtml = `<div class="diag-total-row is-ref"><span>📋 Regular + Loans + Next-Yr Reserve (${formatCents(combinedYtdCheck)}) vs. Budget Tab "${diagScope === 'year' ? 'Full Yr' : 'Spent YTD'}" (${formatCents(ytdTileVal)})</span><span>${diff === 0 ? '<span class="text-good" style="font-weight:700;">✓ $0.00 diff</span>' : `<span class="text-bad" style="font-weight:700;">⚠️ Diff ${formatCents(diff, true)}</span>`}</span></div>`;
+    }
+
+    const poolLabel = budgetTotals.hasPriorPoolOverride
+      ? `Manual override ${formatCents(budgetTotals.priorReserveTotalCents)} (auto: ${formatCents(budgetTotals.autoPriorReserveTotalCents)})`
+      : `Auto ${formatCents(budgetTotals.priorReserveTotalCents)}`;
+
+    const refRowsHtml = [tieOutHtml];
+    if (snap.totalNextYearReserveCents > 0) {
+      refRowsHtml.push(`<div class="diag-total-row is-ref"><span>🌱 Next-Year Reserve Set-Aside (outside direct category sum)</span><span>${formatCents(snap.totalNextYearReserveCents)}</span></div>`);
+      tsvLines.push(['Reference', '', 'Next-Year Reserve Set-Aside', '', 'Set-Aside', '', '', fmtTsvAmt(snap.totalNextYearReserveCents), 'Not in direct category sum'].join('\t'));
+    }
+    if (snap.totalHsaCents > 0) {
+      refRowsHtml.push(`<div class="diag-total-row is-ref"><span>🏥 HSA Receipts (separate HSA bucket — excluded above)</span><span>${formatCents(snap.totalHsaCents)}</span></div>`);
+      tsvLines.push(['Reference', '', 'HSA Receipts', '', 'HSA', '', '', fmtTsvAmt(snap.totalHsaCents), 'Excluded from budget totals'].join('\t'));
+    }
+    refRowsHtml.push(`<div class="diag-total-row is-ref"><span>💵 Income: Base ${formatCents(budgetTotals.baseIncomeCents)} • Extra ${formatCents(budgetTotals.extraIncomeCents)} (Manual ${formatCents(snap.extraManualCents)}, IRA ${formatCents(snap.extraIraCents)}, Savings ${formatCents(snap.extraSavCoverCents)})</span><span>Pool: ${escapeHtml(poolLabel)}</span></div>`);
+
+    tsvLines.push(['Total', '', 'Regular Budget Categories', '', '', fmtTsvAmt(snap.regBudgetSumCents), fmtTsvAmt(snap.regLeafSumCents), fmtTsvAmt(snap.regParentSumCents), 'Matches All Categories Rolled Up'].join('\t'));
+    tsvLines.push(['Total', '', 'Regular + Prior-Year Reserve', '', '', '', fmtTsvAmt(snap.regLeafSumCents + snap.resLeafSumCents), fmtTsvAmt(regAndResCents), ''].join('\t'));
+    tsvLines.push(['Total', '', 'Grand Total (Regular + Reserve + Loans)', '', '', '', fmtTsvAmt(allLeafSumCents), fmtTsvAmt(grandAllCents), ''].join('\t'));
+
+    lastDiagTsvText = tsvLines.join('\n');
+
+    const totalsEl = $('diagTotalsSummary');
+    if (totalsEl) {
+      totalsEl.innerHTML = `
+        <div class="diag-totals-meta">
+          <span>Scope: ${escapeHtml(scopeTitle)}</span>
+          <span>${snap.regularCount} regular • ${snap.reserveCount} reserve • ${snap.loanCount} loans • ${snap.subItemCount} sub-items</span>
+        </div>
+        <div class="diag-total-row is-primary">
+          <span>Regular Categories Total <span class="diag-total-sub">(matches All Categories Rolled Up)</span> ${regLeafBadge}</span>
+          <span>${formatCents(snap.regParentSumCents)}</span>
+        </div>
+        <div class="diag-total-row">
+          <span>+ Prior-Year Reserve Categories</span>
+          <span>${formatCents(snap.resParentSumCents)}</span>
+        </div>
+        <div class="diag-total-row">
+          <span>= Regular + Reserve Total</span>
+          <strong>${formatCents(regAndResCents)}</strong>
+        </div>
+        <div class="diag-total-row">
+          <span>+ Loans / 0% Financing Payments</span>
+          <span>${formatCents(snap.loanParentSumCents)}</span>
+        </div>
+        <div class="diag-total-row is-grand">
+          <span>Grand Total (All Categories + Reserve + Loans)</span>
+          <span>${formatCents(grandAllCents)}</span>
+        </div>
+        ${refRowsHtml.join('')}`;
+    }
   }
 
   function updateSecurityUI() {
@@ -3736,6 +4475,7 @@
               : (isHsaEntry
                 ? `<span class="receipt-dd-status is-hsa">🏥 HSA</span>`
                 : `<span class="receipt-dd-status is-paid">✓ Paid${cardLblText ? ` (${escapeHtml(cardLblText)})` : ''}</span>`);
+            const refundTagHtml = entAmt < 0 ? `<span class="receipt-refund-badge">↩ Refund</span>` : '';
             const subTagHtml = item.subName ? `<span class="receipt-sub-tag">${escapeHtml(item.subName)}</span>` : '';
             const rowHint = isCardUnpaid
               ? 'Credit Card charge (unpaid) — tap to edit or mark paid'
@@ -3746,6 +4486,7 @@
                 <div class="receipt-dd-left">
                   <div class="receipt-dd-top">
                     ${statusBadgeHtml}
+                    ${refundTagHtml}
                     ${subTagHtml}
                     <span class="receipt-dd-store">${escapeHtml(entLabel)}</span>
                   </div>
@@ -4179,7 +4920,7 @@
     $('btnReceiptModeSplit').classList.toggle('active', globalReceiptMode === 'split');
     $('grSinglePanel').style.display = globalReceiptMode === 'single' ? 'block' : 'none';
     $('grSplitPanel').style.display = globalReceiptMode === 'split' ? 'block' : 'none';
-    $('btnSaveGlobalReceipt').textContent = globalReceiptMode === 'split' ? '✓ Save Split Receipt' : '✓ Save Receipt';
+    $('btnSaveGlobalReceipt').textContent = globalReceiptMode === 'split' ? '✓ Save Split Receipt' : (globalSingleSign === 'refund' ? '↩ Save Refund' : '✓ Save Receipt');
     if (globalReceiptMode === 'split') {
       if (globalSplitLines.length === 0) {
         globalSplitLines.push({
@@ -4196,13 +4937,31 @@
     }
   }
 
+  function setGlobalSingleSignUI(sign) {
+    globalSingleSign = sign === 'refund' ? 'refund' : 'charge';
+    const isRef = globalSingleSign === 'refund';
+    const inp = $('grSingleSignInput');
+    if (inp) inp.value = globalSingleSign;
+    const chBtn = $('btnGrSignCharge');
+    const rfBtn = $('btnGrSignRefund');
+    if (chBtn) chBtn.classList.toggle('active-charge', !isRef);
+    if (rfBtn) rfBtn.classList.toggle('active-refund', isRef);
+    const pfx = $('grSingleAmtPrefix');
+    if (pfx) pfx.textContent = isRef ? '−$' : '$';
+    const saveBtn = $('btnSaveGlobalReceipt');
+    if (saveBtn && globalReceiptMode === 'single') {
+      saveBtn.textContent = isRef ? '↩ Save Refund' : '✓ Save Receipt';
+    }
+    updateSingleReceiptMathPreview();
+  }
+
   function updateSingleReceiptMathPreview() {
     const raw = ($('grSingleAmountInput').value || '').trim();
     const el = $('grSingleMathPreview');
     if (!el) return;
     if (!raw) {
-      el.textContent = '';
-      el.className = 'math-live-preview num';
+      el.textContent = globalSingleSign === 'refund' ? 'Refund mode: enter a positive amount (e.g., 12.50).' : '';
+      el.className = globalSingleSign === 'refund' ? 'math-live-preview num is-refund' : 'math-live-preview num';
       return;
     }
     const parsed = parseMathExpressionToCents(raw);
@@ -4210,10 +4969,18 @@
       el.textContent = parsed.error;
       el.className = 'math-live-preview num is-err';
     } else if (parsed.cents !== null) {
-      el.textContent = parsed.expr
-        ? `= ${formatCents(parsed.cents)} total`
-        : `Amount: ${formatCents(parsed.cents)}`;
-      el.className = 'math-live-preview num';
+      if (globalSingleSign === 'refund') {
+        const negCents = -Math.abs(parsed.cents);
+        el.textContent = parsed.expr
+          ? `Saves as Refund: ${formatCents(negCents)}`
+          : `Refund credit: ${formatCents(negCents)}`;
+        el.className = 'math-live-preview num is-refund';
+      } else {
+        el.textContent = parsed.expr
+          ? `= ${formatCents(parsed.cents)} total`
+          : `Amount: ${formatCents(parsed.cents)}`;
+        el.className = 'math-live-preview num';
+      }
     }
   }
 
@@ -4466,6 +5233,7 @@
 
     renderGlobalRecentStoresUI();
     renderGlobalCreditCardsUI();
+    setGlobalSingleSignUI('charge');
     setGlobalReceiptMode('single');
     $('modalGlobalReceipt').classList.add('open');
     // Avoid auto-focusing store input on open so touch keyboards do not cover the Category / Sub-Item picker
@@ -6321,7 +7089,7 @@
     for (const s of subs) {
       const sCard = getSubItemMonthCardUnpaidCents(s, activeMonth);
       const sDueVal = sCard.count > 0 ? sCard.unpaidCents : (s.monthlyDueCents ? s.monthlyDueCents[activeMonth] : null);
-      if (sDueVal !== null && sDueVal !== undefined && sDueVal > 0) computedMonthDue += sDueVal;
+      if (sDueVal !== null && sDueVal !== undefined && sDueVal !== 0) computedMonthDue += sDueVal;
     }
     $('subItemsMonthDue').textContent = formatCents(computedMonthDue);
 
@@ -7794,6 +8562,7 @@
     if (viewId === 'view-settings') {
       if (settingsBtn) settingsBtn.classList.add('active');
       renderIncomePanels();
+      renderDiagnosticsPanel();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
       lastMainView = viewId;
@@ -7817,6 +8586,7 @@
     renderLoansView();
     renderIraView();
     if ($('view-charts').classList.contains('active')) renderChartsView();
+    if ($('view-settings') && $('view-settings').classList.contains('active')) renderDiagnosticsPanel();
     updateSecurityUI();
   }
 
@@ -8250,6 +9020,123 @@
     $('btnThemeToggle').addEventListener('click', toggleAppTheme);
     $('btnThemeHeader').addEventListener('click', toggleAppTheme);
 
+    // ---- Diagnostics (Excel Reconciliation) Events ----
+    if ($('diagEnabledToggle')) {
+      $('diagEnabledToggle').addEventListener('change', (e) => {
+        diagnosticsEnabled = Boolean(e.target.checked);
+        localStorage.setItem('bm_diagnostics_enabled', diagnosticsEnabled ? '1' : '0');
+        if (diagnosticsEnabled) {
+          diagSelectedYear = activeYear;
+          diagSelectedMonth = activeMonth;
+          renderDiagnosticsPanel();
+          showToast('Diagnostics mode enabled');
+        } else {
+          syncDiagnosticsToggleUI();
+          showToast('Diagnostics collapsed');
+        }
+      });
+    }
+    if ($('diagYearSelect')) {
+      $('diagYearSelect').addEventListener('change', (e) => {
+        diagSelectedYear = e.target.value;
+        expandedDiagKeys.clear();
+        renderDiagnosticsPanel();
+      });
+    }
+    if ($('diagScopeSelect')) {
+      $('diagScopeSelect').addEventListener('change', (e) => {
+        diagScope = e.target.value || 'month';
+        renderDiagnosticsPanel();
+      });
+    }
+    if ($('diagMonthSelect')) {
+      $('diagMonthSelect').addEventListener('change', (e) => {
+        diagSelectedMonth = e.target.value;
+        renderDiagnosticsPanel();
+      });
+    }
+    if ($('diagHideZeroCheck')) {
+      $('diagHideZeroCheck').addEventListener('change', (e) => {
+        diagHideZeros = Boolean(e.target.checked);
+        renderDiagnosticsPanel();
+      });
+    }
+    if ($('diagMismatchOnlyCheck')) {
+      $('diagMismatchOnlyCheck').addEventListener('change', (e) => {
+        diagMismatchesOnly = Boolean(e.target.checked);
+        renderDiagnosticsPanel();
+      });
+    }
+    if ($('diagSearchInput')) {
+      $('diagSearchInput').addEventListener('input', (e) => {
+        diagSearchQuery = e.target.value || '';
+        renderDiagnosticsPanel();
+      });
+    }
+    if ($('diagTableBody')) {
+      $('diagTableBody').addEventListener('click', (e) => {
+        const trigger = e.target.closest('[data-diag-toggle-key], [data-diag-row-key]');
+        if (!trigger) return;
+        const key = trigger.dataset.diagToggleKey || trigger.dataset.diagRowKey;
+        if (!key) return;
+        if (expandedDiagKeys.has(key)) expandedDiagKeys.delete(key);
+        else expandedDiagKeys.add(key);
+        renderDiagnosticsPanel();
+      });
+    }
+    if ($('btnDiagRefresh')) {
+      $('btnDiagRefresh').addEventListener('click', () => {
+        renderDiagnosticsPanel();
+        showToast('Diagnostics refreshed');
+      });
+    }
+    if ($('btnDiagCopyTsv')) {
+      $('btnDiagCopyTsv').addEventListener('click', async () => {
+        if (!lastDiagTsvText) {
+          showToast('No diagnostics rows to copy yet.');
+          return;
+        }
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(lastDiagTsvText);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = lastDiagTsvText;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+          }
+          showToast('Copied for Excel! Use Leaf Amount column to avoid double-counting.');
+        } catch {
+          showToast('Could not copy automatically on this browser.');
+        }
+      });
+    }
+    if ($('diagIntegrityAlert')) {
+      $('diagIntegrityAlert').addEventListener('click', async (e) => {
+        const fixBtn = e.target.closest('#btnDiagFixParentSync');
+        if (!fixBtn || !state || lastDiagMismatchCatIds.length === 0) return;
+        const targetYr = diagSelectedYear || activeYear;
+        if (!confirm(`Recalculate ${lastDiagMismatchCatIds.length} parent ${lastDiagMismatchCatIds.length === 1 ? 'category' : 'categories'} in ${targetYr} from their sub-items?\n\nYour sub-item amounts and individual receipts will not be deleted.`)) return;
+        const yearObj = ensureYearObj(targetYr);
+        let fixed = 0;
+        for (const catId of lastDiagMismatchCatIds) {
+          const cat = (yearObj.categories || []).find((c) => c.id === catId);
+          if (cat && getCategorySubItems(cat).length > 0) {
+            syncCategoryFromSubItems(cat);
+            fixed++;
+          }
+        }
+        await persistState();
+        renderAll();
+        renderDiagnosticsPanel();
+        showToast(`Re-synced ${fixed} parent ${fixed === 1 ? 'category' : 'categories'} from sub-items`);
+      });
+    }
+
     // ---- Global Receipt & Split Receipt Modal Events ----
     const btnGrMain = $('btnOpenGlobalReceiptMain');
     if (btnGrMain) btnGrMain.addEventListener('click', () => openGlobalReceiptModal(null));
@@ -8269,6 +9156,13 @@
 
     $('btnReceiptModeSingle').addEventListener('click', () => setGlobalReceiptMode('single'));
     $('btnReceiptModeSplit').addEventListener('click', () => setGlobalReceiptMode('split'));
+    if ($('grSingleSignGroup')) {
+      $('grSingleSignGroup').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-set-grsign]');
+        if (!btn) return;
+        setGlobalSingleSignUI(btn.dataset.setGrsign);
+      });
+    }
 
     $('grPayTypeGroup').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-set-paytype]');
@@ -8531,17 +9425,18 @@
           $('grSingleAmountInput').focus();
           return;
         }
+        const finalCents = globalSingleSign === 'refund' ? -Math.abs(parsed.cents) : parsed.cents;
         if (storeLabel) rememberGlobalStore(storeLabel);
         if (cardName) rememberCreditCard(cardName);
         if (target.sub) {
-          applyDeltaToSubItemMonth(target.cat, target.sub, activeMonth, parsed.cents, storeLabel, payType, cardName, receiptNote);
+          applyDeltaToSubItemMonth(target.cat, target.sub, activeMonth, finalCents, storeLabel, payType, cardName, receiptNote);
         } else {
-          applyDeltaToCategoryMonth(target.cat, activeMonth, parsed.cents, storeLabel, payType, cardName, receiptNote);
+          applyDeltaToCategoryMonth(target.cat, activeMonth, finalCents, storeLabel, payType, cardName, receiptNote);
         }
         await persistState();
         closeGlobalReceipt();
         renderAll();
-        showToast(`Saved ${formatCents(parsed.cents)} to ${target.label}${payType === 'card' ? ` (${cardName || 'Credit Card'})` : (payType === 'hsa' ? ' (🏥 HSA)' : '')}`);
+        showToast(`Saved ${finalCents < 0 ? 'Refund ' : ''}${formatCents(finalCents)} to ${target.label}${payType === 'card' ? ` (${cardName || 'Credit Card'})` : (payType === 'hsa' ? ' (🏥 HSA)' : '')}`);
         return;
       }
 
@@ -9195,6 +10090,7 @@
     // ---- Year & Month Selectors (auto-opens Prior-Year Analysis when switching to an empty new year) ----
     $('selectYear').addEventListener('change', (e) => {
       activeYear = e.target.value;
+      diagSelectedYear = activeYear;
       renderAll();
       const yrObj = ensureYearObj(activeYear);
       const prevYr = String((parseInt(activeYear, 10) || new Date().getFullYear()) - 1);
@@ -9210,6 +10106,7 @@
 
     $('selectMonth').addEventListener('change', async (e) => {
       activeMonth = e.target.value;
+      diagSelectedMonth = activeMonth;
       if (inspectedOverMonth && inspectedOverMonth !== activeMonth) {
         inspectedOverMonth = null;
       }
@@ -9425,6 +10322,7 @@
 
     $('selectMonthCategoriesPage').addEventListener('change', async (e) => {
       activeMonth = e.target.value;
+      diagSelectedMonth = activeMonth;
       if (inspectedOverMonth && inspectedOverMonth !== activeMonth) {
         inspectedOverMonth = null;
       }
@@ -11740,6 +12638,7 @@
     const bidEl = $('appBuildIdDisplay');
     if (bidEl) bidEl.textContent = APP_VERSION;
 
+    syncDiagnosticsToggleUI();
     bindEvents();
     checkBuildIdTransition();
     registerServiceWorkerUpdates();

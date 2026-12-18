@@ -1,12 +1,12 @@
-const APP_VERSION = '73';
-const CACHE_NAME = 'budget-master-v73';
+const APP_VERSION = '74';
+const CACHE_NAME = 'budget-master-v74';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css?v=73',
-  './crypto-storage.js?v=73',
-  './xlsx-engine.js?v=73',
-  './app.js?v=73',
+  './styles.css?v=74',
+  './crypto-storage.js?v=74',
+  './xlsx-engine.js?v=74',
+  './app.js?v=74',
   './manifest.json',
   './icon.svg',
   './icon-192.png',

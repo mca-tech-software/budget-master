@@ -1,4 +1,4 @@
-/* Budget Master v73 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v74 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -4893,4 +4893,426 @@ table.audit-table.help-compare-table td:not(:first-child) {
 
 table.audit-table.help-compare-table tbody tr:last-child td {
   border-bottom: none;
+}
+
+
+/* Budget Master v74 — Collapsible Diagnostics, Health Card & Refund Toggle */
+.diag-panel {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.diag-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.diag-header-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.diag-switch-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.diag-switch-wrap input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 46px;
+  height: 26px;
+  right: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.diag-slider {
+  position: relative;
+  width: 46px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+  flex-shrink: 0;
+}
+
+.diag-slider::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  transition: transform 0.18s ease;
+}
+
+.diag-switch-wrap input[type="checkbox"]:checked + .diag-slider {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.diag-switch-wrap input[type="checkbox"]:checked + .diag-slider::before {
+  transform: translateX(20px);
+}
+
+.diag-switch-wrap input[type="checkbox"]:focus-visible + .diag-slider {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.diag-panel-body {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.diag-health-card {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+  font-size: 11.5px;
+}
+
+@media (min-width: 640px) {
+  .diag-health-card {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.diag-health-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.diag-health-k {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.diag-health-v {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diag-controls-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 560px) {
+  .diag-controls-grid {
+    grid-template-columns: 0.75fr 1.35fr 0.9fr;
+  }
+}
+
+.diag-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.diag-filters-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.diag-search-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.diag-search-input {
+  flex: 1 1 180px;
+  min-width: 140px;
+  min-height: 36px !important;
+  padding: 6px 10px !important;
+  font-size: 12.5px !important;
+  border-radius: 9px !important;
+}
+
+.diag-integrity-box {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  border: 1px solid var(--border);
+}
+
+.diag-integrity-box.is-ok {
+  background: var(--good-bg);
+  border-color: rgba(5, 150, 105, 0.35);
+  color: var(--good);
+  font-weight: 700;
+}
+
+.diag-integrity-box.is-warn {
+  background: var(--warn-bg);
+  border-color: rgba(217, 119, 6, 0.45);
+  color: var(--text);
+}
+
+.diag-integrity-list {
+  margin: 5px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+.diag-table-scroll {
+  max-height: 58vh;
+  overflow: auto;
+  margin-top: 10px;
+}
+
+table.audit-table.diag-table {
+  font-size: 12px;
+  background: var(--surface);
+}
+
+table.audit-table.diag-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-alt);
+}
+
+table.audit-table.diag-table td.diag-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+table.audit-table.diag-table tr.diag-section-row td {
+  background: var(--surface-alt);
+  font-weight: 800;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  padding: 6px 9px;
+}
+
+table.audit-table.diag-table tr.diag-parent-row td {
+  font-weight: 700;
+  color: var(--text);
+}
+
+table.audit-table.diag-table tr.diag-sub-row td {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  background: rgba(148, 163, 184, 0.06);
+}
+
+table.audit-table.diag-table tr.diag-sub-row td.diag-indent {
+  padding-left: 22px;
+}
+
+table.audit-table.diag-table tr.diag-receipt-row td {
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border-bottom: 1px dashed var(--border);
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+table.audit-table.diag-table tr.diag-receipt-row td.diag-receipt-indent {
+  padding-left: 34px;
+}
+
+table.audit-table.diag-table tr.diag-expandable {
+  cursor: pointer;
+}
+
+table.audit-table.diag-table tr.diag-expandable:hover td {
+  background: var(--accent-soft);
+}
+
+.diag-expand-btn {
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-align: left;
+}
+
+.diag-caret {
+  display: inline-block;
+  width: 12px;
+  font-size: 10px;
+  color: var(--accent);
+}
+
+table.audit-table.diag-table tr.diag-subtotal-row td {
+  font-weight: 800;
+  background: var(--surface-alt);
+  border-top: 1.5px solid var(--border);
+  border-bottom: 1.5px solid var(--border);
+  color: var(--text);
+}
+
+table.audit-table.diag-table tr.diag-mismatch-row td {
+  background: var(--bad-bg);
+  color: var(--text);
+}
+
+.diag-totals-box {
+  margin-top: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.diag-totals-meta {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding-bottom: 5px;
+  border-bottom: 1px dashed var(--border);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.diag-total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.diag-total-row.is-primary {
+  font-size: 14px;
+  font-weight: 800;
+  padding: 4px 0;
+}
+
+.diag-total-row.is-grand {
+  font-size: 15px;
+  font-weight: 800;
+  padding-top: 7px;
+  margin-top: 2px;
+  border-top: 2px solid var(--border);
+  color: var(--text);
+}
+
+.diag-total-row.is-ref {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+}
+
+.diag-total-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+
+/* Single Receipt + Charge / − Refund Toggle & Refund Pill */
+.gr-amount-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.gr-sign-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px;
+}
+
+.gr-sign-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.gr-sign-btn.active-charge {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+
+.gr-sign-btn.active-refund {
+  background: var(--good-bg);
+  color: var(--good);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+}
+
+.math-live-preview.is-refund {
+  color: var(--good);
+  font-weight: 700;
+}
+
+.receipt-refund-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  background: var(--good-bg);
+  color: var(--good);
+  border: 1px solid rgba(5, 150, 105, 0.3);
 }

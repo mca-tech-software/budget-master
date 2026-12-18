@@ -1,5 +1,5 @@
 /**
- * Budget Master v73 — Zero-Knowledge Key-Wrapped Vault
+ * Budget Master v74 — Zero-Knowledge Key-Wrapped Vault
  *
  * Cryptographic Design ("Two Ways In, Never Zero"):
  * - Every financial record in IndexedDB is ALWAYS encrypted with a random 256-bit
@@ -21,6 +21,7 @@ const CryptoStorage = (() => {
 
   let activeDek = null;   // CryptoKey (AES-GCM 256) held strictly in volatile RAM
   let activeMeta = null;  // Cached keyslots metadata (contains NO plaintext secrets)
+  let lastPayloadUpdatedAt = null; // Read-only timestamp of last encrypted vault write
 
   function hasWebCrypto() {
     return Boolean(window.crypto && window.crypto.subtle);
@@ -253,6 +254,7 @@ const CryptoStorage = (() => {
     await idbPut(DATA_KEY, encPayload);
     activeMeta = meta;
     activeDek = dekKey;
+    lastPayloadUpdatedAt = encPayload.updatedAt || null;
     return initialState;
   }
 
@@ -278,6 +280,7 @@ const CryptoStorage = (() => {
     const data = await decryptJsonWithKey(payload, dekKey);
     activeMeta = meta;
     activeDek = dekKey;
+    lastPayloadUpdatedAt = payload.updatedAt || null;
     return data;
   }
 
@@ -479,6 +482,7 @@ const CryptoStorage = (() => {
     const data = await decryptJsonWithKey(payload, dekKey);
     activeMeta = meta;
     activeDek = dekKey;
+    lastPayloadUpdatedAt = payload.updatedAt || null;
     return data;
   }
 
@@ -494,6 +498,19 @@ const CryptoStorage = (() => {
     return Boolean(activeMeta && activeMeta.biometricSlot && activeMeta.biometricSlot.credentialIdB64);
   }
 
+  function getDiagnosticsInfo() {
+    const slot = (activeMeta && activeMeta.biometricSlot && activeMeta.biometricSlot.credentialIdB64)
+      ? activeMeta.biometricSlot
+      : null;
+    return {
+      hasBiometric: Boolean(slot),
+      bioMode: slot ? (slot.mode || 'unknown') : 'none',
+      bioEnrolledAt: slot && slot.enrolledAt ? slot.enrolledAt : null,
+      vaultUpdatedAt: lastPayloadUpdatedAt,
+      webAuthnAvailable: hasWebAuthn()
+    };
+  }
+
   // ---- Save & Lock ----
   async function saveState(stateObj) {
     if (!activeDek) {
@@ -501,10 +518,12 @@ const CryptoStorage = (() => {
     }
     const encPayload = await encryptJsonWithKey(stateObj, activeDek);
     await idbPut(DATA_KEY, encPayload);
+    lastPayloadUpdatedAt = encPayload.updatedAt || null;
   }
 
   function lockNow() {
     activeDek = null;
+    lastPayloadUpdatedAt = null;
   }
 
   function isUnlocked() {
@@ -514,6 +533,7 @@ const CryptoStorage = (() => {
   async function wipeVaultCompletely() {
     activeDek = null;
     activeMeta = null;
+    lastPayloadUpdatedAt = null;
     await idbClearAll();
   }
 
@@ -570,6 +590,7 @@ const CryptoStorage = (() => {
     unlockWithBiometric,
     disableBiometricUnlock,
     hasBiometricEnrolled,
+    getDiagnosticsInfo,
     saveState,
     lockNow,
     isUnlocked,

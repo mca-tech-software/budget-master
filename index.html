@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="73">
+<html lang="en" data-app-version="74">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="73">
+  <meta id="appBuildId" name="app-build-id" content="74">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=73">
+  <link rel="stylesheet" href="./styles.css?v=74">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v73 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v74 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -654,8 +654,85 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v73</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">73</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v74</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">74</code> • Offline-First PWA</span>
+        </div>
+      </div>
+
+      <!-- 2b. Diagnostics (Excel Reconciliation & App Health — Collapsed When OFF) -->
+      <div class="panel diag-panel" id="settingsDiagnosticsPanel">
+        <div class="diag-toggle-row">
+          <div class="diag-header-title">
+            <h2 style="margin:0; font-size:15.5px;">🔍 Diagnostics (Excel Reconciliation)</h2>
+          </div>
+          <label class="diag-switch-wrap" for="diagEnabledToggle">
+            <span id="diagStatusBadge" class="v-pill v-neutral">OFF</span>
+            <input id="diagEnabledToggle" type="checkbox" role="switch" aria-label="Enable Diagnostics mode">
+            <span class="diag-slider" aria-hidden="true"></span>
+          </label>
+        </div>
+
+        <div id="diagPanelBody" class="diag-panel-body" style="display:none;">
+          <p class="muted" style="margin:0 0 10px; font-size:12.5px;">Lists every category, sub-item, and expandable receipt with exact amounts, sync/duplicate checks, totals, Budget-tab tie-out, and read-only App &amp; Face ID status.</p>
+
+          <div id="diagHealthCard" class="diag-health-card"></div>
+
+          <div class="diag-controls-grid">
+            <div class="form-field" style="margin-bottom:0;">
+              <label for="diagYearSelect">Year</label>
+              <select id="diagYearSelect"></select>
+            </div>
+            <div class="form-field" style="margin-bottom:0;">
+              <label for="diagScopeSelect">View Scope</label>
+              <select id="diagScopeSelect">
+                <option value="month">Selected Month</option>
+                <option value="ytd">YTD (Jan–Selected Mo)</option>
+                <option value="year">Full Year (Jan–Dec)</option>
+              </select>
+            </div>
+            <div class="form-field" style="margin-bottom:0;">
+              <label for="diagMonthSelect">Month</label>
+              <select id="diagMonthSelect"></select>
+            </div>
+          </div>
+
+          <div class="diag-toolbar">
+            <div class="diag-filters-row">
+              <label class="checkbox-row" style="margin:0; font-size:12px;">
+                <input id="diagHideZeroCheck" type="checkbox">
+                <span>Hide $0.00 / blank</span>
+              </label>
+              <label class="checkbox-row" style="margin:0; font-size:12px;">
+                <input id="diagMismatchOnlyCheck" type="checkbox">
+                <span>Mismatches only</span>
+              </label>
+            </div>
+            <div class="diag-search-actions">
+              <input id="diagSearchInput" type="text" class="diag-search-input" placeholder="Search category, sub-item, store..." aria-label="Search diagnostics rows">
+              <button id="btnDiagRefresh" class="btn btn-outline btn-sm" type="button">🔄 Refresh</button>
+              <button id="btnDiagCopyTsv" class="btn btn-accent btn-sm" type="button">📋 Copy for Excel</button>
+            </div>
+          </div>
+
+          <div id="diagIntegrityAlert" class="diag-integrity-box" style="display:none;"></div>
+
+          <div class="table-scroll diag-table-scroll">
+            <table class="audit-table diag-table">
+              <thead>
+                <tr>
+                  <th>Category / Sub-Item</th>
+                  <th>Group</th>
+                  <th>Type</th>
+                  <th style="text-align:right;">Budget / Limit</th>
+                  <th style="text-align:right;">Amount</th>
+                  <th>Check</th>
+                </tr>
+              </thead>
+              <tbody id="diagTableBody"></tbody>
+            </table>
+          </div>
+
+          <div id="diagTotalsSummary" class="diag-totals-box num"></div>
         </div>
       </div>
 
@@ -1742,6 +1819,7 @@
           <ul>
             <li><strong>100% Offline &amp; Encrypted:</strong> Your numbers never leave your device. Everything is encrypted locally with AES-256-GCM using your Master Password.</li>
             <li><strong>One-Touch Fingerprint / Face ID:</strong> Open <strong>⚙️ Settings → Security &amp; Biometric Unlock</strong> and tap <strong>Enable Fingerprint / Face ID</strong> to unlock with your phone or iPad sensor while keeping your Master Password as your backup recovery key.</li>
+            <li><strong>iPadOS Tip (If Face ID Prompts "Use Passcode"):</strong> If iPadOS falls back to Passcode and stays on the lock screen after an update, force-close and reopen the app, unlock once with your Master Password, then remove and re-enroll Face ID in Settings. Check <strong>⚙️ Settings → Diagnostics</strong> to view your active biometric mode (<code>prf</code> vs. <code>platform-uv</code>).</li>
             <li><strong>Auto-Lock &amp; Manual Lock:</strong> Tap <strong>🔒 Lock</strong> in the top bar anytime, or let the vault lock automatically after 15 minutes of inactivity.</li>
           </ul>
         </div>
@@ -1749,14 +1827,17 @@
         <div id="help-sec-budget" class="help-section-card">
           <h4>2. Reading the Main Budget Screen</h4>
           <ul>
-            <li><strong>Fiscal Year &amp; Active Month:</strong> Switch years or months at the top. All cumulative totals (<strong>Spent</strong>, <strong>Remaining</strong>, and <strong>Left</strong>) calculate from <strong>January through your selected Active Month</strong> so future months never skew earlier months.</li>
+            <li><strong>Fiscal Year &amp; Active Month:</strong> Switch years or months at the top. Cumulative totals (<strong>Spent</strong>, <strong>Remaining</strong>, and <strong>Left</strong>) calculate from <strong>January through your selected Active Month</strong> so future months never skew earlier months.</li>
             <li><strong>3 Top Summary Tiles:</strong>
               <ul>
                 <li><strong>Total Budget:</strong> Your annual income sources plus any extra income (or total category allocations if no income sources are entered yet).</li>
-                <li><strong>Spent (Jan–Month):</strong> Cumulative current-year spending through the selected month, plus that single month's total below it.</li>
+                <li><strong>Spent (Jan–Month):</strong> Cumulative current-year outflow through the selected month (including any loan payments and Next-Year Reserve set-asides), with that single month's direct regular category total right underneath.</li>
                 <li><strong>Remaining:</strong> Money left from your annual budget through the selected month.</li>
               </ul>
             </li>
+            <li><strong>💰 Allocated Budget [Year]:</strong> Positioned directly underneath the top 3 summary tiles. Opens a bulk-editor where you can adjust any category's annual budget using <code>−$50</code>, <code>−$10</code>, <code>+$10</code>, or <code>+$50</code> buttons and immediately update the dashboard.</li>
+            <li><strong>All Categories Rolled Up (Matches Excel):</strong> Inside the Month Summary box, <strong>All Categories Rolled Up</strong> counts <strong>direct regular category spending only</strong> so it matches your Excel column sum dollar-for-dollar. Non-category monthly items display separately right beside it whenever non-zero: <strong>🌱 Next-Yr Reserve</strong>, <strong>💳 Loans Paid</strong>, <strong>🏦 Reserve Drawn</strong>, <strong>🏥 HSA</strong>, and <strong>💳 Card Owed</strong>.</li>
+            <li><strong>One-Tap <code>📂 All Categories (N)</code> &amp; <code>▼ More Details</code>:</strong> Located right inside the Month Summary box above the 12-month grid. Tap <strong>📂 All Categories</strong> to go straight to the Categories grid for the active month, or <strong>▼ More Details</strong> to expand over-budget and pace-spike chips inline.</li>
             <li><strong>Color Guide (Green, Golden-Yellow, Red):</strong>
               <ul>
                 <li><strong class="text-good">Green:</strong> Within pace and within your annual budget (shows your <em>unspent excess</em> for the month).</li>
@@ -1764,31 +1845,34 @@
                 <li><strong class="text-bad">Red:</strong> Reserved strictly for when cumulative spending exceeds your full-year budget (or a category's starting reserve).</li>
               </ul>
             </li>
-            <li><strong>12-Month Grid &amp; Trajectory Chart:</strong> Tap any month tile (Jan–Dec) to jump straight to that month and inspect which categories spiked.</li>
-            <li><strong>💰 Allocated Budget [Year] (Bottom Button):</strong> Opens a fast bulk-editor where you can adjust any category's annual budget using <code>−$50</code>, <code>−$10</code>, <code>+$10</code>, or <code>+$50</code> buttons and immediately update the dashboard.</li>
+            <li><strong>12-Month Grid &amp; Loan Reminders:</strong> Tap any month tile (Jan–Dec) to jump to that month and open its drilldown. Months with an unpaid scheduled loan payment show a quiet <strong>💳 Loan due</strong> note (with a <strong>💳 Open Loans</strong> jump button inside the drilldown) that clears automatically once marked paid.</li>
+            <li><strong>📅 Year-End Review &amp; Planning (Collapsible Bottom Section):</strong> Expand this panel at the bottom of the Budget tab to open <strong>⚖️ Compare Years</strong>, <strong>📊 Prior-Year Review &amp; Adjust</strong>, or <strong>📅 Plan Next Year</strong>.</li>
           </ul>
         </div>
 
         <div id="help-sec-categories" class="help-section-card">
-          <h4>3. Categories, Sub-Items &amp; Credit Card vs. Cash Receipts</h4>
+          <h4>3. Categories, Sub-Items, Refunds &amp; Credit Card Receipts</h4>
           <ul>
-            <li><strong>Compact Category Summary Grid:</strong> Tap <strong>📂 View Categories for [Month]</strong> to see a clean summary pill for every category showing <em>Mo Target</em>, <em>Month Spent</em>, <em>Month Under/Over</em>, and <em>Jan–Month Under/Over</em>. Tap any summary pill to open that category's full interactive card.</li>
-            <li><strong>🧾 Centralized + Receipt &amp; Split Receipt:</strong> Tap <strong>🧾 + Receipt</strong> at the top of the <strong>Budget</strong> or <strong>Categories</strong> screen to log any receipt using one shared global store list (with <strong>✎ Edit List</strong>) and inline math (<code>10 + 14.99 + 6.50</code>). Switch to <strong>✂️ Split Receipt (+ Tax)</strong> to divide one store trip across multiple categories or sub-items with automatic proportional tax and a <strong>Remainder</strong> bucket.</li>
-            <li><strong>Default Payment Method (Credit Card vs. Paid):</strong> Inside <strong>+ Category</strong> or <strong>✏ Edit Category</strong>, choose whether new receipts default to <strong>💳 Credit Card (Unpaid)</strong> or <strong>✓ Paid (Cash/Bank)</strong>. You can still toggle any individual receipt pill anytime.</li>
-            <li><strong>End-of-Month Credit Card Payoff:</strong> Unpaid credit card charges count toward your monthly budget right away so you never overspend, while showing an amber <strong>💳 Card Due</strong> badge. When you pay your credit card bill, tap <strong>✓ Mark Card Paid</strong> at the top of the Categories screen to flip all card charges for that month to green <strong>Paid</strong> without double-counting them.</li>
-            <li><strong>Sub-Items &amp; Recurring Schedules:</strong> Split categories like Utilities into named sub-items (Power, Gas, Water) with Auto-Pay vs. Manual mode, Due Dates, and Monthly, Bi-Monthly, Quarterly, Semi-Annual, or Annual billing cycles.</li>
-            <li><strong>Flexible / Annual-Only Pacing:</strong> Check this option on irregular categories (like Travel or Home Maintenance) so they track strictly against the annual total without flagging individual months.</li>
+            <li><strong>Compact Category Summary Grid &amp; Jump Menus:</strong> Opened from <strong>📂 All Categories (N)</strong> on the Budget tab. Each summary pill shows <em>Mo Target</em>, <em>Month Spent</em>, <em>Month Under/Over</em>, and <em>Jan–Month Under/Over</em>. Tap any pill to open that category's card, or use the top <strong>📂 Categories ▾</strong> dropdown (and <strong>📂 Sub-Items ▾</strong> inside sub-items) to jump directly without scrolling.</li>
+            <li><strong>🧾 Add Receipt &amp; Split Receipt (On the Categories Screen):</strong> Tap <strong>🧾 + Receipt</strong> at the top of the Categories screen to log a receipt with inline math (<code>10 + 14.99 + 6.50</code>) and optional notes. Switch to <strong>✂️ Split Receipt (+ Tax)</strong> to divide one store trip across multiple categories or sub-items with automatic proportional tax and a <strong>Remainder</strong> bucket.</li>
+            <li><strong>Two-Step Category → Sub-Item Radio Picker:</strong> Tapping <strong>Category / Sub-Item</strong> opens a grouped <strong>Select Category</strong> popup showing sub-item counts like <code>(4)</code>. Categories without sub-items fill immediately; categories with sub-items open a full-width <strong>radio button</strong> list (with <strong>← Back</strong>) so tapping one fills <strong>Category → Sub-Item</strong> automatically. Tap the field again anytime to switch sub-items or categories.</li>
+            <li><strong>Saved Stores A–Z Dropdown:</strong> Underneath <strong>Store / Merchant Name</strong>, pick any saved store alphabetically from <strong>Saved Stores A–Z</strong> (or tap <strong>✎ Edit List</strong> to rename or remove entries), or type a brand-new store name above it.</li>
+            <li><strong>↩ Logging Refunds (No Minus Key Needed):</strong> Inside <strong>Single Category</strong> mode in <strong>🧾 + Receipt</strong>, enter the positive return dollar amount (e.g., <code>12.50</code>), switch from <strong>+ Charge</strong> to <strong>− Refund</strong>, pick the exact same store, category/sub-item, and payment method/credit card, and optionally add a note like <em>Returned produce</em>. It records as <code>−$12.50</code> (tagged <strong>↩ Refund</strong>) and nets against that credit card's balance automatically.</li>
+            <li><strong>Default Payment Method (Credit Card, Paid, or HSA):</strong> Inside <strong>+ Category</strong> or <strong>✏ Edit Category</strong>, choose whether new receipts default to <strong>💳 Credit Card (Unpaid)</strong>, <strong>✓ Paid (Cash/Bank)</strong>, or <strong>🏥 HSA</strong>. You can override any individual receipt anytime and keep optional notes on categories, sub-items, and receipts.</li>
+            <li><strong>Custom Credit Card List &amp; 💳 Card Summary:</strong> Assign each credit card charge to a card (editable via <strong>✎ Edit List</strong>). Tap <strong>💳 Card Summary</strong> at the top of Categories to see totals per card, switch between <strong>All Card Spend</strong> and <strong>Unpaid Only</strong>, and tap <strong>✓ Mark Card Paid</strong> when paying your bill to mark charges Paid without double-counting them. (Net-negative card refunds on a sub-item offset sibling unpaid charges cleanly.)</li>
+            <li><strong>Sub-Items, Recurring Schedules &amp; Flexible Pacing:</strong> Split categories like Utilities into named sub-items (Power, Gas, Water) with Auto-Pay vs. Manual mode, Due Dates, and Monthly, Bi-Monthly, Quarterly, Semi-Annual, Annual, or As-Needed billing cycles. Check <strong>Flexible / Annual-Only Pacing</strong> on irregular categories to track strictly against the full-year total.</li>
           </ul>
         </div>
 
         <div id="help-sec-reserve" class="help-section-card">
-          <h4>4. 🪣 Reserve Tab — Bucket of Money from Last Year &amp; Additional Savings</h4>
+          <h4>4. 🪣 Reserve Tab — Bucket of Money from Last Year, Additional Savings &amp; HSA</h4>
           <ul>
-            <li><strong>Purpose:</strong> Ideal for expenses funded from money you saved last year—such as <strong>Vacation, Christmas, Birthdays, HOA, Property Taxes, Federal Tax, or State Tax</strong>—so spending in those categories does <em>not</em> reduce your current year's income budget.</li>
-            <li><strong>How to Enable on Any Category:</strong> In <strong>Add Category</strong> or <strong>Edit Category</strong>, check <strong>Funded from Prior-Year Reserve</strong> and enter your <strong>Starting Prior-Year Reserve Balance ($)</strong>. You can also enter a <strong>Next-Year Reserve Contribution ($/yr)</strong> to set aside funds from this year's income for next year.</li>
-            <li><strong>Pulling &amp; Adjusting in the Reserve Tab:</strong> Tap <strong>🪣 Reserve</strong> in the bottom navigation bar to see your entire prior-year bucket, pull money for the active month (<strong>+ Draw</strong> / <strong>− Return</strong>), or adjust any category's starting reserve balance and next-year set-aside directly.</li>
-            <li><strong>Selective Year-End Surplus Sweep:</strong> In <strong>📊 Prior-Year Review &amp; Adjust</strong>, you can sweep a specific dollar amount of unspent year-end surplus into next year's reserve categories while keeping the rest separate for investments.</li>
-            <li><strong>Adjusting Additional Savings Balance (<code>+ Add</code> / <code>− Subtract</code>):</strong> Directly beneath <strong>Save Balance</strong>, enter an amount (supports inline math like <code>420 + 15.25</code>) and optional note (for example, <em>Credit card payoff</em>, <em>Next-month transfer in</em>, or <em>Interest earned</em>), then tap <strong>+ Add</strong> or <strong>− Subtract</strong>. These entries adjust your <strong>Starting Savings</strong> and <strong>Investment / Extra Expenses</strong> balance without touching your <strong>Budget</strong> Extra Income, category spending, or <strong>manual pulls</strong> log. Subtractions that would take the balance below <code>$0.00</code> are blocked, and every logged adjustment includes a <strong>🗑</strong> button to undo it. Use <strong>Save Balance</strong> above whenever you want to overwrite the balance directly.</li>
+            <li><strong>Purpose:</strong> Ideal for expenses funded from money saved last year—such as <strong>Vacation, Christmas, Birthdays, HOA, Property Taxes, Federal Tax, or State Tax</strong>—so spending in those categories does <em>not</em> reduce your current year's income budget.</li>
+            <li><strong>How to Enable &amp; View Reserve Categories:</strong> In <strong>Add Category</strong> or <strong>Edit Category</strong>, check <strong>Funded from Prior-Year Reserve</strong> and enter your <strong>Starting Prior-Year Reserve Balance ($)</strong> (plus optional <strong>Next-Year Reserve Contribution ($/yr)</strong>). On the <strong>🪣 Reserve</strong> tab, tap <strong>📂 View Reserve Categories (N)</strong> to inspect, pull (<strong>+ Draw</strong> / <strong>− Return</strong>), or adjust each category's reserve balance.</li>
+            <li><strong>Selective Year-End Surplus Sweep:</strong> In <strong>📊 Prior-Year Review &amp; Adjust</strong>, sweep a specific dollar amount of unspent year-end surplus into next year's reserve categories while keeping the rest free for investing.</li>
+            <li><strong>4-Tile Additional Savings Overview &amp; Pool Override:</strong> Tracks <strong>Starting Savings</strong>, <strong>Pulled YTD</strong> (next-year reserve set-aside), <strong>Last-Year Reserve Pool</strong> (automatic or set manually with <strong>Save Pool</strong> / <strong>Auto</strong> reset), and <strong>Investment / Extra Expenses</strong> (free for the year after manual pulls). Use the <strong>Pulled by Category</strong> chips to filter the pull log below.</li>
+            <li><strong>Adjusting Additional Savings Balance (<code>+ Add</code> / <code>− Subtract</code>):</strong> Directly beneath <strong>Save Balance</strong>, enter an amount (inline math supported like <code>420 + 15.25</code>) and optional note (e.g., <em>Credit card payoff</em>, <em>Next-month transfer in</em>, <em>Interest earned</em>), then tap <strong>+ Add</strong> or <strong>− Subtract</strong>. These entries adjust your <strong>Starting Savings</strong> and <strong>Investment / Extra Expenses</strong> balance without touching <strong>Budget</strong> Extra Income, category spending, or the <strong>manual pulls</strong> log. Subtractions below <code>$0.00</code> are blocked, and every logged adjustment has a <strong>🗑</strong> button to undo it. Use <strong>Save Balance</strong> above whenever you want to overwrite the balance directly.</li>
+            <li><strong>🏥 HSA Account Panel:</strong> Tracks your separate Health Savings Account starting balance (<strong>Save HSA</strong>), YTD/monthly HSA spending, and balance left. Any medical receipt marked <strong>🏥 HSA</strong> deducts from this bucket automatically and stays excluded from living budget totals.</li>
             <li><strong>What <code>[UNCOVERED $X.XX]</code> Means:</strong> This tag does <em>not</em> mean a bill is unpaid or missing a payment—it means recorded spending from January through your Active Month (whether marked <strong>✓ Paid</strong> or <strong>💳 Credit Card (Unpaid)</strong>) has exceeded that category's Annual Allocation or Starting Prior-Year Reserve. Marking a bill as Paid will not clear it; to clear it, cover the shortfall from Additional Savings, raise the category's limit, or edit/remove a receipt. (<strong><code>[ABOVE PACE]</code></strong> simply means a regular category is spending ahead of its monthly roll-forward pace while staying inside its full-year total.)</li>
           </ul>
 
@@ -1842,25 +1926,27 @@
         <div id="help-sec-loans" class="help-section-card">
           <h4>5. 💳 Loans &amp; 0% Promotional Financing Tab</h4>
           <ul>
-            <li><strong>Separate Installment Tracking:</strong> Keep 0% promotional appliance plans or fixed-APR loans separate from everyday spending, with automatic Principal &amp; Interest breakdowns and countdown alerts before a 0% promo deadline expires.</li>
-            <li><strong>What-If Pre-Calculator:</strong> Test any loan amount, APR, and month term to preview monthly payment, total interest, and total cost before adding it to your budget.</li>
+            <li><strong>Separate Installment Tracking:</strong> Tap <strong>+ Add Loan</strong> to create 0% promotional appliance plans or fixed-APR loans. Loan cards live on the <strong>💳 Loans / 0%</strong> tab (kept out of <strong>All Categories</strong>) with automatic Principal &amp; Interest breakdowns and countdown alerts before a 0% promo deadline expires.</li>
+            <li><strong>Logging Payments &amp; Budget Sync:</strong> Log monthly payments directly on the loan card via <strong>📅 Bill / Paid → ✓ Mark Paid</strong> or the payment input box (<strong>+ Pay</strong> / <strong>− Sub</strong>). Payments automatically factor into overall annual budget totals and clear the quiet <strong>💳 Loan due</strong> reminder on the 12-month Budget grid.</li>
+            <li><strong>What-If Pre-Calculator:</strong> Test any loan amount, APR, and month term to preview monthly payment, total interest, and total cost before adding it to the Loans tab.</li>
           </ul>
         </div>
 
         <div id="help-sec-charts-ira" class="help-section-card">
           <h4>6. 📈 Charts &amp; 🏦 IRA / Cash Flow Tabs</h4>
           <ul>
-            <li><strong>Charts Tab:</strong> View Monthly Budget vs. Actual bars, your Cumulative YTD Burn Curve, and Top Category Consumption bars.</li>
-            <li><strong>IRA / Cash Tab:</strong> Record monthly IRA distributions (Gross, Tax Withholding %, and Net Deposit) and compare net cash inflow directly against monthly expenses.</li>
+            <li><strong>Charts Tab:</strong> View Monthly Budget vs. Actual bars, your Cumulative YTD Burn Curve, and Top Category Consumption bars, or tap <strong>⚖️ Compare Years</strong>.</li>
+            <li><strong>IRA / Cash Tab:</strong> Record monthly IRA distributions (Gross, Tax Withholding %, and Net Deposit) and compare net cash inflow directly against monthly expenses (with optional auto-sync to Budget Extra Income).</li>
           </ul>
         </div>
 
         <div id="help-sec-import-sync" class="help-section-card">
-          <h4>7. Excel Import / Export &amp; Syncing Between Android &amp; iPad</h4>
+          <h4>7. Excel Import / Export, Diagnostics &amp; Device Sync</h4>
           <ul>
-            <li><strong>Multi-Tab Excel (.xlsx) Import:</strong> In <strong>⚙️ Settings → Offline Excel / CSV Import</strong>, choose your unencrypted <code>.xlsx</code> workbook. Import one year tab at a time (committed tabs show a <code>✓</code> checkmark), then tap <strong>✓ Done / Clear Preview</strong> when finished.</li>
+            <li><strong>🔍 Diagnostics (Excel Reconciliation):</strong> In <strong>⚙️ Settings</strong>, the Diagnostics card stays collapsed to a single slim bar when turned <strong>OFF</strong>. Flip it <strong>ON</strong> to view every category and sub-item (with tap-to-expand individual receipts), automatic sync/duplicate/hidden-parent/negative checks (including one-tap <strong>🛠 Fix Parent Roll-Ups</strong>), Budget-tab tie-out totals, <strong>Mismatches only</strong> and search filters, <strong>📋 Copy for Excel</strong> (with separate <code>Leaf Amount</code> and <code>Parent Roll-Up</code> columns to prevent double-counting), and a read-only <strong>App &amp; Face ID</strong> status card. Flipping it <strong>OFF</strong> or locking the vault collapses and clears it immediately.</li>
+            <li><strong>Multi-Tab Excel (.xlsx) Import:</strong> In <strong>⚙️ Settings → Offline Excel / CSV Import</strong>, choose your unencrypted <code>.xlsx</code> workbook. Import one year tab at a time (committed tabs show a <code>✓</code> checkmark), then tap <strong>✓ Done / Clear Preview</strong> when finished. <em>Tip:</em> If merge-mode updates an existing sub-item that already has logged receipts, check Diagnostics afterward to confirm receipts match the stored total.</li>
             <li><strong>Syncing Between Phone &amp; iPad:</strong> Because Budget Master has no cloud server, transfer updates between devices by tapping <strong>🔐 Export Encrypted .vault.json</strong> in Settings on one device, saving it to Google Drive, and tapping <strong>⬆ Restore .vault.json</strong> in Settings on your other device.</li>
-            <li><strong>App Updates:</strong> When a new version is published to GitHub Pages, tap <strong>Update Now</strong> on the top banner (or check via <strong>⚙️ Settings → Check for Updates</strong>) for a one-tap update without losing your vault data.</li>
+            <li><strong>App Updates:</strong> When a new version is published to GitHub Pages, tap <strong>Update Now</strong> on the top banner, or open <strong>⚙️ Settings → Check for Updates</strong>—the button shows <strong>Checking...</strong> (and <strong>Downloading update...</strong> while installing) before confirming whether an update is ready or you are up to date, without losing your vault data.</li>
           </ul>
         </div>
       </div>
@@ -1928,9 +2014,16 @@
           </button>
         </div>
         <div class="form-field" style="margin-bottom:6px;">
-          <label for="grSingleAmountInput">Amount ($) — supports inline math (e.g. <code>10 + 14.99 + 6.50</code>)</label>
+          <div class="gr-amount-label-row">
+            <label for="grSingleAmountInput" style="margin-bottom:0;">Amount ($) — inline math supported</label>
+            <div class="gr-sign-toggle" id="grSingleSignGroup" role="group" aria-label="Receipt entry type">
+              <input id="grSingleSignInput" type="hidden" value="charge">
+              <button type="button" id="btnGrSignCharge" class="gr-sign-btn active-charge" data-set-grsign="charge">+ Charge</button>
+              <button type="button" id="btnGrSignRefund" class="gr-sign-btn" data-set-grsign="refund">− Refund</button>
+            </div>
+          </div>
           <div class="entry-input-wrap">
-            <span class="entry-prefix">$</span>
+            <span class="entry-prefix" id="grSingleAmtPrefix">$</span>
             <input id="grSingleAmountInput" class="num" type="text" inputmode="decimal" placeholder="0.00 or 15 + 12.99">
           </div>
           <div id="grSingleMathPreview" class="math-live-preview num"></div>
@@ -2085,8 +2178,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=73"></script>
-  <script src="./xlsx-engine.js?v=73"></script>
-  <script src="./app.js?v=73"></script>
+  <script src="./crypto-storage.js?v=74"></script>
+  <script src="./xlsx-engine.js?v=74"></script>
+  <script src="./app.js?v=74"></script>
 </body>
 </html>
