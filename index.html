@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="78">
+<html lang="en" data-app-version="79">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="78">
+  <meta id="appBuildId" name="app-build-id" content="79">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=78">
+  <link rel="stylesheet" href="./styles.css?v=79">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v78 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v79 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -654,8 +654,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v78</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">78</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v79</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">79</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1850,7 +1850,7 @@
           <h4>3. Categories, Sub-Items, Refunds &amp; Credit Card Receipts</h4>
           <ul>
             <li><strong>Compact Category Summary Grid &amp; Jump Menus:</strong> Opened from <strong>📂 All Categories (N)</strong> on the Budget tab. Each summary pill shows <em>Mo Target</em>, <em>Month Spent</em>, <em>Month Under/Over</em>, and <em>Jan–Month Under/Over</em>. Tap any pill to open that category's card, or use the top <strong>📂 Categories ▾</strong> dropdown (and <strong>📂 Sub-Items ▾</strong> inside sub-items) to jump directly without scrolling.</li>
-            <li><strong>🧾 Add Receipt &amp; Split Receipt (On the Categories Screen):</strong> Tap <strong>🧾 + Receipt</strong> at the top of the Categories screen to log a receipt with inline math (<code>10 + 14.99 + 6.50</code>) and optional notes. Switch to <strong>✂️ Split Receipt (+ Tax)</strong> to divide one store trip across multiple categories or sub-items with automatic proportional tax and a <strong>Remainder</strong> bucket.</li>
+            <li><strong>🧾 Add, Split &amp; Edit Receipts:</strong> Tap <strong>🧾 + Receipt</strong> at the top of the Categories screen to log a receipt with inline math (<code>10 + 14.99 + 6.50</code>), a <strong>Month</strong> dropdown, and optional notes. Switch to <strong>✂️ Split Receipt (+ Tax)</strong> to divide one store trip across multiple categories or sub-items with automatic proportional tax and a <strong>Remainder</strong> bucket. To fix any existing receipt, tap its <strong>✎ Edit</strong> button inside a category's <strong>Receipts</strong> list, <strong>💳 Card Summary</strong>, or <strong>📅 Bill / Paid</strong> to open the full <strong>Edit Receipt</strong> window—where you can move it to a different <strong>Category / Sub-Item</strong> or <strong>Month</strong>, switch <strong>+ Charge / − Refund</strong>, change the store, note, payment method, or <strong>Credit Card</strong>, or <strong>🗑 Delete</strong> it without starting over.</li>
             <li><strong>Two-Step Category → Sub-Item Radio Picker:</strong> Tapping <strong>Category / Sub-Item</strong> opens a grouped <strong>Select Category</strong> popup showing sub-item counts like <code>(4)</code>. Categories without sub-items fill immediately; categories with sub-items open a full-width <strong>radio button</strong> list (with <strong>← Back</strong>) so tapping one fills <strong>Category → Sub-Item</strong> automatically. Tap the field again anytime to switch sub-items or categories.</li>
             <li><strong>Saved Stores A–Z Dropdown:</strong> Tap <strong>Store / Merchant Name</strong> to type a brand-new store directly with the keyboard (no full-screen autocomplete popup), or pick any saved store alphabetically from <strong>Saved Stores A–Z</strong> underneath to fill the field automatically (use <strong>✎ Edit List</strong> to rename or remove entries).</li>
             <li><strong>↩ Logging Refunds (No Minus Key Needed):</strong> Inside <strong>Single Category</strong> mode in <strong>🧾 + Receipt</strong>, enter the positive return dollar amount (e.g., <code>12.50</code>), switch from <strong>+ Charge</strong> to <strong>− Refund</strong>, pick the exact same store, category/sub-item, and payment method/credit card, and optionally add a note like <em>Returned produce</em>. It records as <code>−$12.50</code> (tagged <strong>↩ Refund</strong>) and nets against that credit card's balance automatically.</li>
@@ -1965,9 +1965,15 @@
       </div>
 
       <!-- Mode Switch: Single Receipt vs Split Receipt -->
-      <div class="receipt-mode-switch" role="group" aria-label="Receipt entry mode">
+      <div id="grModeSwitch" class="receipt-mode-switch" role="group" aria-label="Receipt entry mode">
         <button type="button" id="btnReceiptModeSingle" class="receipt-mode-btn active" data-receipt-mode="single">🧾 Single Category</button>
         <button type="button" id="btnReceiptModeSplit" class="receipt-mode-btn" data-receipt-mode="split">✂️ Split Receipt (+ Tax)</button>
+      </div>
+
+      <!-- Shared Receipt Month Dropdown -->
+      <div id="grMonthFieldWrap" class="gr-month-row">
+        <label for="grMonthSelect" id="grMonthLabel">Month</label>
+        <select id="grMonthSelect" aria-label="Receipt month"></select>
       </div>
 
       <!-- Shared Store Name + Global Recent Store Chips & Edit List -->
@@ -1993,8 +1999,7 @@
       <div id="grCardPickerWrap" class="card-picker-box">
         <div class="form-field" style="margin-bottom:6px;">
           <label for="grCardInput">Which Credit Card?</label>
-          <input id="grCardInput" type="text" list="globalCardDatalist" placeholder="Select a card below or type a new card name">
-          <datalist id="globalCardDatalist"></datalist>
+          <input id="grCardInput" type="text" autocomplete="off" autocapitalize="words" placeholder="Select a card below or type a new card name">
         </div>
         <div id="grCardChipsWrap"></div>
       </div>
@@ -2081,6 +2086,7 @@
       </div>
 
       <div class="btn-row" style="margin-top:14px;">
+        <button id="btnDeleteGlobalReceipt" class="btn btn-danger" type="button" style="display:none;">🗑 Delete</button>
         <button id="btnCancelGlobalReceipt" class="btn btn-outline" type="button">Cancel</button>
         <button id="btnSaveGlobalReceipt" class="btn btn-primary" type="button" style="margin-left:auto;">✓ Save Receipt</button>
       </div>
@@ -2173,8 +2179,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=78"></script>
-  <script src="./xlsx-engine.js?v=78"></script>
-  <script src="./app.js?v=78"></script>
+  <script src="./crypto-storage.js?v=79"></script>
+  <script src="./xlsx-engine.js?v=79"></script>
+  <script src="./app.js?v=79"></script>
 </body>
 </html>

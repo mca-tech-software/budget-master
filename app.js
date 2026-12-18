@@ -1,5 +1,5 @@
 /**
- * Budget Master v78 — Main Application Controller
+ * Budget Master v79 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '78';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '79';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -59,6 +59,7 @@
   let ccSummaryFilter = 'all'; // 'all' | 'unpaid'
   let globalReceiptMode = 'single'; // 'single' | 'split'
   let globalSingleSign = 'charge'; // 'charge' | 'refund'
+  let editingReceiptContext = null; // { origCatId, origSubId, origMonthKey, origEntryId, origPayType, origCardName, origWasCard, returnToCardSummary, returnToEntriesCatId }
   let globalSplitLines = [];
   let globalSingleTargetVal = '';
   let globalSplitRemTargetVal = '';
@@ -652,7 +653,7 @@
             </div>
             <div class="cc-sum-item-right num">
               <span>${formatCents(it.amountCents)}</span>
-              <span class="receipt-dd-edit-ic">✎</span>
+              <span class="receipt-dd-edit-btn">✎ Edit</span>
             </div>
           </button>`;
       }).join('');
@@ -2402,6 +2403,7 @@
     ccSummaryFilter = 'all';
     if ($('ccSummaryCardsList')) $('ccSummaryCardsList').innerHTML = '';
     globalSplitLines = [];
+    editingReceiptContext = null;
     selectedCategoryDetailId = null;
     showMainMonthDetails = false;
     openReceiptsMenuCatId = null;
@@ -4481,7 +4483,7 @@
                 </div>
                 <div class="receipt-dd-right num">
                   <span>${formatCents(entAmt)}</span>
-                  <span class="receipt-dd-edit-ic">✎</span>
+                  <span class="receipt-dd-edit-btn">✎ Edit</span>
                 </div>
               </button>`;
           }).join('');
@@ -4696,7 +4698,7 @@
       globalSingleTargetVal = targetVal;
       syncGlobalSingleTargetButton();
       const res = resolveReceiptTarget(globalSingleTargetVal);
-      if (res && res.cat) {
+      if (!editingReceiptContext && res && res.cat) {
         setGlobalReceiptPayTypeUI(getCategoryDefaultPayType(res.cat));
       }
     } else if (ctx.kind === 'rem') {
@@ -4852,10 +4854,6 @@
 
   function renderGlobalCreditCardsUI() {
     const cards = getCreditCardList();
-    const dl = $('globalCardDatalist');
-    if (dl) {
-      dl.innerHTML = cards.map((c) => `<option value="${escapeHtml(c)}"></option>`).join('');
-    }
     const wrap = $('grCardChipsWrap');
     if (!wrap) return;
     const curVal = ($('grCardInput') ? $('grCardInput').value : '').trim().toLowerCase();
@@ -4903,7 +4901,9 @@
     $('btnReceiptModeSplit').classList.toggle('active', globalReceiptMode === 'split');
     $('grSinglePanel').style.display = globalReceiptMode === 'single' ? 'block' : 'none';
     $('grSplitPanel').style.display = globalReceiptMode === 'split' ? 'block' : 'none';
-    $('btnSaveGlobalReceipt').textContent = globalReceiptMode === 'split' ? '✓ Save Split Receipt' : (globalSingleSign === 'refund' ? '↩ Save Refund' : '✓ Save Receipt');
+    $('btnSaveGlobalReceipt').textContent = editingReceiptContext
+      ? '✓ Save Changes'
+      : (globalReceiptMode === 'split' ? '✓ Save Split Receipt' : (globalSingleSign === 'refund' ? '↩ Save Refund' : '✓ Save Receipt'));
     if (globalReceiptMode === 'split') {
       if (globalSplitLines.length === 0) {
         globalSplitLines.push({
@@ -4933,7 +4933,9 @@
     if (pfx) pfx.textContent = isRef ? '−$' : '$';
     const saveBtn = $('btnSaveGlobalReceipt');
     if (saveBtn && globalReceiptMode === 'single') {
-      saveBtn.textContent = isRef ? '↩ Save Refund' : '✓ Save Receipt';
+      saveBtn.textContent = editingReceiptContext
+        ? '✓ Save Changes'
+        : (isRef ? '↩ Save Refund' : '✓ Save Receipt');
     }
     updateSingleReceiptMathPreview();
   }
@@ -5170,6 +5172,102 @@
     }
   }
 
+  function populateGrMonthSelect(selectedMonthKey) {
+    const sel = $('grMonthSelect');
+    const lbl = $('grMonthLabel');
+    if (lbl) lbl.textContent = `Month (${activeYear})`;
+    if (!sel) return;
+    const validMo = MONTHS.includes(selectedMonthKey) ? selectedMonthKey : activeMonth;
+    sel.innerHTML = MONTHS.map((mk, i) => `<option value="${mk}"${mk === validMo ? ' selected' : ''}>${MONTH_NAMES[i]}</option>`).join('');
+    sel.value = validMo;
+  }
+
+  function updateGlobalReceiptHeaderText() {
+    const sel = $('grMonthSelect');
+    const chosenMo = (sel && MONTHS.includes(sel.value)) ? sel.value : activeMonth;
+    const chosenName = MONTH_NAMES[Math.max(0, MONTHS.indexOf(chosenMo))] || chosenMo;
+    if (editingReceiptContext) {
+      const origMo = editingReceiptContext.origMonthKey;
+      const origName = MONTH_NAMES[Math.max(0, MONTHS.indexOf(origMo))] || origMo;
+      $('globalReceiptTitle').textContent = `✎ Edit Receipt — ${chosenName} ${activeYear}`;
+      $('globalReceiptMonthHint').textContent = origMo !== chosenMo
+        ? `Moves this receipt from ${origName} to ${chosenName} ${activeYear}. Change category, sub-item, card, or amount anytime.`
+        : `Editing ${origName} ${activeYear} receipt. Change category, sub-item, month, card, refund status, or amount anytime.`;
+    } else {
+      $('globalReceiptTitle').textContent = `🧾 Add Receipt — ${chosenName} ${activeYear}`;
+      $('globalReceiptMonthHint').textContent = `Logs into ${chosenName} ${activeYear}. Enter exact cents or inline math (e.g. 10 + 14.99 + 6.50).`;
+    }
+  }
+
+  function openEditReceiptModal(catId, subId, monthKey, entId, opts = {}) {
+    try {
+      const yearObj = ensureYearObj(activeYear);
+      const cat = (yearObj.categories || []).find((c) => c.id === catId);
+      if (!cat) {
+        showToast('Category not found for this receipt.');
+        return;
+      }
+      if (isLoanCategory(cat)) {
+        openEntriesModal(cat.id);
+        return;
+      }
+      const cleanSubId = String(subId || '').trim();
+      const sub = cleanSubId ? getCategorySubItems(cat).find((s) => s.id === cleanSubId) : null;
+      const targetMonth = MONTHS.includes(monthKey) ? monthKey : activeMonth;
+      const entries = sub ? getSubItemMonthEntries(sub, targetMonth) : getMonthEntries(cat, targetMonth);
+      const ent = entries.find((x) => x.id === entId);
+      if (!ent) {
+        showToast('Receipt entry could not be found.');
+        return;
+      }
+
+      const entPayType = normalizeEntryPayType(ent.payType);
+      const entCardName = String(ent.cardName || '').trim();
+      editingReceiptContext = {
+        origCatId: cat.id,
+        origSubId: sub ? sub.id : '',
+        origMonthKey: targetMonth,
+        origEntryId: ent.id,
+        origPayType: entPayType,
+        origCardName: entCardName,
+        origWasCard: Boolean(ent.wasCard),
+        returnToCardSummary: Boolean(opts.returnToCardSummary),
+        returnToEntriesCatId: opts.returnToEntriesCatId || null
+      };
+
+      const modeSwitch = $('grModeSwitch');
+      if (modeSwitch) modeSwitch.style.display = 'none';
+      const delBtn = $('btnDeleteGlobalReceipt');
+      if (delBtn) delBtn.style.display = 'inline-flex';
+
+      populateGrMonthSelect(targetMonth);
+      globalSingleTargetVal = sub ? `${cat.id}::${sub.id}` : cat.id;
+      syncGlobalSingleTargetButton();
+
+      $('grStoreInput').value = ent.label || '';
+      if ($('grNoteInput')) $('grNoteInput').value = ent.note || '';
+      if ($('grCardInput')) $('grCardInput').value = entCardName;
+      setGlobalReceiptPayTypeUI(entPayType);
+
+      managingGlobalStores = false;
+      managingGlobalCards = false;
+      renderGlobalRecentStoresUI();
+      renderGlobalCreditCardsUI();
+
+      const entAmt = ent.amountCents || 0;
+      const isNeg = entAmt < 0;
+      $('grSingleAmountInput').value = (Math.abs(entAmt) / 100).toFixed(2);
+      setGlobalSingleSignUI(isNeg ? 'refund' : 'charge');
+      setGlobalReceiptMode('single');
+      updateGlobalReceiptHeaderText();
+
+      $('modalGlobalReceipt').classList.add('open');
+    } catch (err) {
+      console.error('openEditReceiptModal error:', err);
+      showToast('Could not open Edit Receipt window: ' + (err && err.message ? err.message : 'unexpected error'));
+    }
+  }
+
   function openGlobalReceiptModal(preferredCatId = null) {
     try {
     const yearObj = ensureYearObj(activeYear);
@@ -5179,10 +5277,14 @@
       return;
     }
 
-    const mIdx = MONTHS.indexOf(activeMonth);
-    const mName = MONTH_NAMES[mIdx] || activeMonth;
-    $('globalReceiptTitle').textContent = `🧾 Add Receipt — ${mName} ${activeYear}`;
-    $('globalReceiptMonthHint').textContent = `Logs into ${mName} ${activeYear}. Enter exact cents or inline math (e.g. 10 + 14.99 + 6.50).`;
+    editingReceiptContext = null;
+    const modeSwitch = $('grModeSwitch');
+    if (modeSwitch) modeSwitch.style.display = 'grid';
+    const delBtn = $('btnDeleteGlobalReceipt');
+    if (delBtn) delBtn.style.display = 'none';
+
+    populateGrMonthSelect(activeMonth);
+    updateGlobalReceiptHeaderText();
 
     const preTarget = getFirstReceiptTargetValue(preferredCatId || selectedCategoryDetailId);
     globalSingleTargetVal = preTarget;
@@ -7028,15 +7130,20 @@
         const amtCents = ent.amountCents || 0;
         const valStr = (amtCents / 100).toFixed(2);
         const signClass = amtCents < 0 ? 'is-neg' : 'is-pos';
+        const canFullEdit = !isLoanCategory(cat);
+        const editBtnHtml = canFullEdit
+          ? `<button type="button" class="subitem-edit-btn" data-ent-edit="${ent.id}" title="Edit full receipt details (category, sub-item, month, card, refund)">✎</button>`
+          : '';
         return `
           <div class="entry-log-row">
-            <div class="entry-log-top">
+            <div class="entry-log-top${canFullEdit ? ' has-edit' : ''}">
               <span class="entry-idx-badge num">#${idx + 1}</span>
               <input type="text" class="entry-label-input" data-ent-label="${ent.id}" value="${escapeHtml(ent.label || '')}" placeholder="Store / note (optional)" aria-label="Entry ${idx + 1} note">
               <div class="subitem-amt-wrap">
                 <span class="entry-prefix" style="left:8px;">$</span>
                 <input type="text" class="entry-amt-input num ${signClass}" inputmode="decimal" data-ent-amt="${ent.id}" value="${escapeHtml(valStr)}" aria-label="Entry ${idx + 1} amount">
               </div>
+              ${editBtnHtml}
               <button type="button" class="subitem-del-btn" data-ent-del="${ent.id}" title="Delete this entry">🗑</button>
             </div>
           </div>`;
@@ -9125,17 +9232,34 @@
     if (btnGrMain) btnGrMain.addEventListener('click', () => openGlobalReceiptModal(null));
     $('btnOpenGlobalReceiptCats').addEventListener('click', () => openGlobalReceiptModal(selectedCategoryDetailId));
 
-    const closeGlobalReceipt = () => {
+    const closeGlobalReceipt = (reopenCaller = true) => {
+      const prevEdit = editingReceiptContext;
+      editingReceiptContext = null;
       closeReceiptTargetPicker();
       managingGlobalStores = false;
       managingGlobalCards = false;
       $('modalGlobalReceipt').classList.remove('open');
+      if (reopenCaller && prevEdit) {
+        if (prevEdit.returnToCardSummary) {
+          renderCreditCardSummaryModal();
+          $('modalCreditCardSummary').classList.add('open');
+        } else if (prevEdit.returnToEntriesCatId) {
+          const callerCat = ensureYearObj(activeYear).categories.find((c) => c.id === prevEdit.returnToEntriesCatId);
+          if (callerCat) {
+            renderEntriesModal(callerCat);
+            $('modalMonthEntries').classList.add('open');
+          }
+        }
+      }
     };
-    $('btnCloseGlobalReceiptTop').addEventListener('click', closeGlobalReceipt);
-    $('btnCancelGlobalReceipt').addEventListener('click', closeGlobalReceipt);
+    $('btnCloseGlobalReceiptTop').addEventListener('click', () => closeGlobalReceipt(true));
+    $('btnCancelGlobalReceipt').addEventListener('click', () => closeGlobalReceipt(true));
     $('modalGlobalReceipt').addEventListener('click', (e) => {
-      if (e.target === $('modalGlobalReceipt')) closeGlobalReceipt();
+      if (e.target === $('modalGlobalReceipt')) closeGlobalReceipt(true);
     });
+    if ($('grMonthSelect')) {
+      $('grMonthSelect').addEventListener('change', updateGlobalReceiptHeaderText);
+    }
 
     $('btnReceiptModeSingle').addEventListener('click', () => setGlobalReceiptMode('single'));
     $('btnReceiptModeSplit').addEventListener('click', () => setGlobalReceiptMode('split'));
@@ -9390,11 +9514,152 @@
       updateSplitReceiptCalculations();
     });
 
+    if ($('btnDeleteGlobalReceipt')) {
+      $('btnDeleteGlobalReceipt').addEventListener('click', async () => {
+        if (!editingReceiptContext) return;
+        const { origCatId, origSubId, origMonthKey, origEntryId } = editingReceiptContext;
+        const yearObj = ensureYearObj(activeYear);
+        const origCat = (yearObj.categories || []).find((c) => c.id === origCatId);
+        if (!origCat) {
+          closeGlobalReceipt(true);
+          return;
+        }
+        const origSub = origSubId ? getCategorySubItems(origCat).find((s) => s.id === origSubId) : null;
+        const origEntries = origSub ? getSubItemMonthEntries(origSub, origMonthKey) : getMonthEntries(origCat, origMonthKey);
+        const ent = origEntries.find((x) => x.id === origEntryId);
+        if (!ent) {
+          closeGlobalReceipt(true);
+          return;
+        }
+        const desc = (ent.label || '').trim() || 'this receipt';
+        if (!confirm(`Delete "${desc}" (${formatCents(ent.amountCents || 0)}) from ${MONTH_NAMES[Math.max(0, MONTHS.indexOf(origMonthKey))]}?`)) return;
+        if (origSub) {
+          origSub.monthlyEntries[origMonthKey] = origEntries.filter((x) => x.id !== origEntryId);
+          syncSubItemFromEntries(origSub, origMonthKey);
+          syncCategoryFromSubItems(origCat);
+        } else {
+          origCat.monthlyEntries[origMonthKey] = origEntries.filter((x) => x.id !== origEntryId);
+          if (getCategorySubItems(origCat).length > 0) syncCategoryFromSubItems(origCat);
+          else syncCategoryFromEntries(origCat, origMonthKey);
+        }
+        await persistState();
+        renderAll();
+        closeGlobalReceipt(true);
+        showToast('Receipt deleted');
+      });
+    }
+
     $('btnSaveGlobalReceipt').addEventListener('click', async () => {
       const storeLabel = ($('grStoreInput').value || '').trim();
       const receiptNote = ($('grNoteInput') ? $('grNoteInput').value : '').trim();
       const payType = normalizeEntryPayType($('grPayTypeInput').value);
       const cardName = payType === 'card' ? ($('grCardInput') ? $('grCardInput').value.trim() : '') : '';
+      const targetMonthKey = ($('grMonthSelect') && MONTHS.includes($('grMonthSelect').value))
+        ? $('grMonthSelect').value
+        : activeMonth;
+      const targetMoShort = MONTH_SHORT[Math.max(0, MONTHS.indexOf(targetMonthKey))] || targetMonthKey;
+
+      if (editingReceiptContext) {
+        const target = resolveReceiptTarget(globalSingleTargetVal);
+        if (!target) {
+          showToast('Select a category or sub-item.');
+          return;
+        }
+        const parsed = parseMathExpressionToCents($('grSingleAmountInput').value);
+        if (parsed.error || parsed.cents === null || parsed.cents === 0) {
+          showToast(parsed.error || 'Enter a non-zero receipt amount.');
+          $('grSingleAmountInput').focus();
+          return;
+        }
+        const finalCents = globalSingleSign === 'refund' ? -Math.abs(parsed.cents) : parsed.cents;
+        const { origCatId, origSubId, origMonthKey, origEntryId } = editingReceiptContext;
+        const yearObj = ensureYearObj(activeYear);
+        const origCat = (yearObj.categories || []).find((c) => c.id === origCatId);
+        if (!origCat) {
+          showToast('Original category no longer exists.');
+          closeGlobalReceipt(true);
+          return;
+        }
+        const origSub = origSubId ? getCategorySubItems(origCat).find((s) => s.id === origSubId) : null;
+        const origEntries = origSub ? getSubItemMonthEntries(origSub, origMonthKey) : getMonthEntries(origCat, origMonthKey);
+        const ent = origEntries.find((x) => x.id === origEntryId);
+        if (!ent) {
+          showToast('Original receipt could not be found.');
+          closeGlobalReceipt(true);
+          return;
+        }
+
+        if (storeLabel) rememberGlobalStore(storeLabel);
+        if (cardName) rememberCreditCard(cardName);
+
+        ent.label = storeLabel;
+        ent.note = receiptNote;
+        ent.amountCents = finalCents;
+        ent.payType = payType;
+        if (payType === 'card') {
+          ent.wasCard = true;
+          ent.cardName = cardName;
+        } else if (payType === 'hsa') {
+          ent.wasCard = false;
+          ent.cardName = '';
+        }
+
+        const targetSubId = target.sub ? target.sub.id : '';
+        const sameLocation = (origCat.id === target.cat.id) && (origSubId === targetSubId) && (origMonthKey === targetMonthKey);
+
+        if (sameLocation) {
+          if (origSub) {
+            syncSubItemFromEntries(origSub, origMonthKey);
+            syncCategoryFromSubItems(origCat);
+          } else if (getCategorySubItems(origCat).length > 0) {
+            syncCategoryFromSubItems(origCat);
+          } else {
+            syncCategoryFromEntries(origCat, origMonthKey);
+          }
+        } else {
+          // Remove from original location and re-sync origin
+          if (origSub) {
+            origSub.monthlyEntries[origMonthKey] = origEntries.filter((x) => x.id !== origEntryId);
+            syncSubItemFromEntries(origSub, origMonthKey);
+            syncCategoryFromSubItems(origCat);
+          } else {
+            origCat.monthlyEntries[origMonthKey] = origEntries.filter((x) => x.id !== origEntryId);
+            if (getCategorySubItems(origCat).length > 0) syncCategoryFromSubItems(origCat);
+            else syncCategoryFromEntries(origCat, origMonthKey);
+          }
+
+          // Add to destination location (preserving any legacy non-entry balance!)
+          if (target.sub) {
+            if (!target.sub.monthlyActualsCents) target.sub.monthlyActualsCents = createEmptyMonthMap();
+            const destEntries = getSubItemMonthEntries(target.sub, targetMonthKey);
+            const destVal = target.sub.monthlyActualsCents[targetMonthKey];
+            if (destEntries.length === 0 && destVal !== null && destVal !== undefined && destVal !== 0) {
+              destEntries.push({ id: uid('ent'), amountCents: destVal, label: 'Prior Balance', payType: 'paid' });
+            }
+            destEntries.push(ent);
+            syncSubItemFromEntries(target.sub, targetMonthKey);
+            syncCategoryFromSubItems(target.cat);
+          } else {
+            if (!target.cat.monthlyActualsCents) target.cat.monthlyActualsCents = createEmptyMonthMap();
+            const destEntries = getMonthEntries(target.cat, targetMonthKey);
+            const destVal = target.cat.monthlyActualsCents[targetMonthKey];
+            if (destEntries.length === 0 && destVal !== null && destVal !== undefined && destVal !== 0) {
+              destEntries.push({ id: uid('ent'), amountCents: destVal, label: 'Prior Balance', payType: 'paid' });
+            }
+            destEntries.push(ent);
+            syncCategoryFromEntries(target.cat, targetMonthKey);
+          }
+        }
+
+        const moNote = origMonthKey !== targetMonthKey ? ` (${targetMoShort})` : '';
+        await persistState();
+        renderAll();
+        closeGlobalReceipt(true);
+        showToast(sameLocation
+          ? `Updated receipt (${formatCents(finalCents)})`
+          : `Moved receipt to ${target.label}${moNote}`);
+        return;
+      }
 
       if (globalReceiptMode === 'single') {
         const target = resolveReceiptTarget(globalSingleTargetVal);
@@ -9412,14 +9677,14 @@
         if (storeLabel) rememberGlobalStore(storeLabel);
         if (cardName) rememberCreditCard(cardName);
         if (target.sub) {
-          applyDeltaToSubItemMonth(target.cat, target.sub, activeMonth, finalCents, storeLabel, payType, cardName, receiptNote);
+          applyDeltaToSubItemMonth(target.cat, target.sub, targetMonthKey, finalCents, storeLabel, payType, cardName, receiptNote);
         } else {
-          applyDeltaToCategoryMonth(target.cat, activeMonth, finalCents, storeLabel, payType, cardName, receiptNote);
+          applyDeltaToCategoryMonth(target.cat, targetMonthKey, finalCents, storeLabel, payType, cardName, receiptNote);
         }
         await persistState();
-        closeGlobalReceipt();
+        closeGlobalReceipt(false);
         renderAll();
-        showToast(`Saved ${finalCents < 0 ? 'Refund ' : ''}${formatCents(finalCents)} to ${target.label}${payType === 'card' ? ` (${cardName || 'Credit Card'})` : (payType === 'hsa' ? ' (🏥 HSA)' : '')}`);
+        showToast(`Saved ${finalCents < 0 ? 'Refund ' : ''}${formatCents(finalCents)} to ${target.label}${targetMonthKey !== activeMonth ? ` (${targetMoShort})` : ''}${payType === 'card' ? ` (${cardName || 'Credit Card'})` : (payType === 'hsa' ? ' (🏥 HSA)' : '')}`);
         return;
       }
 
@@ -9467,16 +9732,16 @@
       const lbl = storeLabel || 'Split Receipt';
       for (const p of postings) {
         if (p.target.sub) {
-          applyDeltaToSubItemMonth(p.target.cat, p.target.sub, activeMonth, p.cents, lbl, payType, cardName, receiptNote);
+          applyDeltaToSubItemMonth(p.target.cat, p.target.sub, targetMonthKey, p.cents, lbl, payType, cardName, receiptNote);
         } else {
-          applyDeltaToCategoryMonth(p.target.cat, activeMonth, p.cents, lbl, payType, cardName, receiptNote);
+          applyDeltaToCategoryMonth(p.target.cat, targetMonthKey, p.cents, lbl, payType, cardName, receiptNote);
         }
       }
 
       await persistState();
-      closeGlobalReceipt();
+      closeGlobalReceipt(false);
       renderAll();
-      showToast(`Split ${formatCents(res.totalCents)} across ${postings.length} ${postings.length === 1 ? 'item' : 'items'}${payType === 'card' ? ` (${cardName || 'Credit Card'})` : (payType === 'hsa' ? ' (🏥 HSA)' : '')}`);
+      showToast(`Split ${formatCents(res.totalCents)} across ${postings.length} ${postings.length === 1 ? 'item' : 'items'}${targetMonthKey !== activeMonth ? ` (${targetMoShort})` : ''}${payType === 'card' ? ` (${cardName || 'Credit Card'})` : (payType === 'hsa' ? ' (🏥 HSA)' : '')}`);
     });
 
     $('btnOpenHelp').addEventListener('click', () => {
@@ -10352,25 +10617,10 @@
       const jumpRow = e.target.closest('[data-cc-jump-cat]');
       if (jumpRow) {
         const catId = jumpRow.dataset.ccJumpCat;
-        const subId = jumpRow.dataset.ccJumpSub || null;
+        const subId = jumpRow.dataset.ccJumpSub || '';
         const entId = jumpRow.dataset.ccJumpEnt;
         closeCardSummaryModal();
-        selectedCategoryDetailId = catId;
-        openReceiptsMenuCatId = null;
-        activeInlinePill = {
-          kind: 'entry',
-          catId,
-          subId,
-          itemId: entId
-        };
-        if (!$('view-categories').classList.contains('active')) {
-          switchView('view-categories');
-        }
-        renderBudgetView();
-        setTimeout(() => {
-          const ed = document.querySelector('[data-inline-editor="entry"]');
-          if (ed) ed.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 40);
+        openEditReceiptModal(catId, subId, activeMonth, entId, { returnToCardSummary: true });
         return;
       }
 
@@ -10667,17 +10917,14 @@
       const editEntPill = e.target.closest('[data-edit-ent-pill]');
       if (editEntPill) {
         openReceiptsMenuCatId = null;
-        activeInlinePill = {
-          kind: 'entry',
-          catId: editEntPill.dataset.editEntPill,
-          subId: editEntPill.dataset.subId || null,
-          itemId: editEntPill.dataset.entId
-        };
+        activeInlinePill = null;
         renderBudgetView();
-        setTimeout(() => {
-          const inp = document.querySelector('[data-inline-editor="entry"] input[data-inl-ent-label]');
-          if (inp) { inp.focus(); inp.select(); }
-        }, 20);
+        openEditReceiptModal(
+          editEntPill.dataset.editEntPill,
+          editEntPill.dataset.subId || '',
+          activeMonth,
+          editEntPill.dataset.entId
+        );
         return;
       }
 
@@ -11319,6 +11566,16 @@
     });
 
     $('entriesListContainer').addEventListener('click', async (e) => {
+      const editBtn = e.target.closest('[data-ent-edit]');
+      if (editBtn) {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
+        if (!cat || isLoanCategory(cat)) return;
+        const entId = editBtn.dataset.entEdit;
+        $('modalMonthEntries').classList.remove('open');
+        openEditReceiptModal(cat.id, '', activeMonth, entId, { returnToEntriesCatId: cat.id });
+        return;
+      }
+
       const delBtn = e.target.closest('[data-ent-del]');
       if (!delBtn) return;
       const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
