@@ -1,4 +1,4 @@
-/* Budget Master v70 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v71 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -4598,4 +4598,13 @@ button.cc-sum-item-row:active {
 
 .budget-quick-actions-row .cat-jump-wrap {
   width: 100%;
+}
+
+
+/* Budget Master v71 — Month Summary Box Action Buttons */
+.main-month-status-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }

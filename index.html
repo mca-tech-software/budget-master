@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="70">
+<html lang="en" data-app-version="71">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="70">
+  <meta id="appBuildId" name="app-build-id" content="71">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=70">
+  <link rel="stylesheet" href="./styles.css?v=71">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v70 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v71 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -145,13 +145,12 @@
           </div>
         </div>
 
-        <div class="budget-quick-actions-row">
-          <div class="cat-jump-wrap">
-            <button id="btnOpenAllCategoriesMain" class="btn btn-outline btn-sm" type="button" aria-haspopup="true" aria-expanded="false">📂 Categories ▾</button>
-            <div id="budgetCatJumpDropdown" class="cat-jump-dropdown" role="menu" style="display:none;"></div>
-          </div>
-          <button id="btnOpenGlobalReceiptMain" class="btn btn-primary btn-sm" type="button">🧾 + Receipt</button>
-          <button id="btnAddCategory" class="btn btn-accent btn-sm" type="button">+ Category</button>
+        <!-- Dynamic Allocated Budget [Year] Button Directly Under Summary Strip -->
+        <div class="allocated-budget-cta-row">
+          <button id="btnOpenAllocatedBudget" class="allocated-budget-pill-btn num" type="button">
+            <span>💰 Allocated Budget 2026</span>
+            <span id="btnAllocatedBudgetTotal" class="alloc-btn-sub">$0.00</span>
+          </button>
         </div>
 
         <!-- Live Income & Additional Income Strip -->
@@ -179,7 +178,10 @@
         <div id="mainMonthStatusBox" class="main-month-status-box">
           <div class="main-month-status-top">
             <div id="mainMonthStatusTitle" class="main-month-status-title num">December Summary: Loading...</div>
-            <button id="btnInspectMonthOver" class="btn btn-outline btn-sm" type="button" style="display:none;">View Over-Budget</button>
+            <div class="main-month-status-actions">
+              <button id="btnOpenAllCategoriesMain" class="btn btn-primary btn-sm" type="button">📂 All Categories</button>
+              <button id="btnInspectMonthOver" class="btn btn-outline btn-sm" type="button" style="display:none;">View Over-Budget</button>
+            </div>
           </div>
           <div id="mainMonthOverChips" class="main-month-over-chips"></div>
         </div>
@@ -197,14 +199,6 @@
             <button id="btnCloseOverDrilldown" class="btn btn-outline btn-sm" type="button">Close</button>
           </div>
           <div id="overDrilldownList" class="over-drilldown-list"></div>
-        </div>
-
-        <!-- Dynamic Allocated Budget [Year] Button at Bottom of Main Page -->
-        <div class="allocated-budget-cta-row">
-          <button id="btnOpenAllocatedBudget" class="allocated-budget-pill-btn num" type="button">
-            <span>💰 Allocated Budget 2026</span>
-            <span id="btnAllocatedBudgetTotal" class="alloc-btn-sub">$0.00</span>
-          </button>
         </div>
 
         <!-- Year-End Review & Planning Rollup (Collapsed by default at very bottom) -->
@@ -641,8 +635,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v70</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">70</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v71</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">71</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -2006,8 +2000,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=70"></script>
-  <script src="./xlsx-engine.js?v=70"></script>
-  <script src="./app.js?v=70"></script>
+  <script src="./crypto-storage.js?v=71"></script>
+  <script src="./xlsx-engine.js?v=71"></script>
+  <script src="./app.js?v=71"></script>
 </body>
 </html>
