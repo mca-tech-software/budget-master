@@ -1,5 +1,5 @@
 /**
- * Budget Master v79 — Main Application Controller
+ * Budget Master v80 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '79';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '80';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -1539,6 +1539,42 @@
     return cat.subItems;
   }
 
+  /**
+   * Returns effective Amount Due for a sub-item in a given month:
+   *  - Unpaid credit card receipts logged for that month ('card')
+   *  - Explicit month-specific Amount Due override ('override')
+   *  - Scheduled Auto-Pay ($) amount — ONLY for Auto-Pay sub-items on scheduled months ('scheduled')
+   *    (Manual sub-items stay blank unless entered for that month.)
+   */
+  function getSubItemEffectiveDueInfo(sub, monthKey) {
+    if (!sub) return { dueCents: null, source: 'none', cardCount: 0, cardUnpaidCents: 0 };
+    const subCard = getSubItemMonthCardUnpaidCents(sub, monthKey);
+    if (subCard.count > 0) {
+      return {
+        dueCents: subCard.unpaidCents,
+        source: 'card',
+        cardCount: subCard.count,
+        cardUnpaidCents: subCard.unpaidCents
+      };
+    }
+    const explicitDue = sub.monthlyDueCents ? sub.monthlyDueCents[monthKey] : null;
+    if (explicitDue !== null && explicitDue !== undefined && explicitDue !== 0) {
+      return { dueCents: explicitDue, source: 'override', cardCount: 0, cardUnpaidCents: 0 };
+    }
+    const isAuto = normalizePaymentMethod(sub.paymentMethod) === 'auto';
+    const defDue = (sub.defaultDueCents !== null && sub.defaultDueCents !== undefined)
+      ? Math.round(Number(sub.defaultDueCents))
+      : null;
+    if (isAuto && defDue && defDue > 0 && isBillScheduledForMonth(sub, monthKey)) {
+      return { dueCents: defDue, source: 'scheduled', cardCount: 0, cardUnpaidCents: 0 };
+    }
+    return { dueCents: null, source: 'none', cardCount: 0, cardUnpaidCents: 0 };
+  }
+
+  function getSubItemEffectiveDueCents(sub, monthKey) {
+    return getSubItemEffectiveDueInfo(sub, monthKey).dueCents;
+  }
+
   function syncCategoryFromSubItems(cat) {
     const subs = getCategorySubItems(cat);
     if (subs.length === 0) return;
@@ -1555,10 +1591,7 @@
           sumPaid += vPaid;
           hasAnyPaid = true;
         }
-        const subCardDue = getSubItemMonthCardUnpaidCents(sub, mk);
-        const vDue = subCardDue.count > 0
-          ? subCardDue.unpaidCents
-          : (sub.monthlyDueCents ? sub.monthlyDueCents[mk] : null);
+        const vDue = getSubItemEffectiveDueCents(sub, mk);
         if (vDue !== null && vDue !== undefined && vDue !== 0) {
           sumDue += vDue;
           hasAnyDue = true;
@@ -4189,7 +4222,7 @@
         const unpaidSubsDueCents = hasSubs
           ? subs.reduce((acc, s) => {
               const sPaid = s.monthlyActualsCents ? s.monthlyActualsCents[activeMonth] : null;
-              const sDue = s.monthlyDueCents ? s.monthlyDueCents[activeMonth] : null;
+              const sDue = getSubItemEffectiveDueCents(s, activeMonth);
               if ((sPaid === null || sPaid === undefined) && sDue !== null && sDue !== undefined && sDue > 0) {
                 return acc + sDue;
               }
@@ -4200,12 +4233,14 @@
         // Inline editable Sub-Item pills directly on the card
         const subChipsPreview = hasSubs
           ? subs.map((s) => {
-              const modeLbl = normalizePaymentMethod(s.paymentMethod) === 'auto' ? 'Auto' : 'Manual';
+              const isSubAuto = normalizePaymentMethod(s.paymentMethod) === 'auto';
+              const modeLbl = isSubAuto ? 'Auto' : 'Manual';
               const freq = normalizeFrequency(s.frequency);
               const dueLbl = formatDueDateForMonth(s.dueDay, activeYear, activeMonth);
               const subOverdue = isSubItemOverdue(s, activeYear, activeMonth);
               const sPaid = s.monthlyActualsCents ? s.monthlyActualsCents[activeMonth] : null;
-              const sDue = s.monthlyDueCents ? s.monthlyDueCents[activeMonth] : null;
+              const sDueInfo = getSubItemEffectiveDueInfo(s, activeMonth);
+              const sDue = sDueInfo.dueCents;
               const subIsPaid = sPaid !== null && sPaid !== undefined;
               const scheduledHere = isBillScheduledForMonth(s, activeMonth) || (sDue !== null && sDue !== undefined && sDue > 0);
 
@@ -4217,23 +4252,35 @@
               if (isEditingThisSub) {
                 const inlEntries = getSubItemMonthEntries(s, activeMonth);
                 const inlCard = getSubItemMonthCardUnpaidCents(s, activeMonth);
-                const inlEffDue = inlCard.count > 0 ? inlCard.unpaidCents : sDue;
                 const inlCashPaid = subIsPaid ? Math.max(0, sPaid - inlCard.unpaidCents) : 0;
                 const inlDispPaid = inlEntries.length > 0 ? (inlCashPaid > 0 ? inlCashPaid : null) : sPaid;
-                const dueEditStr = inlEffDue !== null && inlEffDue !== undefined && inlEffDue > 0 ? (inlEffDue / 100).toFixed(2) : '';
+                // Show explicit override or card amount in value; show Scheduled Auto-Pay as placeholder so no accidental override is saved
+                const dueEditStr = (sDueInfo.source === 'card' || sDueInfo.source === 'override') && sDue !== null && sDue !== undefined && sDue > 0
+                  ? (sDue / 100).toFixed(2)
+                  : '';
+                const duePlaceholder = (sDueInfo.source === 'scheduled' && sDue > 0)
+                  ? `${(sDue / 100).toFixed(2)} (sched)`
+                  : 'Due';
                 const paidEditStr = inlDispPaid !== null && inlDispPaid !== undefined ? (inlDispPaid / 100).toFixed(2) : '';
+                const dueDayOptsInl = buildDueDayOptionsHtml(s.dueDay, activeYear, activeMonth);
                 return `
                   <div class="inline-pill-editor" data-inline-editor="sub" data-cat-id="${cat.id}" data-sub-id="${s.id}">
                     <div class="inline-pill-editor-grid is-sub-grid">
                       <input type="text" class="inline-pill-name-inp" data-inl-sub-name value="${escapeHtml(s.name)}" placeholder="Sub-item name" aria-label="Sub-item name">
                       <div class="inline-pill-amt-wrap">
                         <span class="entry-prefix" style="left:7px;">$</span>
-                        <input type="text" class="num" inputmode="decimal" data-inl-sub-due value="${escapeHtml(dueEditStr)}" placeholder="Due" aria-label="Amount due">
+                        <input type="text" class="num" inputmode="decimal" data-inl-sub-due value="${escapeHtml(dueEditStr)}" placeholder="${escapeHtml(duePlaceholder)}" aria-label="Amount due">
                       </div>
                       <div class="inline-pill-amt-wrap">
                         <span class="entry-prefix" style="left:7px;">$</span>
                         <input type="text" class="num" inputmode="decimal" data-inl-sub-paid value="${escapeHtml(paidEditStr)}" placeholder="Paid" aria-label="Amount paid">
                       </div>
+                    </div>
+                    <div class="inline-pill-sched-row">
+                      <span class="inline-pill-mode-badge ${isSubAuto ? 'is-auto' : 'is-manual'}">${isSubAuto ? '⚡ Auto-Pay' : '✋ Manual'}</span>
+                      <select class="subitem-dueday-select inline-pill-dueday${subOverdue ? ' is-overdue' : ''}" data-inl-sub-dueday aria-label="Sub-item due date">
+                        ${dueDayOptsInl}
+                      </select>
                     </div>
                     <input type="text" class="inline-pill-name-inp" data-inl-sub-note value="${escapeHtml(s.note || '')}" placeholder="Note / purchase description (optional)" aria-label="Sub-item note">
                     <div class="inline-pill-editor-actions">
@@ -6488,10 +6535,12 @@
           const clonedSubs = getCategorySubItems(r.sourceCat).map((sub) => ({
             id: uid('sub'),
             name: sub.name,
+            note: sub.note || '',
             paymentMethod: normalizePaymentMethod(sub.paymentMethod),
             frequency: normalizeFrequency(sub.frequency),
             billMonth: normalizeBillMonth(sub.billMonth),
             dueDay: normalizeDueDay(sub.dueDay),
+            defaultDueCents: (sub.defaultDueCents && sub.defaultDueCents > 0) ? Math.round(Number(sub.defaultDueCents)) : null,
             monthlyActualsCents: createEmptyMonthMap()
           }));
           existingTarget.categories.push({
@@ -6531,10 +6580,12 @@
         const clonedSubs = getCategorySubItems(r.sourceCat).map((sub) => ({
           id: uid('sub'),
           name: sub.name,
+          note: sub.note || '',
           paymentMethod: normalizePaymentMethod(sub.paymentMethod),
           frequency: normalizeFrequency(sub.frequency),
           billMonth: normalizeBillMonth(sub.billMonth),
           dueDay: normalizeDueDay(sub.dueDay),
+          defaultDueCents: (sub.defaultDueCents && sub.defaultDueCents > 0) ? Math.round(Number(sub.defaultDueCents)) : null,
           monthlyActualsCents: createEmptyMonthMap()
         }));
         return {
@@ -7161,12 +7212,22 @@
     $('newSubItemDueAmount').value = '';
     $('newSubItemAmount').value = '';
     $('newSubItemPayMethod').value = 'manual';
+    syncNewSubItemAutoDueUI();
     $('newSubItemDueDay').innerHTML = buildDueDayOptionsHtml(null, activeYear, activeMonth);
     $('newSubItemFreq').value = 'monthly';
     $('newSubItemBillMonth').innerHTML = buildBillMonthOptionsHtml(activeMonth, 'bimonthly');
     $('newSubItemBillMonth').style.display = 'none';
     renderSubItemsModal(cat);
     $('modalSubItems').classList.add('open');
+  }
+
+  function syncNewSubItemAutoDueUI() {
+    const pmSel = $('newSubItemPayMethod');
+    const dueInp = $('newSubItemDueAmount');
+    const hintEl = $('newSubItemAutoDueHint');
+    const isAuto = Boolean(pmSel && normalizePaymentMethod(pmSel.value) === 'auto');
+    if (dueInp) dueInp.placeholder = isAuto ? 'Scheduled Auto-Pay ($)' : 'Amount Due';
+    if (hintEl) hintEl.style.display = isAuto ? 'block' : 'none';
   }
 
   function renderSubItemsModal(cat) {
@@ -7177,8 +7238,7 @@
     $('subItemsModalTitle').textContent = `${cat.name} — ${mLabel} ${activeYear}`;
     let computedMonthDue = 0;
     for (const s of subs) {
-      const sCard = getSubItemMonthCardUnpaidCents(s, activeMonth);
-      const sDueVal = sCard.count > 0 ? sCard.unpaidCents : (s.monthlyDueCents ? s.monthlyDueCents[activeMonth] : null);
+      const sDueVal = getSubItemEffectiveDueCents(s, activeMonth);
       if (sDueVal !== null && sDueVal !== undefined && sDueVal !== 0) computedMonthDue += sDueVal;
     }
     $('subItemsMonthDue').textContent = formatCents(computedMonthDue);
@@ -7196,11 +7256,11 @@
         subJumpWrap.style.display = 'inline-block';
         if (subJumpBtn) subJumpBtn.textContent = `📂 Sub-Items (${subs.length}) ▾`;
         subJumpDd.innerHTML = subs.map((s) => {
-          const sCard = getSubItemMonthCardUnpaidCents(s, activeMonth);
+          const sDueInfo = getSubItemEffectiveDueInfo(s, activeMonth);
           const sPaid = s.monthlyActualsCents ? s.monthlyActualsCents[activeMonth] : null;
-          const sDue = s.monthlyDueCents ? s.monthlyDueCents[activeMonth] : null;
+          const sDue = sDueInfo.dueCents;
           let statusStr = '—';
-          if (sCard.count > 0) statusStr = `💳 ${formatCents(sCard.unpaidCents)}`;
+          if (sDueInfo.source === 'card') statusStr = `💳 ${formatCents(sDueInfo.cardUnpaidCents)}`;
           else if (sPaid !== null && sPaid !== undefined) statusStr = `✓ ${formatCents(sPaid)}`;
           else if (sDue !== null && sDue !== undefined && sDue > 0) statusStr = `Due ${formatCents(sDue)}`;
           return `<button type="button" class="cat-jump-item" data-jump-sub-id="${escapeHtml(s.id)}" role="menuitem"><span>${escapeHtml(s.name)}</span><span class="cat-jump-item-sub num">${statusStr}</span></button>`;
@@ -7226,11 +7286,15 @@
         const isPaid = curPaid !== null && curPaid !== undefined;
         const subCashPaidCents = isPaid ? Math.max(0, curPaid - subCard.unpaidCents) : 0;
 
-        // When receipts exist, Amount Due auto-tracks unpaid credit card charges and Paid shows settled cash/bank payments
-        const curDue = subCard.count > 0
-          ? subCard.unpaidCents
-          : (sub.monthlyDueCents ? sub.monthlyDueCents[activeMonth] : null);
-        const dueStr = curDue !== null && curDue !== undefined && curDue > 0 ? (curDue / 100).toFixed(2) : '';
+        // Priority: unpaid credit card receipts -> month override -> Scheduled Auto-Pay ($) (Auto-Pay scheduled months only; Manual stays blank)
+        const dueInfo = getSubItemEffectiveDueInfo(sub, activeMonth);
+        const curDue = dueInfo.dueCents;
+        const dueStr = (dueInfo.source === 'card' || dueInfo.source === 'override') && curDue !== null && curDue !== undefined && curDue > 0
+          ? (curDue / 100).toFixed(2)
+          : '';
+        const duePlaceholder = (dueInfo.source === 'scheduled' && curDue > 0)
+          ? `${(curDue / 100).toFixed(2)} (sched)`
+          : '0.00';
         const displayPaidCents = sEntriesForInputs.length > 0
           ? (subCashPaidCents > 0 ? subCashPaidCents : null)
           : curPaid;
@@ -7239,6 +7303,10 @@
         const stats = computeSubItemYtd(sub, activeMonth);
         const payMode = normalizePaymentMethod(sub.paymentMethod);
         const isAuto = payMode === 'auto';
+        const defDueVal = (sub.defaultDueCents !== null && sub.defaultDueCents !== undefined && sub.defaultDueCents > 0)
+          ? Math.round(Number(sub.defaultDueCents))
+          : null;
+        const defDueStr = defDueVal !== null ? (defDueVal / 100).toFixed(2) : '';
         const subFreq = normalizeFrequency(sub.frequency);
         const subBillMo = normalizeBillMonth(sub.billMonth) || '01';
         const freqOptions = buildFrequencyOptionsHtml(subFreq);
@@ -7259,10 +7327,24 @@
           const offCycleLabel = formatBillScheduleSummary(sub, activeYear, activeMonth);
           statusBadgeHtml = `<span class="due-pill-badge is-neutral">${escapeHtml(offCycleLabel)}</span>`;
         } else if (curDue !== null && curDue !== undefined && curDue > 0) {
-          statusBadgeHtml = `<span class="due-pill-badge num">Due ${formatCents(curDue)}${dueFormatted ? ` on ${escapeHtml(dueFormatted)}` : ''}</span>`;
+          const schedTag = dueInfo.source === 'scheduled' ? ' (sched)' : '';
+          statusBadgeHtml = `<span class="due-pill-badge num">Due ${formatCents(curDue)}${schedTag}${dueFormatted ? ` on ${escapeHtml(dueFormatted)}` : ''}</span>`;
         } else {
           statusBadgeHtml = `<span>${MONTH_SHORT[mIdx]}: Not paid${dueFormatted ? ` • Due ${escapeHtml(dueFormatted)}` : ''}</span>`;
         }
+
+        const schedAutoRowHtml = isAuto
+          ? `<div class="subitem-sched-due-row">
+              <div class="subitem-sched-due-label">
+                <strong>⚡ Scheduled Auto-Pay ($)</strong>
+                <span>Repeats on scheduled months unless overridden above</span>
+              </div>
+              <div class="subitem-amt-wrap subitem-sched-due-input-wrap">
+                <span class="entry-prefix" style="left:8px;">$</span>
+                <input type="text" class="subitem-amt-input num" inputmode="decimal" data-sub-default-due="${sub.id}" value="${escapeHtml(defDueStr)}" aria-label="${escapeHtml(sub.name)} scheduled auto-pay amount" placeholder="Not set">
+              </div>
+            </div>`
+          : '';
 
         const payDueBtnHtml = (subCard.count > 0 || (!isPaid && curDue !== null && curDue !== undefined && curDue > 0))
           ? `<button type="button" class="btn-pay-due" data-sub-pay-due="${sub.id}" title="${subCard.count > 0 ? 'Mark credit card charges paid for this sub-item' : 'Copy Amount Due into Paid'}">✓ Pay Due</button>`
@@ -7281,7 +7363,7 @@
                 <label class="mini-field-label${isOverdue ? ' is-overdue' : ''}">Amount Due ($)</label>
                 <div class="subitem-amt-wrap">
                   <span class="entry-prefix" style="left:8px;">$</span>
-                  <input type="text" class="subitem-amt-input num" inputmode="decimal" data-sub-due-amt="${sub.id}" value="${escapeHtml(dueStr)}" aria-label="${escapeHtml(sub.name)} ${mLabel} amount due" placeholder="0.00">
+                  <input type="text" class="subitem-amt-input num" inputmode="decimal" data-sub-due-amt="${sub.id}" value="${escapeHtml(dueStr)}" aria-label="${escapeHtml(sub.name)} ${mLabel} amount due" placeholder="${escapeHtml(duePlaceholder)}">
                 </div>
               </div>
               <div class="mini-field-box">
@@ -7301,6 +7383,7 @@
                 ${dueDayOptions}
               </select>
             </div>
+            ${schedAutoRowHtml}
             <div class="subitem-freq-row${(subFreq === 'monthly' || subFreq === 'as_needed') ? ' is-monthly' : ''}">
               <select class="subitem-freq-select" data-sub-freq="${sub.id}" aria-label="${escapeHtml(sub.name)} billing frequency">
                 ${freqOptions}
@@ -11159,6 +11242,8 @@
         }
 
         sub.name = nextName;
+        const subDueDaySel = editor.querySelector('[data-inl-sub-dueday]');
+        if (subDueDaySel) sub.dueDay = normalizeDueDay(subDueDaySel.value);
         const subNoteInp = editor.querySelector('[data-inl-sub-note]');
         if (subNoteInp) sub.note = subNoteInp.value.trim();
         syncCategoryFromSubItems(cat);
@@ -11177,8 +11262,8 @@
         if (!cat) return;
         const sub = getCategorySubItems(cat).find((s) => s.id === payDueSubInlineBtn.dataset.subId);
         if (!sub) return;
-        const dueAmt = sub.monthlyDueCents ? sub.monthlyDueCents[activeMonth] : null;
-        if (dueAmt !== null && dueAmt !== undefined) {
+        const dueAmt = getSubItemEffectiveDueCents(sub, activeMonth);
+        if (dueAmt !== null && dueAmt !== undefined && dueAmt > 0) {
           if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
           sub.monthlyActualsCents[activeMonth] = dueAmt;
           syncCategoryFromSubItems(cat);
@@ -11775,6 +11860,9 @@
       closeSubItemsJumpDropdown();
       $('modalSubItems').classList.remove('open');
     });
+    if ($('newSubItemPayMethod')) {
+      $('newSubItemPayMethod').addEventListener('change', syncNewSubItemAutoDueUI);
+    }
 
     $('btnAddSubItem').addEventListener('click', async () => {
       const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
@@ -11817,7 +11905,14 @@
 
       const subs = getCategorySubItems(cat);
       const dueMap = createEmptyMonthMap();
-      if (dueCents !== null) dueMap[activeMonth] = dueCents;
+      const defaultDueCents = (payMethod === 'auto' && dueCents !== null && dueCents > 0)
+        ? dueCents
+        : null;
+      // For scheduled Auto-Pay sub-items, store the initial value as defaultDueCents so every scheduled month displays it
+      // (and updating Scheduled Auto-Pay updates all non-overridden months cleanly). Manual & As-Needed stay per-month.
+      if (dueCents !== null && !(payMethod === 'auto' && frequency !== 'as_needed')) {
+        dueMap[activeMonth] = dueCents;
+      }
       const monthMap = createEmptyMonthMap();
       if (amtCents !== null) monthMap[activeMonth] = amtCents;
 
@@ -11830,6 +11925,7 @@
         frequency,
         billMonth,
         dueDay,
+        defaultDueCents,
         monthlyDueCents: dueMap,
         monthlyActualsCents: monthMap
       });
@@ -11840,6 +11936,7 @@
       $('newSubItemDueAmount').value = '';
       $('newSubItemAmount').value = '';
       $('newSubItemPayMethod').value = 'manual';
+      syncNewSubItemAutoDueUI();
       $('newSubItemDueDay').value = '';
       $('newSubItemFreq').value = 'monthly';
       $('newSubItemBillMonth').style.display = 'none';
@@ -11901,6 +11998,7 @@
         } else if (!sub.billMonth) {
           sub.billMonth = activeMonth;
         }
+        syncCategoryFromSubItems(cat);
         await persistState();
         renderSubItemsModal(cat);
         renderBudgetView();
@@ -11913,6 +12011,7 @@
         const sub = subs.find((s) => s.id === billMoSel.dataset.subBillmo);
         if (!sub) return;
         sub.billMonth = normalizeBillMonth(billMoSel.value) || activeMonth;
+        syncCategoryFromSubItems(cat);
         await persistState();
         renderSubItemsModal(cat);
         renderBudgetView();
@@ -11931,6 +12030,30 @@
         renderBudgetView();
         const dueLbl = formatDueDateForMonth(sub.dueDay, activeYear, activeMonth);
         showToast(dueLbl ? `${sub.name} due date set to ${dueLbl}` : `Cleared due date for ${sub.name}`);
+        return;
+      }
+
+      const defDueInp = e.target.closest('input[data-sub-default-due]');
+      if (defDueInp) {
+        const sub = subs.find((s) => s.id === defDueInp.dataset.subDefaultDue);
+        if (!sub) return;
+        const raw = defDueInp.value.trim();
+        if (raw === '') {
+          sub.defaultDueCents = null;
+        } else {
+          const parsed = parseMathExpressionToCents(raw);
+          if (parsed.error || parsed.cents === null || parsed.cents < 0) {
+            showToast(parsed.error || 'Enter a valid non-negative Scheduled Auto-Pay amount.');
+            renderSubItemsModal(cat);
+            return;
+          }
+          sub.defaultDueCents = parsed.cents > 0 ? parsed.cents : null;
+        }
+        syncCategoryFromSubItems(cat);
+        await persistState();
+        renderSubItemsModal(cat);
+        renderBudgetView();
+        showToast(sub.defaultDueCents ? `${sub.name}: Scheduled Auto-Pay set to ${formatCents(sub.defaultDueCents)}` : `${sub.name}: Scheduled Auto-Pay cleared`);
         return;
       }
 
@@ -11955,7 +12078,9 @@
         await persistState();
         renderSubItemsModal(cat);
         renderBudgetView();
-        showToast(`${sub.name} Amount Due updated`);
+        showToast(raw === '' && normalizePaymentMethod(sub.paymentMethod) === 'auto' && sub.defaultDueCents > 0
+          ? `${sub.name}: reverted to Scheduled Auto-Pay (${formatCents(sub.defaultDueCents)})`
+          : `${sub.name} Amount Due updated`);
         return;
       }
 
@@ -12007,7 +12132,7 @@
           showToast(`${sub.name}: Marked ${formatCents(subCardInfo.unpaidCents)} credit card due as paid`);
           return;
         }
-        const dueVal = sub.monthlyDueCents ? sub.monthlyDueCents[activeMonth] : null;
+        const dueVal = getSubItemEffectiveDueCents(sub, activeMonth);
         if (dueVal === null || dueVal === undefined || dueVal <= 0) return;
         if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
         sub.monthlyActualsCents[activeMonth] = dueVal;
@@ -12031,6 +12156,7 @@
         const nextMode = normalizePaymentMethod(payBtn.dataset.payVal);
         if (normalizePaymentMethod(sub.paymentMethod) === nextMode) return;
         sub.paymentMethod = nextMode;
+        syncCategoryFromSubItems(cat);
         await persistState();
         renderSubItemsModal(cat);
         renderBudgetView();
