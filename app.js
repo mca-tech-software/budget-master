@@ -1,5 +1,5 @@
 /**
- * Budget Master v71 — Main Application Controller
+ * Budget Master v72 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '71';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '72';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -33,6 +33,8 @@
   // Service worker update tracking
   let swRegistration = null;
   let waitingWorker = null;
+  let detectedRemoteVer = null;
+  let isManualUpdateCheck = false;
   let isReloadingForUpdate = false;
 
   // Import wizard ephemeral state
@@ -57,6 +59,10 @@
   let ccSummaryFilter = 'all'; // 'all' | 'unpaid'
   let globalReceiptMode = 'single'; // 'single' | 'split'
   let globalSplitLines = [];
+  let globalSingleTargetVal = '';
+  let globalSplitRemTargetVal = '';
+  let rtpContext = null; // { kind: 'single' | 'rem' | 'line', lineId?, activeCatId? }
+  let rtpClosing = false;
   const expandedSubItemAudits = new Set(); // sub.id keys with 12-month audit open
   let selectedCategoryDetailId = null; // null = show compact summary grid; catId = show full detail card for that category
   let showMainMonthDetails = false; // false = compact main amount only; true = show over/under category details
@@ -2144,36 +2150,80 @@
     };
   }
 
-  // ---- PWA Update Detection & Banner (Startup-Only Check) ----
+  // ---- PWA Update Detection & Banner (Startup + Accurate Manual Check) ----
   function showUpdateBanner(worker, remoteVer = null) {
     if (worker) waitingWorker = worker;
+    if (remoteVer) detectedRemoteVer = String(remoteVer);
+    const labelVer = detectedRemoteVer || (remoteVer ? String(remoteVer) : null);
     const textEl = $('updateBannerText');
     if (textEl) {
-      textEl.textContent = remoteVer
-        ? `🔄 Budget Master v${remoteVer} is available.`
+      textEl.textContent = labelVer
+        ? `🔄 Budget Master v${labelVer} is available.`
         : '🔄 A new update for Budget Master is available.';
     }
     const banner = $('updateBanner');
     if (banner) banner.classList.add('show');
   }
 
-  async function checkRemoteBuildIdOnStartup() {
-    if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  async function fetchRemoteBuildInfo() {
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
+      return { ok: false, offline: false, unsupported: true, remoteNum: null, isNewer: false };
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { ok: false, offline: true, unsupported: false, remoteNum: null, isNewer: false };
+    }
     try {
       const resp = await fetch(`./index.html?vcheck=${Date.now()}`, { cache: 'no-store' });
-      if (!resp || !resp.ok) return;
+      if (!resp || !resp.ok) {
+        return { ok: false, offline: false, unsupported: false, remoteNum: null, isNewer: false };
+      }
       const htmlText = await resp.text();
       const match = /name="app-build-id"\s+content="(\d+)"/i.exec(htmlText) || /data-app-version="(\d+)"/i.exec(htmlText);
-      if (!match) return;
+      if (!match) {
+        return { ok: true, offline: false, unsupported: false, remoteNum: null, isNewer: false };
+      }
       const remoteNum = parseInt(match[1], 10);
       const localNum = parseInt(APP_VERSION, 10);
-      if (Number.isFinite(remoteNum) && Number.isFinite(localNum) && remoteNum > localNum) {
-        showUpdateBanner(swRegistration ? swRegistration.waiting : null, String(remoteNum));
-      }
+      const isNewer = Number.isFinite(remoteNum) && Number.isFinite(localNum) && remoteNum > localNum;
+      return { ok: true, offline: false, unsupported: false, remoteNum, isNewer };
     } catch {
-      // Offline or unreachable; stay silent on startup
+      return { ok: false, offline: true, unsupported: false, remoteNum: null, isNewer: false };
     }
+  }
+
+  async function checkRemoteBuildIdOnStartup() {
+    const info = await fetchRemoteBuildInfo();
+    if (info.isNewer && info.remoteNum !== null) {
+      showUpdateBanner(swRegistration ? swRegistration.waiting : null, String(info.remoteNum));
+    }
+  }
+
+  function waitForInstallingWorker(worker, timeoutMs = 12000) {
+    return new Promise((resolve) => {
+      if (!worker) {
+        resolve('none');
+        return;
+      }
+      if (worker.state === 'installed' || worker.state === 'activated' || worker.state === 'redundant') {
+        resolve(worker.state);
+        return;
+      }
+      let settled = false;
+      const done = (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        worker.removeEventListener('statechange', onChange);
+        resolve(result);
+      };
+      const onChange = () => {
+        if (worker.state === 'installed' || worker.state === 'activated' || worker.state === 'redundant') {
+          done(worker.state);
+        }
+      };
+      const timer = setTimeout(() => done('timeout'), timeoutMs);
+      worker.addEventListener('statechange', onChange);
+    });
   }
 
   function registerServiceWorkerUpdates() {
@@ -2388,6 +2438,7 @@
       'modalAllocatedBudget',
       'modalHelpGuide',
       'modalGlobalReceipt',
+      'modalReceiptTargetPicker',
       'modalCreditCardSummary',
       'modalReserveCategories',
       'modalItemFinance',
@@ -3841,98 +3892,20 @@
     return subId ? `${catId}::${subId}` : catId;
   }
 
-  function buildGlobalReceiptCategoryOptionsHtml(selectedCatId = '') {
-    const yearObj = ensureYearObj(activeYear);
-    const stdCats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
-    if (stdCats.length === 0) {
-      return '<option value="">No categories available</option>';
-    }
-    const groups = new Map();
-    for (const c of stdCats) {
-      const g = (c.group || 'General').trim() || 'General';
-      if (!groups.has(g)) groups.set(g, []);
-      groups.get(g).push(c);
-    }
-    let html = '';
-    for (const [gName, gCats] of groups.entries()) {
-      html += `<optgroup label="${escapeHtml(gName)}">`;
-      for (const c of gCats) {
-        const subs = getCategorySubItems(c);
-        const label = subs.length > 0 ? `${c.name} (${subs.length})` : c.name;
-        html += `<option value="${escapeHtml(c.id)}"${selectedCatId === c.id ? ' selected' : ''}>${escapeHtml(label)}</option>`;
-      }
-      html += `</optgroup>`;
-    }
-    return html;
+  function formatReceiptTargetLabel(targetVal) {
+    const res = resolveReceiptTarget(targetVal);
+    if (!res) return 'Select category...';
+    return res.label;
   }
 
-  function buildGlobalReceiptSubItemOptionsHtml(catId, selectedSubId = '') {
-    const yearObj = ensureYearObj(activeYear);
-    const cat = (yearObj.categories || []).find((c) => c.id === catId);
-    if (!cat) return '';
-    const subs = getCategorySubItems(cat);
-    if (subs.length === 0) return '';
-    return subs
-      .map((sub) => `<option value="${escapeHtml(sub.id)}"${selectedSubId === sub.id ? ' selected' : ''}>${escapeHtml(sub.name)}</option>`)
-      .join('');
+  function syncGlobalSingleTargetButton() {
+    const lbl = $('grSingleTargetLabel');
+    if (lbl) lbl.textContent = formatReceiptTargetLabel(globalSingleTargetVal);
   }
 
-  function syncSingleReceiptSubPicker(preferredSubId = null) {
-    const catSel = $('grSingleCatSelect');
-    const subWrap = $('grSingleSubWrap');
-    const subSel = $('grSingleSubSelect');
-    if (!catSel || !subWrap || !subSel) return;
-    const catId = catSel.value;
-    const yearObj = ensureYearObj(activeYear);
-    const cat = (yearObj.categories || []).find((c) => c.id === catId);
-    const subs = cat ? getCategorySubItems(cat) : [];
-    if (subs.length > 0) {
-      const chosenSubId = (preferredSubId && subs.some((s) => s.id === preferredSubId)) ? preferredSubId : subs[0].id;
-      subSel.innerHTML = buildGlobalReceiptSubItemOptionsHtml(catId, chosenSubId);
-      subSel.value = chosenSubId;
-      subWrap.style.display = 'block';
-    } else {
-      subSel.innerHTML = '';
-      subWrap.style.display = 'none';
-    }
-  }
-
-  function getSingleReceiptTargetVal() {
-    const catSel = $('grSingleCatSelect');
-    const subWrap = $('grSingleSubWrap');
-    const subSel = $('grSingleSubSelect');
-    const catId = catSel ? catSel.value : '';
-    const subId = (subWrap && subWrap.style.display !== 'none' && subSel) ? subSel.value : '';
-    return composeReceiptTargetVal(catId, subId);
-  }
-
-  function syncSplitRemSubPicker(preferredSubId = null) {
-    const catSel = $('grSplitRemCatSelect');
-    const subWrap = $('grSplitRemSubWrap');
-    const subSel = $('grSplitRemSubSelect');
-    if (!catSel || !subWrap || !subSel) return;
-    const catId = catSel.value;
-    const yearObj = ensureYearObj(activeYear);
-    const cat = (yearObj.categories || []).find((c) => c.id === catId);
-    const subs = cat ? getCategorySubItems(cat) : [];
-    if (subs.length > 0) {
-      const chosenSubId = (preferredSubId && subs.some((s) => s.id === preferredSubId)) ? preferredSubId : subs[0].id;
-      subSel.innerHTML = buildGlobalReceiptSubItemOptionsHtml(catId, chosenSubId);
-      subSel.value = chosenSubId;
-      subWrap.style.display = 'block';
-    } else {
-      subSel.innerHTML = '';
-      subWrap.style.display = 'none';
-    }
-  }
-
-  function getSplitRemTargetVal() {
-    const catSel = $('grSplitRemCatSelect');
-    const subWrap = $('grSplitRemSubWrap');
-    const subSel = $('grSplitRemSubSelect');
-    const catId = catSel ? catSel.value : '';
-    const subId = (subWrap && subWrap.style.display !== 'none' && subSel) ? subSel.value : '';
-    return composeReceiptTargetVal(catId, subId);
+  function syncGlobalSplitRemTargetButton() {
+    const lbl = $('grSplitRemTargetBtnLabel');
+    if (lbl) lbl.textContent = formatReceiptTargetLabel(globalSplitRemTargetVal);
   }
 
   function getFirstReceiptTargetValue(preferredCatId = null) {
@@ -3956,6 +3929,162 @@
       if (sub) return { cat, sub, label: `${cat.name} → ${sub.name}` };
     }
     return { cat, sub: null, label: cat.name };
+  }
+
+  function getCurrentTargetValForRtpContext() {
+    if (!rtpContext) return '';
+    if (rtpContext.kind === 'single') return globalSingleTargetVal;
+    if (rtpContext.kind === 'rem') return globalSplitRemTargetVal;
+    if (rtpContext.kind === 'line') {
+      const line = globalSplitLines.find((l) => l.id === rtpContext.lineId);
+      return line ? line.targetVal : '';
+    }
+    return '';
+  }
+
+  function setRtpTriggerExpanded(ctx, expanded) {
+    if (!ctx) return;
+    if (ctx.kind === 'single' && $('btnGrSingleTarget')) {
+      $('btnGrSingleTarget').setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    } else if (ctx.kind === 'rem' && $('btnGrSplitRemTarget')) {
+      $('btnGrSplitRemTarget').setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    }
+  }
+
+  function closeReceiptTargetPicker() {
+    setRtpTriggerExpanded(rtpContext, false);
+    rtpContext = null;
+    rtpClosing = false;
+    const modal = $('modalReceiptTargetPicker');
+    if (modal) modal.classList.remove('open');
+  }
+
+  function applyReceiptTargetSelection(targetVal) {
+    if (!rtpContext || rtpClosing) return;
+    rtpClosing = true;
+    const ctx = rtpContext;
+    if (ctx.kind === 'single') {
+      globalSingleTargetVal = targetVal;
+      syncGlobalSingleTargetButton();
+      const res = resolveReceiptTarget(globalSingleTargetVal);
+      if (res && res.cat) {
+        setGlobalReceiptPayTypeUI(getCategoryDefaultPayType(res.cat));
+      }
+    } else if (ctx.kind === 'rem') {
+      globalSplitRemTargetVal = targetVal;
+      syncGlobalSplitRemTargetButton();
+      updateSplitReceiptCalculations();
+    } else if (ctx.kind === 'line') {
+      const line = globalSplitLines.find((l) => l.id === ctx.lineId);
+      if (line) {
+        line.targetVal = targetVal;
+        renderSplitLinesUI();
+        updateSplitReceiptCalculations();
+      }
+    }
+    closeReceiptTargetPicker();
+  }
+
+  function renderRtpCategoriesStep() {
+    const titleEl = $('rtpTitle');
+    const subEl = $('rtpSubtitle');
+    const bodyEl = $('rtpBody');
+    const backBtn = $('btnRtpBack');
+    if (!bodyEl) return;
+
+    if (titleEl) titleEl.textContent = 'Select Category';
+    if (subEl) subEl.textContent = 'Categories with sub-items show a count (N) and open radio choices next.';
+    if (backBtn) backBtn.style.display = 'none';
+
+    const yearObj = ensureYearObj(activeYear);
+    const stdCats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    if (stdCats.length === 0) {
+      bodyEl.innerHTML = '<div class="muted" style="font-size:13px; padding:8px 2px;">No budget categories available yet.</div>';
+      return;
+    }
+
+    const currentVal = getCurrentTargetValForRtpContext();
+    const { catId: curCatId, subId: curSubId } = splitReceiptTargetVal(currentVal);
+
+    const groups = new Map();
+    for (const c of stdCats) {
+      const g = (c.group || 'General').trim() || 'General';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(c);
+    }
+
+    let html = '';
+    for (const [gName, gCats] of groups.entries()) {
+      html += `<div class="rtp-group-label">${escapeHtml(gName)}</div>`;
+      for (const c of gCats) {
+        const subs = getCategorySubItems(c);
+        const isCurCat = c.id === curCatId;
+        const curSubObj = (isCurCat && curSubId) ? subs.find((s) => s.id === curSubId) : null;
+        const countHtml = subs.length > 0 ? `<span class="rtp-sub-count num">(${subs.length})</span>` : '';
+        const curHintHtml = curSubObj
+          ? `<span class="rtp-cat-current">Selected: ${escapeHtml(curSubObj.name)}</span>`
+          : '';
+        const rightHtml = subs.length > 0
+          ? `<span class="rtp-cat-arrow" aria-hidden="true">›</span>`
+          : (isCurCat ? `<span class="rtp-cat-check" aria-hidden="true">✓</span>` : '');
+        html += `
+          <button type="button" class="rtp-cat-btn${isCurCat ? ' is-selected' : ''}" data-rtp-cat-id="${escapeHtml(c.id)}">
+            <span class="rtp-cat-main">
+              <span class="rtp-cat-name-row"><span>${escapeHtml(c.name)}</span>${countHtml}</span>
+              ${curHintHtml}
+            </span>
+            ${rightHtml}
+          </button>`;
+      }
+    }
+    bodyEl.innerHTML = html;
+    bodyEl.scrollTop = 0;
+  }
+
+  function renderRtpSubItemsStep(catId) {
+    const titleEl = $('rtpTitle');
+    const subEl = $('rtpSubtitle');
+    const bodyEl = $('rtpBody');
+    const backBtn = $('btnRtpBack');
+    if (!bodyEl) return;
+
+    const yearObj = ensureYearObj(activeYear);
+    const cat = (yearObj.categories || []).find((c) => c.id === catId);
+    const subs = cat ? getCategorySubItems(cat) : [];
+    if (!cat || subs.length === 0) {
+      renderRtpCategoriesStep();
+      return;
+    }
+
+    if (rtpContext) rtpContext.activeCatId = catId;
+    if (titleEl) titleEl.textContent = cat.name;
+    if (subEl) subEl.textContent = `Choose one sub-item (${subs.length}) — tapping selects it immediately.`;
+    if (backBtn) backBtn.style.display = 'inline-flex';
+
+    const { catId: curCatId, subId: curSubId } = splitReceiptTargetVal(getCurrentTargetValForRtpContext());
+
+    bodyEl.innerHTML = subs.map((sub) => {
+      const isSelected = curCatId === cat.id && curSubId === sub.id;
+      const noteText = (sub.note || sub.description || '').trim();
+      return `
+        <label class="rtp-radio-row${isSelected ? ' is-selected' : ''}" data-rtp-sub-id="${escapeHtml(sub.id)}" data-rtp-parent-id="${escapeHtml(cat.id)}">
+          <input type="radio" name="rtpSubRadio" value="${escapeHtml(sub.id)}"${isSelected ? ' checked' : ''}>
+          <span class="rtp-radio-text">
+            <span class="rtp-radio-name">${escapeHtml(sub.name)}</span>
+            ${noteText ? `<span class="rtp-radio-note">${escapeHtml(noteText)}</span>` : ''}
+          </span>
+        </label>`;
+    }).join('');
+    bodyEl.scrollTop = 0;
+  }
+
+  function openReceiptTargetPicker(ctx) {
+    rtpClosing = false;
+    rtpContext = { ...ctx, activeCatId: null };
+    setRtpTriggerExpanded(rtpContext, true);
+    renderRtpCategoriesStep();
+    const modal = $('modalReceiptTargetPicker');
+    if (modal) modal.classList.add('open');
   }
 
   function renderGlobalRecentStoresUI() {
@@ -4201,23 +4330,17 @@
   function renderSplitLinesUI() {
     const container = $('grSplitLinesContainer');
     if (!container) return;
-    const yearObj = ensureYearObj(activeYear);
     container.innerHTML = globalSplitLines.map((line, idx) => {
-      const { catId, subId } = splitReceiptTargetVal(line.targetVal);
-      const cat = (yearObj.categories || []).find((c) => c.id === catId);
-      const subs = cat ? getCategorySubItems(cat) : [];
-      const subSelectHtml = subs.length > 0
-        ? `<select class="split-sub-select" data-split-sub="${line.id}" aria-label="Split item ${idx + 1} sub-item">${buildGlobalReceiptSubItemOptionsHtml(catId, subId || subs[0].id)}</select>`
-        : '';
+      const label = formatReceiptTargetLabel(line.targetVal);
       return `
       <div class="split-line-card" data-split-line-id="${line.id}">
         <div class="split-line-top">
-          <select data-split-cat="${line.id}" aria-label="Split item ${idx + 1} category">
-            ${buildGlobalReceiptCategoryOptionsHtml(catId)}
-          </select>
+          <button type="button" class="gr-target-picker-btn is-compact" data-split-pick-target="${line.id}" aria-label="Split item ${idx + 1} category or sub-item">
+            <span class="gr-target-picker-text">${escapeHtml(label)}</span>
+            <span class="gr-target-picker-caret" aria-hidden="true">▾</span>
+          </button>
           <button type="button" class="icon-btn-sm danger" data-split-remove="${line.id}" title="Remove split line">✕</button>
         </div>
-        ${subSelectHtml}
         <div class="split-line-bottom">
           <div class="entry-input-wrap">
             <span class="entry-prefix">$</span>
@@ -4265,7 +4388,7 @@
 
     const remTargetLblEl = $('grSplitRemTargetLabel');
     if (remTargetLblEl) {
-      const remT = resolveReceiptTarget(getSplitRemTargetVal());
+      const remT = resolveReceiptTarget(globalSplitRemTargetVal);
       remTargetLblEl.textContent = remT
         ? (remT.sub ? `${remT.sub.name} (${remT.cat.name})` : remT.cat.name)
         : 'Select category / sub-item';
@@ -4311,13 +4434,10 @@
     $('globalReceiptMonthHint').textContent = `Logs into ${mName} ${activeYear}. Enter exact cents or inline math (e.g. 10 + 14.99 + 6.50).`;
 
     const preTarget = getFirstReceiptTargetValue(preferredCatId || selectedCategoryDetailId);
-    const { catId: preCatId, subId: preSubId } = splitReceiptTargetVal(preTarget);
-    $('grSingleCatSelect').innerHTML = buildGlobalReceiptCategoryOptionsHtml(preCatId);
-    $('grSingleCatSelect').value = preCatId;
-    syncSingleReceiptSubPicker(preSubId);
-    $('grSplitRemCatSelect').innerHTML = buildGlobalReceiptCategoryOptionsHtml(preCatId);
-    $('grSplitRemCatSelect').value = preCatId;
-    syncSplitRemSubPicker(preSubId);
+    globalSingleTargetVal = preTarget;
+    globalSplitRemTargetVal = preTarget;
+    syncGlobalSingleTargetButton();
+    syncGlobalSplitRemTargetButton();
 
     // Default payment type from pre-selected category (defaults to 'card')
     const resolvedPre = resolveReceiptTarget(preTarget);
@@ -4347,10 +4467,7 @@
     renderGlobalCreditCardsUI();
     setGlobalReceiptMode('single');
     $('modalGlobalReceipt').classList.add('open');
-    setTimeout(() => {
-      const stInp = $('grStoreInput');
-      if (stInp) stInp.focus();
-    }, 60);
+    // Avoid auto-focusing store input on open so touch keyboards do not cover the Category / Sub-Item picker
     } catch (err) {
       console.error('openGlobalReceiptModal error:', err);
       showToast('Could not open Receipt window: ' + (err && err.message ? err.message : 'unexpected error'));
@@ -7863,20 +7980,87 @@
       $('updateBanner').classList.remove('show');
     });
     $('btnCheckUpdates').addEventListener('click', async () => {
-      if (!swRegistration) {
+      const btn = $('btnCheckUpdates');
+      if (isManualUpdateCheck || (btn && btn.disabled)) return;
+      if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
         showToast('Offline mode active (updates check requires HTTPS hosting).');
         return;
       }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        showToast('Could not check for updates while offline.');
+        return;
+      }
+
+      isManualUpdateCheck = true;
+      const origText = btn ? btn.textContent : '🔄 Check for Updates';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Checking...';
+      }
+
+      let foundDuringCheck = null;
+      const onManualUpdateFound = () => {
+        if (swRegistration && swRegistration.installing) {
+          foundDuringCheck = swRegistration.installing;
+        }
+      };
+
       try {
-        await swRegistration.update();
-        if (swRegistration.waiting) {
-          showUpdateBanner(swRegistration.waiting);
-          showToast('Update found! Tap "Update Now" above.');
+        const remoteInfoPromise = fetchRemoteBuildInfo();
+        let swErr = null;
+        if (swRegistration) {
+          swRegistration.addEventListener('updatefound', onManualUpdateFound);
+          try {
+            await swRegistration.update();
+          } catch (err) {
+            swErr = err;
+          } finally {
+            swRegistration.removeEventListener('updatefound', onManualUpdateFound);
+          }
+        }
+        const remoteInfo = await remoteInfoPromise;
+
+        // If a new service worker is currently downloading/installing, wait for it to settle before deciding
+        const installingWorker = swRegistration
+          ? (swRegistration.installing || foundDuringCheck)
+          : null;
+        let settledInstalledWorker = null;
+
+        if (installingWorker && !(swRegistration && swRegistration.waiting)) {
+          if (btn) btn.textContent = 'Downloading update...';
+          const finalState = await waitForInstallingWorker(installingWorker, 12000);
+          if (finalState === 'installed' && navigator.serviceWorker.controller) {
+            settledInstalledWorker = (swRegistration && swRegistration.waiting) || installingWorker;
+          }
+        }
+
+        const waitingOrInstalled = (swRegistration && swRegistration.waiting)
+          ? swRegistration.waiting
+          : settledInstalledWorker;
+
+        if (remoteInfo.isNewer || waitingOrInstalled) {
+          const verStr = remoteInfo.isNewer && remoteInfo.remoteNum !== null
+            ? String(remoteInfo.remoteNum)
+            : detectedRemoteVer;
+          showUpdateBanner(waitingOrInstalled, verStr);
+          showToast(verStr
+            ? `Budget Master v${verStr} found! Tap "Update Now" above.`
+            : 'Update found! Tap "Update Now" above.');
+        } else if (remoteInfo.offline && swErr) {
+          showToast('Could not check for updates while offline.');
+        } else if (!swRegistration && !remoteInfo.ok) {
+          showToast('Could not check for updates right now. Try again shortly.');
         } else {
           showToast(`Budget Master v${APP_VERSION} is up to date.`);
         }
       } catch {
         showToast('Could not check for updates while offline.');
+      } finally {
+        isManualUpdateCheck = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
       }
     });
 
@@ -8035,6 +8219,7 @@
     $('btnOpenGlobalReceiptCats').addEventListener('click', () => openGlobalReceiptModal(selectedCategoryDetailId));
 
     const closeGlobalReceipt = () => {
+      closeReceiptTargetPicker();
       managingGlobalStores = false;
       managingGlobalCards = false;
       $('modalGlobalReceipt').classList.remove('open');
@@ -8054,11 +8239,49 @@
       setGlobalReceiptPayTypeUI(btn.dataset.setPaytype);
     });
 
-    $('grSingleCatSelect').addEventListener('change', () => {
-      syncSingleReceiptSubPicker(null);
-      const res = resolveReceiptTarget(getSingleReceiptTargetVal());
-      if (res && res.cat) {
-        setGlobalReceiptPayTypeUI(getCategoryDefaultPayType(res.cat));
+    $('btnGrSingleTarget').addEventListener('click', () => {
+      openReceiptTargetPicker({ kind: 'single' });
+    });
+
+    $('btnGrSplitRemTarget').addEventListener('click', () => {
+      openReceiptTargetPicker({ kind: 'rem' });
+    });
+
+    $('btnCloseRtpTop').addEventListener('click', closeReceiptTargetPicker);
+    $('btnCancelRtp').addEventListener('click', closeReceiptTargetPicker);
+    $('btnRtpBack').addEventListener('click', renderRtpCategoriesStep);
+    $('modalReceiptTargetPicker').addEventListener('click', (e) => {
+      if (e.target === $('modalReceiptTargetPicker')) closeReceiptTargetPicker();
+    });
+
+    $('rtpBody').addEventListener('click', (e) => {
+      if (rtpClosing) return;
+      const catBtn = e.target.closest('[data-rtp-cat-id]');
+      if (catBtn) {
+        const catId = catBtn.dataset.rtpCatId;
+        const yearObj = ensureYearObj(activeYear);
+        const cat = (yearObj.categories || []).find((c) => c.id === catId);
+        if (!cat) return;
+        const subs = getCategorySubItems(cat);
+        if (subs.length > 0) {
+          renderRtpSubItemsStep(catId);
+        } else {
+          applyReceiptTargetSelection(catId);
+        }
+        return;
+      }
+
+      const subRow = e.target.closest('[data-rtp-sub-id]');
+      if (subRow) {
+        e.preventDefault();
+        const parentId = subRow.dataset.rtpParentId;
+        const subId = subRow.dataset.rtpSubId;
+        const radio = subRow.querySelector('input[type="radio"]');
+        if (radio) radio.checked = true;
+        subRow.closest('#rtpBody').querySelectorAll('.rtp-radio-row').forEach((r) => r.classList.remove('is-selected'));
+        subRow.classList.add('is-selected');
+        const val = composeReceiptTargetVal(parentId, subId);
+        setTimeout(() => applyReceiptTargetSelection(val), 90);
       }
     });
 
@@ -8205,11 +8428,7 @@
     $('grSplitTotalInput').addEventListener('input', updateSplitReceiptCalculations);
     $('grSplitTaxInput').addEventListener('input', updateSplitReceiptCalculations);
     $('grSplitRemTaxable').addEventListener('change', updateSplitReceiptCalculations);
-    $('grSplitRemCatSelect').addEventListener('change', () => {
-      syncSplitRemSubPicker(null);
-      updateSplitReceiptCalculations();
-    });
-    $('grSplitRemSubSelect').addEventListener('change', updateSplitReceiptCalculations);
+
 
     $('btnAddSplitLine').addEventListener('click', () => {
       globalSplitLines.push({
@@ -8234,29 +8453,6 @@
     });
 
     $('grSplitLinesContainer').addEventListener('change', (e) => {
-      const catSel = e.target.closest('select[data-split-cat]');
-      if (catSel) {
-        const line = globalSplitLines.find((l) => l.id === catSel.dataset.splitCat);
-        if (line) {
-          const newCatId = catSel.value;
-          const cat = ensureYearObj(activeYear).categories.find((c) => c.id === newCatId);
-          const subs = cat ? getCategorySubItems(cat) : [];
-          line.targetVal = subs.length > 0 ? composeReceiptTargetVal(newCatId, subs[0].id) : newCatId;
-          renderSplitLinesUI();
-          updateSplitReceiptCalculations();
-        }
-        return;
-      }
-      const subSel = e.target.closest('select[data-split-sub]');
-      if (subSel) {
-        const line = globalSplitLines.find((l) => l.id === subSel.dataset.splitSub);
-        if (line) {
-          const { catId } = splitReceiptTargetVal(line.targetVal);
-          line.targetVal = composeReceiptTargetVal(catId, subSel.value);
-          updateSplitReceiptCalculations();
-        }
-        return;
-      }
       const chk = e.target.closest('input[data-split-taxable]');
       if (chk) {
         const line = globalSplitLines.find((l) => l.id === chk.dataset.splitTaxable);
@@ -8268,6 +8464,11 @@
     });
 
     $('grSplitLinesContainer').addEventListener('click', (e) => {
+      const pickBtn = e.target.closest('[data-split-pick-target]');
+      if (pickBtn) {
+        openReceiptTargetPicker({ kind: 'line', lineId: pickBtn.dataset.splitPickTarget });
+        return;
+      }
       const remBtn = e.target.closest('[data-split-remove]');
       if (!remBtn) return;
       globalSplitLines = globalSplitLines.filter((l) => l.id !== remBtn.dataset.splitRemove);
@@ -8282,7 +8483,7 @@
       const cardName = payType === 'card' ? ($('grCardInput') ? $('grCardInput').value.trim() : '') : '';
 
       if (globalReceiptMode === 'single') {
-        const target = resolveReceiptTarget(getSingleReceiptTargetVal());
+        const target = resolveReceiptTarget(globalSingleTargetVal);
         if (!target) {
           showToast('Select a category or sub-item.');
           return;
@@ -8331,7 +8532,7 @@
         }
       }
       if (res.remPreTaxCents > 0 || (postings.length === 0 && res.remFinalCents > 0)) {
-        const remT = resolveReceiptTarget(getSplitRemTargetVal());
+        const remT = resolveReceiptTarget(globalSplitRemTargetVal);
         if (!remT) {
           showToast('Select a category for the Remaining Balance.');
           return;
@@ -9377,6 +9578,10 @@
       if (!listEl) return;
 
       listEl.addEventListener('keydown', async (e) => {
+        if (e.key === 'Escape' && $('modalReceiptTargetPicker') && $('modalReceiptTargetPicker').classList.contains('open')) {
+          closeReceiptTargetPicker();
+          return;
+        }
         if (e.key === 'Escape' && e.target.closest('[data-inline-editor]')) {
           e.preventDefault();
           activeInlinePill = null;

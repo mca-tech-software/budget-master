@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="71">
+<html lang="en" data-app-version="72">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="71">
+  <meta id="appBuildId" name="app-build-id" content="72">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=71">
+  <link rel="stylesheet" href="./styles.css?v=72">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v71 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v72 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -635,8 +635,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v71</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">71</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v72</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">72</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1855,12 +1855,11 @@
       <!-- SINGLE RECEIPT PANEL -->
       <div id="grSinglePanel">
         <div class="form-field">
-          <label for="grSingleCatSelect">Category</label>
-          <select id="grSingleCatSelect"></select>
-        </div>
-        <div id="grSingleSubWrap" class="form-field" style="display:none;">
-          <label for="grSingleSubSelect">Sub-Item</label>
-          <select id="grSingleSubSelect"></select>
+          <label for="btnGrSingleTarget">Category / Sub-Item</label>
+          <button type="button" id="btnGrSingleTarget" class="gr-target-picker-btn" aria-haspopup="dialog" aria-expanded="false">
+            <span id="grSingleTargetLabel" class="gr-target-picker-text">Select category...</span>
+            <span class="gr-target-picker-caret" aria-hidden="true">▾</span>
+          </button>
         </div>
         <div class="form-field" style="margin-bottom:6px;">
           <label for="grSingleAmountInput">Amount ($) — supports inline math (e.g. <code>10 + 14.99 + 6.50</code>)</label>
@@ -1912,14 +1911,14 @@
             <span id="grSplitRemTotalBadge" class="v-pill v-good num">$0.00</span>
           </div>
           <div class="split-rem-controls">
-            <select id="grSplitRemCatSelect" aria-label="Remainder category"></select>
+            <button type="button" id="btnGrSplitRemTarget" class="gr-target-picker-btn is-compact" aria-haspopup="dialog" aria-expanded="false" aria-label="Remainder category or sub-item">
+              <span id="grSplitRemTargetBtnLabel" class="gr-target-picker-text">Select category...</span>
+              <span class="gr-target-picker-caret" aria-hidden="true">▾</span>
+            </button>
             <label class="split-tax-check">
               <input id="grSplitRemTaxable" type="checkbox" checked>
               <span>Taxable</span>
             </label>
-          </div>
-          <div id="grSplitRemSubWrap" class="split-rem-sub-wrap" style="display:none;">
-            <select id="grSplitRemSubSelect" aria-label="Remainder sub-item"></select>
           </div>
         </div>
 
@@ -1930,6 +1929,26 @@
       <div class="btn-row" style="margin-top:14px;">
         <button id="btnCancelGlobalReceipt" class="btn btn-outline" type="button">Cancel</button>
         <button id="btnSaveGlobalReceipt" class="btn btn-primary" type="button" style="margin-left:auto;">✓ Save Receipt</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Stacked Receipt Category & Sub-Item Radio Picker -->
+  <div id="modalReceiptTargetPicker" class="modal-backdrop is-nested" role="dialog" aria-modal="true" aria-labelledby="rtpTitle">
+    <div class="modal-card">
+      <div class="panel-header-row" style="margin-bottom:8px;">
+        <div>
+          <h3 id="rtpTitle" style="margin:0;">Select Category</h3>
+          <p id="rtpSubtitle" class="muted" style="margin:2px 0 0; font-size:12.5px;">Choose a category. Categories with sub-items open radio choices next.</p>
+        </div>
+        <button id="btnCloseRtpTop" class="btn btn-outline btn-sm" type="button" aria-label="Close picker">✕</button>
+      </div>
+
+      <div id="rtpBody" class="rtp-body"></div>
+
+      <div class="btn-row" style="margin-top:12px;">
+        <button id="btnRtpBack" class="btn btn-outline btn-sm" type="button" style="display:none;">← Back</button>
+        <button id="btnCancelRtp" class="btn btn-outline btn-sm" type="button" style="margin-left:auto;">Cancel</button>
       </div>
     </div>
   </div>
@@ -2000,8 +2019,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=71"></script>
-  <script src="./xlsx-engine.js?v=71"></script>
-  <script src="./app.js?v=71"></script>
+  <script src="./crypto-storage.js?v=72"></script>
+  <script src="./xlsx-engine.js?v=72"></script>
+  <script src="./app.js?v=72"></script>
 </body>
 </html>
