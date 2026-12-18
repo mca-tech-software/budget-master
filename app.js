@@ -1,5 +1,5 @@
 /**
- * Budget Master v74 — Main Application Controller
+ * Budget Master v76 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '74';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '76';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -2886,14 +2886,15 @@
       const tags = [];
       if (showRefundBadge && ent.isRefund) tags.push('<span class="receipt-refund-badge">↩ Refund</span>');
       if (ent.isPriorBalance) tags.push('<span class="badge-mini">Prior Balance</span>');
-      const noteTxt = ent.note ? ` • 📝 ${escapeHtml(ent.note)}` : '';
+      const metaParts = [payText];
+      if (ent.note) metaParts.push(`📝 ${ent.note}`);
       return `
         <tr class="diag-receipt-row">
-          <td class="diag-receipt-indent" colspan="2">${tags.join(' ')} ${escapeHtml(ent.label)} <span class="muted">(${escapeHtml(ent.monthShort)})</span>${noteTxt}</td>
-          <td>Receipt</td>
-          <td class="diag-num">—</td>
+          <td class="diag-receipt-indent">
+            <div>${tags.join(' ')} ${escapeHtml(ent.label)} <span class="muted">(${escapeHtml(ent.monthShort)})</span></div>
+            <div class="diag-receipt-meta">${escapeHtml(metaParts.join(' • '))}</div>
+          </td>
           <td class="diag-num">${formatCents(ent.amountCents)}</td>
-          <td>${escapeHtml(payText)}</td>
         </tr>`;
     }).join('');
   }
@@ -2961,7 +2962,7 @@
 
     const emitSection = (sectionTitle, items, subtotalLabel, parentSumCents, leafSumCents, budgetSumCents, sectionKey) => {
       if (items.length === 0) return;
-      rowsHtml.push(`<tr class="diag-section-row"><td colspan="6">${escapeHtml(sectionTitle)} (${items.length})</td></tr>`);
+      rowsHtml.push(`<tr class="diag-section-row"><td colspan="2">${escapeHtml(sectionTitle)} (${items.length})</td></tr>`);
 
       let shownCount = 0;
       for (const item of items) {
@@ -3009,11 +3010,7 @@
         rowsHtml.push(`
           <tr class="diag-parent-row${isMismatchParent ? ' diag-mismatch-row' : ''}${hasExpandableCatRcpts ? ' diag-expandable' : ''}"${hasExpandableCatRcpts ? ` data-diag-row-key="${escapeHtml(catExpandKey)}"` : ''}>
             <td>${catNameHtml}</td>
-            <td>${escapeHtml(item.group)}</td>
-            <td>${escapeHtml(item.typeLabel)}</td>
-            <td class="diag-num">${formatCents(item.budgetCents)}</td>
             <td class="diag-num">${formatCents(item.amountCents)}</td>
-            <td>${escapeHtml(parentCheckParts.join(' • '))}</td>
           </tr>`);
 
         if (isCatExpanded) {
@@ -3055,11 +3052,7 @@
           rowsHtml.push(`
             <tr class="diag-sub-row${isSubMismatch ? ' diag-mismatch-row' : ''}${hasExpandableSubRcpts ? ' diag-expandable' : ''}"${hasExpandableSubRcpts ? ` data-diag-row-key="${escapeHtml(subExpandKey)}"` : ''}>
               <td class="diag-indent">${subNameHtml}</td>
-              <td>${escapeHtml(item.group)}</td>
-              <td>Sub-Item</td>
-              <td class="diag-num">—</td>
               <td class="diag-num">${formatCents(sub.amountCents)}</td>
-              <td>${escapeHtml(subCheckParts.join(' • '))}</td>
             </tr>`);
 
           if (isSubExpanded) {
@@ -3094,19 +3087,13 @@
       }
 
       if (shownCount === 0) {
-        rowsHtml.push(`<tr class="diag-sub-row"><td colspan="6" style="font-style:italic;">No matching rows in this section.</td></tr>`);
+        rowsHtml.push(`<tr class="diag-sub-row"><td colspan="2" style="font-style:italic;">No matching rows in this section.</td></tr>`);
       }
-
-      const subMatchNote = parentSumCents === leafSumCents
-        ? '✓ Matches leaf sum'
-        : `⚠️ Leaf sum: ${formatCents(leafSumCents)}`;
 
       rowsHtml.push(`
         <tr class="diag-subtotal-row">
-          <td colspan="3">${escapeHtml(subtotalLabel)}</td>
-          <td class="diag-num">${formatCents(budgetSumCents)}</td>
+          <td>${escapeHtml(subtotalLabel)}</td>
           <td class="diag-num">${formatCents(parentSumCents)}</td>
-          <td>${escapeHtml(subMatchNote)}</td>
         </tr>`);
     };
 
@@ -3115,7 +3102,7 @@
     emitSection('Loans / 0% Financing', snap.loanItems, `Subtotal: Loans / 0% Financing (${snap.loanCount})`, snap.loanParentSumCents, snap.loanParentSumCents, snap.loanAnnualSumCents, 'Loan');
 
     if (rowsHtml.length === 0) {
-      rowsHtml.push('<tr><td colspan="6" class="muted" style="text-align:center; padding:16px;">No categories found for this fiscal year.</td></tr>');
+      rowsHtml.push('<tr><td colspan="2" class="muted" style="text-align:center; padding:16px;">No categories found for this fiscal year.</td></tr>');
     }
 
     const tbody = $('diagTableBody');

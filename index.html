@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="74">
+<html lang="en" data-app-version="76">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="74">
+  <meta id="appBuildId" name="app-build-id" content="76">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=74">
+  <link rel="stylesheet" href="./styles.css?v=76">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v74 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v76 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -654,8 +654,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v74</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">74</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v76</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">76</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -721,11 +721,7 @@
               <thead>
                 <tr>
                   <th>Category / Sub-Item</th>
-                  <th>Group</th>
-                  <th>Type</th>
-                  <th style="text-align:right;">Budget / Limit</th>
-                  <th style="text-align:right;">Amount</th>
-                  <th>Check</th>
+                  <th class="diag-col-amt">Amount</th>
                 </tr>
               </thead>
               <tbody id="diagTableBody"></tbody>
@@ -1943,7 +1939,7 @@
         <div id="help-sec-import-sync" class="help-section-card">
           <h4>7. Excel Import / Export, Diagnostics &amp; Device Sync</h4>
           <ul>
-            <li><strong>🔍 Diagnostics (Excel Reconciliation):</strong> In <strong>⚙️ Settings</strong>, the Diagnostics card stays collapsed to a single slim bar when turned <strong>OFF</strong>. Flip it <strong>ON</strong> to view every category and sub-item (with tap-to-expand individual receipts), automatic sync/duplicate/hidden-parent/negative checks (including one-tap <strong>🛠 Fix Parent Roll-Ups</strong>), Budget-tab tie-out totals, <strong>Mismatches only</strong> and search filters, <strong>📋 Copy for Excel</strong> (with separate <code>Leaf Amount</code> and <code>Parent Roll-Up</code> columns to prevent double-counting), and a read-only <strong>App &amp; Face ID</strong> status card. Flipping it <strong>OFF</strong> or locking the vault collapses and clears it immediately.</li>
+            <li><strong>🔍 Diagnostics (Excel Reconciliation):</strong> In <strong>⚙️ Settings</strong>, the Diagnostics card stays collapsed to a single slim bar when turned <strong>OFF</strong>. Flip it <strong>ON</strong> to view a phone-friendly 2-column list (<strong>Category / Sub-Item</strong> and <strong>Amount</strong>) with tap-to-expand individual receipts, automatic sync/duplicate/hidden-parent/negative checks listed at the top (with one-tap <strong>🛠 Fix Parent Roll-Ups</strong>), Budget-tab tie-out totals, <strong>Hide $0.00 / blank</strong>, <strong>Mismatches only</strong>, search, <strong>🔄 Refresh</strong>, <strong>📋 Copy for Excel</strong> (still exports all 9 columns with separate <code>Leaf Amount</code> and <code>Parent Roll-Up</code> columns to prevent double-counting), and a read-only <strong>App &amp; Face ID</strong> status card. Flipping it <strong>OFF</strong> or locking the vault collapses and clears it immediately.</li>
             <li><strong>Multi-Tab Excel (.xlsx) Import:</strong> In <strong>⚙️ Settings → Offline Excel / CSV Import</strong>, choose your unencrypted <code>.xlsx</code> workbook. Import one year tab at a time (committed tabs show a <code>✓</code> checkmark), then tap <strong>✓ Done / Clear Preview</strong> when finished. <em>Tip:</em> If merge-mode updates an existing sub-item that already has logged receipts, check Diagnostics afterward to confirm receipts match the stored total.</li>
             <li><strong>Syncing Between Phone &amp; iPad:</strong> Because Budget Master has no cloud server, transfer updates between devices by tapping <strong>🔐 Export Encrypted .vault.json</strong> in Settings on one device, saving it to Google Drive, and tapping <strong>⬆ Restore .vault.json</strong> in Settings on your other device.</li>
             <li><strong>App Updates:</strong> When a new version is published to GitHub Pages, tap <strong>Update Now</strong> on the top banner, or open <strong>⚙️ Settings → Check for Updates</strong>—the button shows <strong>Checking...</strong> (and <strong>Downloading update...</strong> while installing) before confirming whether an update is ready or you are up to date, without losing your vault data.</li>
@@ -2178,8 +2174,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=74"></script>
-  <script src="./xlsx-engine.js?v=74"></script>
-  <script src="./app.js?v=74"></script>
+  <script src="./crypto-storage.js?v=76"></script>
+  <script src="./xlsx-engine.js?v=76"></script>
+  <script src="./app.js?v=76"></script>
 </body>
 </html>
