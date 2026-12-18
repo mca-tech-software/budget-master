@@ -1,5 +1,5 @@
 /**
- * Budget Master v66 — Main Application Controller
+ * Budget Master v67 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '66';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '67';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -1801,18 +1801,43 @@
     return state.years[yr];
   }
 
-  function populateExistingGroupsDatalist() {
-    const dl = $('existingGroupsList');
-    if (!dl || !state) return;
+  function populateCategoryGroupSelect(selectedGroup = '') {
+    const sel = $('catGroupSelect');
+    if (!sel || !state) return;
     const yearObj = ensureYearObj(activeYear);
     const seen = new Set(['Essential Living', 'Housing', 'Health & Insurance', 'Discretionary']);
     for (const c of yearObj.categories) {
       const g = (c.group || '').trim();
       if (g) seen.add(g);
     }
-    dl.innerHTML = Array.from(seen)
-      .map((g) => `<option value="${escapeHtml(g)}"></option>`)
+    const cleanSelected = String(selectedGroup || '').trim();
+    if (cleanSelected) seen.add(cleanSelected);
+
+    const opts = Array.from(seen)
+      .map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`)
       .join('');
+    sel.innerHTML = opts + '<option value="__NEW__">+ Create New Group / Section...</option>';
+
+    if (cleanSelected && seen.has(cleanSelected)) {
+      sel.value = cleanSelected;
+    } else if (sel.options.length > 0) {
+      sel.selectedIndex = 0;
+    }
+    syncCategoryGroupCustomVisibility(false);
+  }
+
+  function syncCategoryGroupCustomVisibility(focusCustom = false) {
+    const sel = $('catGroupSelect');
+    const wrap = $('catGroupCustomWrap');
+    const inp = $('catGroupCustomInput');
+    if (!sel || !wrap) return;
+    const isNew = sel.value === '__NEW__';
+    wrap.style.display = isNew ? 'block' : 'none';
+    if (!isNew && inp) {
+      inp.value = '';
+    } else if (isNew && focusCustom && inp) {
+      setTimeout(() => inp.focus(), 30);
+    }
   }
 
   // ---- Core Financial Math Engine (Integer Cents — Annual-First + Roll-Forward + Schedule-Aware) ----
@@ -8560,10 +8585,9 @@
         } else {
           const cat = ensureYearObj(activeYear).categories.find((c) => c.id === editCatBtn.dataset.resEditCat);
           if (!cat) return;
-          populateExistingGroupsDatalist();
+          populateCategoryGroupSelect(cat.group || 'Essential Living');
           $('modalCatTitle').textContent = 'Edit Category';
           $('catEditId').value = cat.id;
-          $('catGroupInput').value = cat.group || '';
           $('catNameInput').value = cat.name;
           if ($('catDescNoteInput')) $('catDescNoteInput').value = cat.description || '';
           $('catAnnualInput').value = ((cat.annualBudgetCents || 0) / 100).toFixed(2);
@@ -9643,10 +9667,9 @@
       if (editBtn) {
         const cat = ensureYearObj(activeYear).categories.find((c) => c.id === editBtn.dataset.editCat);
         if (!cat) return;
-        populateExistingGroupsDatalist();
+        populateCategoryGroupSelect(cat.group || 'Essential Living');
         $('modalCatTitle').textContent = 'Edit Category';
         $('catEditId').value = cat.id;
-        $('catGroupInput').value = cat.group || '';
         $('catNameInput').value = cat.name;
         if ($('catDescNoteInput')) $('catDescNoteInput').value = cat.description || '';
         $('catAnnualInput').value = ((cat.annualBudgetCents || 0) / 100).toFixed(2);
@@ -9688,7 +9711,7 @@
         }
         $('btnDeleteCategory').style.display = 'inline-flex';
         $('modalCategory').classList.add('open');
-        setTimeout(() => $('catGroupInput').focus(), 60);
+        setTimeout(() => $('catNameInput').focus(), 60);
         return;
       }
 
@@ -10434,9 +10457,9 @@
     }
 
     function openAddCategoryModal(defaultMode = 'standard') {
-      populateExistingGroupsDatalist();
+      const defaultGrp = defaultMode === 'finance' ? 'Loans & 0% Financing' : 'Essential Living';
+      populateCategoryGroupSelect(defaultGrp);
       $('catEditId').value = '';
-      $('catGroupInput').value = defaultMode === 'finance' ? 'Loans & 0% Financing' : 'Essential Living';
       $('catNameInput').value = '';
       if ($('catDescNoteInput')) $('catDescNoteInput').value = '';
       $('catAnnualInput').value = '';
@@ -10470,8 +10493,7 @@
       $('btnDeleteCategory').style.display = 'none';
       $('modalCategory').classList.add('open');
       setTimeout(() => {
-        $('catGroupInput').focus();
-        $('catGroupInput').select();
+        $('catNameInput').focus();
       }, 60);
     }
 
@@ -10528,10 +10550,25 @@
       }
     });
 
+    const catGroupSel = $('catGroupSelect');
+    if (catGroupSel) {
+      catGroupSel.addEventListener('change', () => syncCategoryGroupCustomVisibility(true));
+    }
     $('btnCloseCatModal').addEventListener('click', () => $('modalCategory').classList.remove('open'));
     $('btnSaveCategory').addEventListener('click', async () => {
       const mode = $('catEntryMode').value || 'standard';
-      const group = $('catGroupInput').value.trim() || (mode === 'finance' ? 'Loans & 0% Financing' : 'General');
+      const rawSelGroup = $('catGroupSelect') ? $('catGroupSelect').value : '';
+      let group = '';
+      if (rawSelGroup === '__NEW__') {
+        group = ($('catGroupCustomInput') ? $('catGroupCustomInput').value : '').trim();
+        if (!group) {
+          showToast('Enter a name for the new group / section.');
+          if ($('catGroupCustomInput')) $('catGroupCustomInput').focus();
+          return;
+        }
+      } else {
+        group = rawSelGroup.trim() || (mode === 'finance' ? 'Loans & 0% Financing' : 'General');
+      }
       const name = $('catNameInput').value.trim();
       const catDescription = ($('catDescNoteInput') ? $('catDescNoteInput').value : '').trim();
       const yearObj = ensureYearObj(activeYear);

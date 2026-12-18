@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="66">
+<html lang="en" data-app-version="67">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="66">
+  <meta id="appBuildId" name="app-build-id" content="67">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=66">
+  <link rel="stylesheet" href="./styles.css?v=67">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v66 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v67 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -638,8 +638,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v66</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">66</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v67</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">67</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -977,9 +977,11 @@
       </div>
 
       <div class="form-field">
-        <label for="catGroupInput">Group / Section</label>
-        <input id="catGroupInput" type="text" list="existingGroupsList" placeholder="e.g., Essential Living">
-        <datalist id="existingGroupsList"></datalist>
+        <label for="catGroupSelect">Group / Section</label>
+        <select id="catGroupSelect"></select>
+        <div id="catGroupCustomWrap" style="display:none; margin-top:6px;">
+          <input id="catGroupCustomInput" type="text" placeholder="Enter new group / section name...">
+        </div>
       </div>
       <div class="form-field">
         <label for="catNameInput" id="catNameLabel">Category Name</label>
@@ -1994,8 +1996,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=66"></script>
-  <script src="./xlsx-engine.js?v=66"></script>
-  <script src="./app.js?v=66"></script>
+  <script src="./crypto-storage.js?v=67"></script>
+  <script src="./xlsx-engine.js?v=67"></script>
+  <script src="./app.js?v=67"></script>
 </body>
 </html>
