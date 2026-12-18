@@ -1,5 +1,5 @@
 /**
- * Budget Master v68 — Main Application Controller
+ * Budget Master v70 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '68';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '70';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -889,10 +889,9 @@
       for (const st of state.customStores) recordLabel(st, 0.5);
     }
 
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, 30)
-      .map(([key]) => displayMap.get(key));
+    return Array.from(displayMap.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([, label]) => label);
   }
 
   function rememberGlobalStore(storeName) {
@@ -2022,6 +2021,10 @@
     let ytdSpentCents = 0;
     let totalYearSpentCents = 0;
     let monthSpentCents = 0;
+    let directCategoryMonthSpentCents = 0;
+    let directCategoryYtdSpentCents = 0;
+    let loanMonthSpentCents = 0;
+    let loanYtdSpentCents = 0;
 
     let priorReserveTotalCents = 0;
     let priorReserveYtdDrawnCents = 0;
@@ -2052,8 +2055,18 @@
         allocatedCatsCents += met.annual;
         ytdSpentCents += met.ytdActual;
         totalYearSpentCents += met.totalYearActual;
-        if (met.monthActual !== null && met.monthActual !== undefined) {
-          monthSpentCents += met.monthActual;
+        if (isLoan) {
+          loanYtdSpentCents += met.ytdActual;
+          if (met.monthActual !== null && met.monthActual !== undefined) {
+            loanMonthSpentCents += met.monthActual;
+            monthSpentCents += met.monthActual;
+          }
+        } else {
+          directCategoryYtdSpentCents += met.ytdActual;
+          if (met.monthActual !== null && met.monthActual !== undefined) {
+            directCategoryMonthSpentCents += met.monthActual;
+            monthSpentCents += met.monthActual;
+          }
         }
       }
 
@@ -2104,6 +2117,11 @@
       effectiveAnnualBudgetCents,
       ytdSpentCents: totalYtdOutflowCents,
       directOperatingYtdSpentCents: ytdSpentCents,
+      directCategoryYtdSpentCents,
+      directCategoryMonthSpentCents,
+      loanYtdSpentCents,
+      loanMonthSpentCents,
+      directOperatingMonthSpentCents: monthSpentCents,
       totalYearSpentCents: totalFullYearOutflowCents,
       monthSpentCents: totalMonthOutflowCents,
       ytdPaceVarianceCents,
@@ -2325,6 +2343,8 @@
     openReceiptsMenuCatId = null;
     const jumpDd = $('catJumpDropdown');
     if (jumpDd) jumpDd.style.display = 'none';
+    const budgetJumpDd = $('budgetCatJumpDropdown');
+    if (budgetJumpDd) budgetJumpDd.style.display = 'none';
 
     savTransferFilterKey = '__ALL__';
     const subJumpDd = $('subItemsJumpDropdown');
@@ -2645,7 +2665,7 @@
     const unpaidLoans = getUnpaidScheduledLoansForMonth(yearObj, activeYear, monthKey);
     const totals = getYearBudgetTotals(yearObj, monthKey);
     const moTarget = Math.round(totals.effectiveAnnualBudgetCents / 12);
-    const moSpent = totals.monthSpentCents;
+    const moSpent = totals.directCategoryMonthSpentCents;
 
     panel.style.display = 'block';
     const hasHardOver = alertList.some((x) => x.isAnnualOver);
@@ -2795,7 +2815,7 @@
     const activeAlertList = getOverBudgetCategoriesForMonth(yearObj, activeMonth);
     const annualOverCats = activeAlertList.filter((x) => x.isAnnualOver);
     const paceSpikeCats = activeAlertList.filter((x) => !x.isAnnualOver);
-    const activeSpent = totals.monthSpentCents;
+    const activeSpent = totals.directCategoryMonthSpentCents;
     const activeDiff = monthlyTarget - activeSpent;
     const isOverallAnnualOver = totals.remainingBudgetCents < 0;
     const isSoftWarn = !isOverallAnnualOver && activeSpent > monthlyTarget;
@@ -2835,13 +2855,23 @@
       `<span class="v-pill ${statusPillCls} num">${escapeHtml(statusBadgeText)}</span>`;
 
     const ccMain = getYearMonthCreditCardSummary(yearObj, activeMonth);
-    const ccNote = ccMain.totalCount > 0
-      ? ` • 💳 Card Owed: ${formatCents(ccMain.totalUnpaidCents)}`
+    const hsaMain = getYearHsaSummary(yearObj, activeMonth);
+    const nextYrResNote = totals.nextYearReserveMonthCents > 0
+      ? ` • 🌱 Next-Yr Reserve: ${formatCents(totals.nextYearReserveMonthCents)}/mo`
+      : '';
+    const loanPaidNote = totals.loanMonthSpentCents > 0
+      ? ` • 💳 Loans Paid: ${formatCents(totals.loanMonthSpentCents)}`
       : '';
     const resDrawNote = totals.priorReserveMonthDrawnCents > 0
       ? ` • 🏦 Reserve Drawn: ${formatCents(totals.priorReserveMonthDrawnCents)}`
       : '';
-    const rolledSummaryLine = `<div class="muted num" style="font-size:12px; width:100%;">All Categories Rolled Up: <strong>${formatCents(activeSpent)}</strong> spent of <strong>${formatCents(monthlyTarget)}</strong> monthly target (${totals.remainingBudgetCents >= 0 ? `${formatCents(totals.remainingBudgetCents)} left for ${activeYear}` : `${formatCents(Math.abs(totals.remainingBudgetCents))} over ${activeYear}`})${resDrawNote}${ccNote}</div>`;
+    const hsaNote = hsaMain.monthCents > 0
+      ? ` • 🏥 HSA: ${formatCents(hsaMain.monthCents)}`
+      : '';
+    const ccNote = ccMain.totalCount > 0
+      ? ` • 💳 Card Owed: ${formatCents(ccMain.totalUnpaidCents)}`
+      : '';
+    const rolledSummaryLine = `<div class="muted num" style="font-size:12px; width:100%;">All Categories Rolled Up: <strong>${formatCents(activeSpent)}</strong> spent of <strong>${formatCents(monthlyTarget)}</strong> monthly target (${totals.remainingBudgetCents >= 0 ? `${formatCents(totals.remainingBudgetCents)} left for ${activeYear}` : `${formatCents(Math.abs(totals.remainingBudgetCents))} over ${activeYear}`})${nextYrResNote}${loanPaidNote}${resDrawNote}${hsaNote}${ccNote}</div>`;
 
     const inspectBtn = $('btnInspectMonthOver');
     const chipsEl = $('mainMonthOverChips');
@@ -2880,7 +2910,7 @@
       if (catsChipsEl) catsChipsEl.innerHTML = chipsEl.innerHTML;
     }
 
-    // 2. Full-Year Trajectory Chart on Main Page (current-year income budget outflow only)
+    // 2. Full-Year Trajectory Chart & 12-Month Grid (direct regular category spending only — matches Excel column sum)
     const monthlyActuals = MONTHS.map((mk) => {
       let sum = 0;
       for (const c of (yearObj.categories || [])) {
@@ -2888,10 +2918,6 @@
         if (!c.usePriorReserve) {
           const v = c.monthlyActualsCents ? c.monthlyActualsCents[mk] : null;
           if (v !== null && v !== undefined) sum += v;
-        }
-        const nextRes = Math.max(0, Math.round(Number(c.nextYearReserveCents) || 0));
-        if (nextRes > 0) {
-          sum += Math.round(nextRes / 12);
         }
       }
       return sum;
@@ -2976,7 +3002,7 @@
     const activeCatCount = (yearObj.categories || []).filter((c) => !isLoanCategory(c)).length;
     const allCatsBtn = $('btnOpenAllCategoriesMain');
     if (allCatsBtn) {
-      allCatsBtn.textContent = `📂 All Categories (${activeCatCount})`;
+      allCatsBtn.textContent = `📂 Categories (${activeCatCount}) ▾`;
     }
     const subTitle = $('categoriesPageTitle');
     if (subTitle) {
@@ -3054,13 +3080,18 @@
   }
 
   function closeCategoryJumpDropdown() {
-    const dd = $('catJumpDropdown');
-    const btn = $('btnJumpCategoryMenu');
-    if (dd) {
-      dd.style.display = 'none';
-      dd.style.transform = '';
-    }
-    if (btn) btn.setAttribute('aria-expanded', 'false');
+    [
+      ['catJumpDropdown', 'btnJumpCategoryMenu'],
+      ['budgetCatJumpDropdown', 'btnOpenAllCategoriesMain']
+    ].forEach(([ddId, btnId]) => {
+      const dd = $(ddId);
+      const btn = $(btnId);
+      if (dd) {
+        dd.style.display = 'none';
+        dd.style.transform = '';
+      }
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    });
   }
 
   function closeSubItemsJumpDropdown() {
@@ -3107,7 +3138,7 @@
       ytdLblEl.textContent = mIdx === 0 ? 'Spent (Jan)' : `Spent (Jan–${MONTH_SHORT[mIdx]})`;
     }
     $('sumYtd').textContent = formatCents(totals.ytdSpentCents);
-    $('sumMonthActual').textContent = `${MONTH_SHORT[mIdx]}: ${formatCents(totals.monthSpentCents)} • Full Yr: ${formatCompact(totals.totalYearSpentCents)}`;
+    $('sumMonthActual').textContent = `${MONTH_SHORT[mIdx]}: ${formatCents(totals.directCategoryMonthSpentCents)} • Full Yr: ${formatCompact(totals.totalYearSpentCents)}`;
 
     // Tile 3: Remaining Annual Budget (adjusts immediately with every expense or extra income)
     const remEl = $('sumRemaining');
@@ -3800,7 +3831,17 @@
 
 
   // ---- Centralized Global Receipt & Multi-Category Split Receipt Engine ----
-  function buildGlobalReceiptTargetOptionsHtml(selectedVal = '') {
+  function splitReceiptTargetVal(targetVal) {
+    const parts = String(targetVal || '').split('::');
+    return { catId: parts[0] || '', subId: parts[1] || '' };
+  }
+
+  function composeReceiptTargetVal(catId, subId) {
+    if (!catId) return '';
+    return subId ? `${catId}::${subId}` : catId;
+  }
+
+  function buildGlobalReceiptCategoryOptionsHtml(selectedCatId = '') {
     const yearObj = ensureYearObj(activeYear);
     const stdCats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
     if (stdCats.length === 0) {
@@ -3817,19 +3858,81 @@
       html += `<optgroup label="${escapeHtml(gName)}">`;
       for (const c of gCats) {
         const subs = getCategorySubItems(c);
-        if (subs.length > 0) {
-          for (const sub of subs) {
-            const val = `${c.id}::${sub.id}`;
-            html += `<option value="${escapeHtml(val)}"${selectedVal === val ? ' selected' : ''}>${escapeHtml(sub.name)} (${escapeHtml(c.name)})</option>`;
-          }
-        } else {
-          const val = c.id;
-          html += `<option value="${escapeHtml(val)}"${selectedVal === val ? ' selected' : ''}>${escapeHtml(c.name)}</option>`;
-        }
+        const label = subs.length > 0 ? `${c.name} (${subs.length})` : c.name;
+        html += `<option value="${escapeHtml(c.id)}"${selectedCatId === c.id ? ' selected' : ''}>${escapeHtml(label)}</option>`;
       }
       html += `</optgroup>`;
     }
     return html;
+  }
+
+  function buildGlobalReceiptSubItemOptionsHtml(catId, selectedSubId = '') {
+    const yearObj = ensureYearObj(activeYear);
+    const cat = (yearObj.categories || []).find((c) => c.id === catId);
+    if (!cat) return '';
+    const subs = getCategorySubItems(cat);
+    if (subs.length === 0) return '';
+    return subs
+      .map((sub) => `<option value="${escapeHtml(sub.id)}"${selectedSubId === sub.id ? ' selected' : ''}>${escapeHtml(sub.name)}</option>`)
+      .join('');
+  }
+
+  function syncSingleReceiptSubPicker(preferredSubId = null) {
+    const catSel = $('grSingleCatSelect');
+    const subWrap = $('grSingleSubWrap');
+    const subSel = $('grSingleSubSelect');
+    if (!catSel || !subWrap || !subSel) return;
+    const catId = catSel.value;
+    const yearObj = ensureYearObj(activeYear);
+    const cat = (yearObj.categories || []).find((c) => c.id === catId);
+    const subs = cat ? getCategorySubItems(cat) : [];
+    if (subs.length > 0) {
+      const chosenSubId = (preferredSubId && subs.some((s) => s.id === preferredSubId)) ? preferredSubId : subs[0].id;
+      subSel.innerHTML = buildGlobalReceiptSubItemOptionsHtml(catId, chosenSubId);
+      subSel.value = chosenSubId;
+      subWrap.style.display = 'block';
+    } else {
+      subSel.innerHTML = '';
+      subWrap.style.display = 'none';
+    }
+  }
+
+  function getSingleReceiptTargetVal() {
+    const catSel = $('grSingleCatSelect');
+    const subWrap = $('grSingleSubWrap');
+    const subSel = $('grSingleSubSelect');
+    const catId = catSel ? catSel.value : '';
+    const subId = (subWrap && subWrap.style.display !== 'none' && subSel) ? subSel.value : '';
+    return composeReceiptTargetVal(catId, subId);
+  }
+
+  function syncSplitRemSubPicker(preferredSubId = null) {
+    const catSel = $('grSplitRemCatSelect');
+    const subWrap = $('grSplitRemSubWrap');
+    const subSel = $('grSplitRemSubSelect');
+    if (!catSel || !subWrap || !subSel) return;
+    const catId = catSel.value;
+    const yearObj = ensureYearObj(activeYear);
+    const cat = (yearObj.categories || []).find((c) => c.id === catId);
+    const subs = cat ? getCategorySubItems(cat) : [];
+    if (subs.length > 0) {
+      const chosenSubId = (preferredSubId && subs.some((s) => s.id === preferredSubId)) ? preferredSubId : subs[0].id;
+      subSel.innerHTML = buildGlobalReceiptSubItemOptionsHtml(catId, chosenSubId);
+      subSel.value = chosenSubId;
+      subWrap.style.display = 'block';
+    } else {
+      subSel.innerHTML = '';
+      subWrap.style.display = 'none';
+    }
+  }
+
+  function getSplitRemTargetVal() {
+    const catSel = $('grSplitRemCatSelect');
+    const subWrap = $('grSplitRemSubWrap');
+    const subSel = $('grSplitRemSubSelect');
+    const catId = catSel ? catSel.value : '';
+    const subId = (subWrap && subWrap.style.display !== 'none' && subSel) ? subSel.value : '';
+    return composeReceiptTargetVal(catId, subId);
   }
 
   function getFirstReceiptTargetValue(preferredCatId = null) {
@@ -3867,21 +3970,27 @@
       wrap.innerHTML = '';
       return;
     }
+    const curVal = ($('grStoreInput') ? $('grStoreInput').value : '').trim().toLowerCase();
+    const storeOptsHtml = stores
+      .map((st) => `<option value="${escapeHtml(st)}"${curVal === st.toLowerCase() ? ' selected' : ''}>${escapeHtml(st)}</option>`)
+      .join('');
     const manageBox = managingGlobalStores
       ? `<div class="store-manage-box" style="margin-top:6px;">
-          <div class="muted" style="font-size:11px;">Fix a typo or remove an unwanted name from your global <strong>Recent</strong> store list (updates matching receipts across all categories):</div>
+          <div class="muted" style="font-size:11px;">Fix a typo or remove an unwanted name from your saved store list (updates matching receipts across all categories):</div>
           ${stores.map((st) => `
             <div class="store-manage-row" data-gr-store-row>
               <input type="text" data-gr-store-rename-inp value="${escapeHtml(st)}" aria-label="Edit store name ${escapeHtml(st)}">
               <button type="button" class="store-manage-btn is-rename" data-gr-rename-store="${escapeHtml(st)}">✓ Save</button>
-              <button type="button" class="store-manage-btn is-remove" data-gr-remove-store="${escapeHtml(st)}" title="Remove from Recent list">🗑</button>
+              <button type="button" class="store-manage-btn is-remove" data-gr-remove-store="${escapeHtml(st)}" title="Remove from saved store list">🗑</button>
             </div>`).join('')}
         </div>`
       : '';
     wrap.innerHTML = `
-      <div class="store-suggest-row">
-        <span class="store-suggest-label">Recent:</span>
-        ${stores.map((st) => `<button type="button" class="store-pick-chip" data-gr-pick-store="${escapeHtml(st)}">${escapeHtml(st)}</button>`).join('')}
+      <div class="gr-store-picker-row">
+        <select id="grStoreSelect" class="gr-store-select" aria-label="Saved stores alphabetical list">
+          <option value="">— Saved Stores A–Z (${stores.length}) —</option>
+          ${storeOptsHtml}
+        </select>
         <button type="button" class="store-manage-toggle${managingGlobalStores ? ' is-active' : ''}" data-gr-toggle-manage>${managingGlobalStores ? 'Done' : '✎ Edit List'}</button>
       </div>
       ${manageBox}`;
@@ -4092,14 +4201,23 @@
   function renderSplitLinesUI() {
     const container = $('grSplitLinesContainer');
     if (!container) return;
-    container.innerHTML = globalSplitLines.map((line, idx) => `
+    const yearObj = ensureYearObj(activeYear);
+    container.innerHTML = globalSplitLines.map((line, idx) => {
+      const { catId, subId } = splitReceiptTargetVal(line.targetVal);
+      const cat = (yearObj.categories || []).find((c) => c.id === catId);
+      const subs = cat ? getCategorySubItems(cat) : [];
+      const subSelectHtml = subs.length > 0
+        ? `<select class="split-sub-select" data-split-sub="${line.id}" aria-label="Split item ${idx + 1} sub-item">${buildGlobalReceiptSubItemOptionsHtml(catId, subId || subs[0].id)}</select>`
+        : '';
+      return `
       <div class="split-line-card" data-split-line-id="${line.id}">
         <div class="split-line-top">
-          <select data-split-target="${line.id}" aria-label="Split item ${idx + 1} category">
-            ${buildGlobalReceiptTargetOptionsHtml(line.targetVal)}
+          <select data-split-cat="${line.id}" aria-label="Split item ${idx + 1} category">
+            ${buildGlobalReceiptCategoryOptionsHtml(catId)}
           </select>
           <button type="button" class="icon-btn-sm danger" data-split-remove="${line.id}" title="Remove split line">✕</button>
         </div>
+        ${subSelectHtml}
         <div class="split-line-bottom">
           <div class="entry-input-wrap">
             <span class="entry-prefix">$</span>
@@ -4111,7 +4229,8 @@
           </label>
         </div>
         <div class="split-line-calc num" data-split-calc="${line.id}">Pre-tax: $0.00 • +Tax: $0.00 = <strong>$0.00</strong></div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
   }
 
   function updateSplitReceiptCalculations() {
@@ -4146,7 +4265,7 @@
 
     const remTargetLblEl = $('grSplitRemTargetLabel');
     if (remTargetLblEl) {
-      const remT = resolveReceiptTarget($('grSplitRemTargetSelect').value);
+      const remT = resolveReceiptTarget(getSplitRemTargetVal());
       remTargetLblEl.textContent = remT
         ? (remT.sub ? `${remT.sub.name} (${remT.cat.name})` : remT.cat.name)
         : 'Select category / sub-item';
@@ -4192,8 +4311,13 @@
     $('globalReceiptMonthHint').textContent = `Logs into ${mName} ${activeYear}. Enter exact cents or inline math (e.g. 10 + 14.99 + 6.50).`;
 
     const preTarget = getFirstReceiptTargetValue(preferredCatId || selectedCategoryDetailId);
-    $('grSingleTargetSelect').innerHTML = buildGlobalReceiptTargetOptionsHtml(preTarget);
-    $('grSplitRemTargetSelect').innerHTML = buildGlobalReceiptTargetOptionsHtml(preTarget);
+    const { catId: preCatId, subId: preSubId } = splitReceiptTargetVal(preTarget);
+    $('grSingleCatSelect').innerHTML = buildGlobalReceiptCategoryOptionsHtml(preCatId);
+    $('grSingleCatSelect').value = preCatId;
+    syncSingleReceiptSubPicker(preSubId);
+    $('grSplitRemCatSelect').innerHTML = buildGlobalReceiptCategoryOptionsHtml(preCatId);
+    $('grSplitRemCatSelect').value = preCatId;
+    syncSplitRemSubPicker(preSubId);
 
     // Default payment type from pre-selected category (defaults to 'card')
     const resolvedPre = resolveReceiptTarget(preTarget);
@@ -7929,10 +8053,35 @@
       setGlobalReceiptPayTypeUI(btn.dataset.setPaytype);
     });
 
-    $('grSingleTargetSelect').addEventListener('change', () => {
-      const res = resolveReceiptTarget($('grSingleTargetSelect').value);
+    $('grSingleCatSelect').addEventListener('change', () => {
+      syncSingleReceiptSubPicker(null);
+      const res = resolveReceiptTarget(getSingleReceiptTargetVal());
       if (res && res.cat) {
         setGlobalReceiptPayTypeUI(getCategoryDefaultPayType(res.cat));
+      }
+    });
+
+    $('grStoreInput').addEventListener('input', () => {
+      const sel = $('grStoreSelect');
+      if (!sel) return;
+      const typed = ($('grStoreInput').value || '').trim().toLowerCase();
+      let matched = '';
+      for (const opt of sel.options) {
+        if (opt.value && opt.value.toLowerCase() === typed) {
+          matched = opt.value;
+          break;
+        }
+      }
+      sel.value = matched;
+    });
+
+    $('grRecentStoresWrap').addEventListener('change', (e) => {
+      const sel = e.target.closest('#grStoreSelect');
+      if (!sel) return;
+      if (sel.value) {
+        $('grStoreInput').value = sel.value;
+        if (globalReceiptMode === 'single') $('grSingleAmountInput').focus();
+        else $('grSplitTotalInput').focus();
       }
     });
 
@@ -8055,7 +8204,11 @@
     $('grSplitTotalInput').addEventListener('input', updateSplitReceiptCalculations);
     $('grSplitTaxInput').addEventListener('input', updateSplitReceiptCalculations);
     $('grSplitRemTaxable').addEventListener('change', updateSplitReceiptCalculations);
-    $('grSplitRemTargetSelect').addEventListener('change', updateSplitReceiptCalculations);
+    $('grSplitRemCatSelect').addEventListener('change', () => {
+      syncSplitRemSubPicker(null);
+      updateSplitReceiptCalculations();
+    });
+    $('grSplitRemSubSelect').addEventListener('change', updateSplitReceiptCalculations);
 
     $('btnAddSplitLine').addEventListener('click', () => {
       globalSplitLines.push({
@@ -8080,10 +8233,27 @@
     });
 
     $('grSplitLinesContainer').addEventListener('change', (e) => {
-      const sel = e.target.closest('select[data-split-target]');
-      if (sel) {
-        const line = globalSplitLines.find((l) => l.id === sel.dataset.splitTarget);
-        if (line) line.targetVal = sel.value;
+      const catSel = e.target.closest('select[data-split-cat]');
+      if (catSel) {
+        const line = globalSplitLines.find((l) => l.id === catSel.dataset.splitCat);
+        if (line) {
+          const newCatId = catSel.value;
+          const cat = ensureYearObj(activeYear).categories.find((c) => c.id === newCatId);
+          const subs = cat ? getCategorySubItems(cat) : [];
+          line.targetVal = subs.length > 0 ? composeReceiptTargetVal(newCatId, subs[0].id) : newCatId;
+          renderSplitLinesUI();
+          updateSplitReceiptCalculations();
+        }
+        return;
+      }
+      const subSel = e.target.closest('select[data-split-sub]');
+      if (subSel) {
+        const line = globalSplitLines.find((l) => l.id === subSel.dataset.splitSub);
+        if (line) {
+          const { catId } = splitReceiptTargetVal(line.targetVal);
+          line.targetVal = composeReceiptTargetVal(catId, subSel.value);
+          updateSplitReceiptCalculations();
+        }
         return;
       }
       const chk = e.target.closest('input[data-split-taxable]');
@@ -8111,7 +8281,7 @@
       const cardName = payType === 'card' ? ($('grCardInput') ? $('grCardInput').value.trim() : '') : '';
 
       if (globalReceiptMode === 'single') {
-        const target = resolveReceiptTarget($('grSingleTargetSelect').value);
+        const target = resolveReceiptTarget(getSingleReceiptTargetVal());
         if (!target) {
           showToast('Select a category or sub-item.');
           return;
@@ -8160,7 +8330,7 @@
         }
       }
       if (res.remPreTaxCents > 0 || (postings.length === 0 && res.remFinalCents > 0)) {
-        const remT = resolveReceiptTarget($('grSplitRemTargetSelect').value);
+        const remT = resolveReceiptTarget(getSplitRemTargetVal());
         if (!remT) {
           showToast('Select a category for the Remaining Balance.');
           return;
@@ -8788,8 +8958,29 @@
 
     const btnOpenAllCats = $('btnOpenAllCategoriesMain');
     if (btnOpenAllCats) {
-      btnOpenAllCats.addEventListener('click', () => {
-        selectedCategoryDetailId = null;
+      btnOpenAllCats.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const dd = $('budgetCatJumpDropdown');
+        if (!dd) return;
+        const isOpen = dd.style.display !== 'none';
+        if (isOpen) {
+          closeCategoryJumpDropdown();
+        } else {
+          renderCategoryJumpDropdown('budgetCatJumpDropdown');
+          dd.style.display = 'flex';
+          positionDropdownWithinViewport(dd);
+          btnOpenAllCats.setAttribute('aria-expanded', 'true');
+        }
+      });
+    }
+
+    const budgetCatDd = $('budgetCatJumpDropdown');
+    if (budgetCatDd) {
+      budgetCatDd.addEventListener('click', (e) => {
+        const item = e.target.closest('[data-jump-cat-id]');
+        if (!item) return;
+        const targetId = item.dataset.jumpCatId;
+        selectedCategoryDetailId = targetId === '__ALL__' ? null : targetId;
         activeInlinePill = null;
         openReceiptsMenuCatId = null;
         closeCategoryJumpDropdown();
@@ -8920,7 +9111,8 @@
 
     document.addEventListener('click', (e) => {
       const dd = $('catJumpDropdown');
-      if (dd && dd.style.display !== 'none' && !e.target.closest('.cat-jump-wrap')) {
+      const bdd = $('budgetCatJumpDropdown');
+      if (((dd && dd.style.display !== 'none') || (bdd && bdd.style.display !== 'none')) && !e.target.closest('.cat-jump-wrap')) {
         closeCategoryJumpDropdown();
       }
       const subDd = $('subItemsJumpDropdown');

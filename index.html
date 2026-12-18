@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="68">
+<html lang="en" data-app-version="70">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="68">
+  <meta id="appBuildId" name="app-build-id" content="70">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=68">
+  <link rel="stylesheet" href="./styles.css?v=70">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v68 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v70 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -146,7 +146,10 @@
         </div>
 
         <div class="budget-quick-actions-row">
-          <button id="btnOpenAllCategoriesMain" class="btn btn-outline btn-sm" type="button">📂 All Categories</button>
+          <div class="cat-jump-wrap">
+            <button id="btnOpenAllCategoriesMain" class="btn btn-outline btn-sm" type="button" aria-haspopup="true" aria-expanded="false">📂 Categories ▾</button>
+            <div id="budgetCatJumpDropdown" class="cat-jump-dropdown" role="menu" style="display:none;"></div>
+          </div>
           <button id="btnOpenGlobalReceiptMain" class="btn btn-primary btn-sm" type="button">🧾 + Receipt</button>
           <button id="btnAddCategory" class="btn btn-accent btn-sm" type="button">+ Category</button>
         </div>
@@ -638,8 +641,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v68</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">68</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v70</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">70</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1858,8 +1861,12 @@
       <!-- SINGLE RECEIPT PANEL -->
       <div id="grSinglePanel">
         <div class="form-field">
-          <label for="grSingleTargetSelect">Category / Sub-Item</label>
-          <select id="grSingleTargetSelect"></select>
+          <label for="grSingleCatSelect">Category</label>
+          <select id="grSingleCatSelect"></select>
+        </div>
+        <div id="grSingleSubWrap" class="form-field" style="display:none;">
+          <label for="grSingleSubSelect">Sub-Item</label>
+          <select id="grSingleSubSelect"></select>
         </div>
         <div class="form-field" style="margin-bottom:6px;">
           <label for="grSingleAmountInput">Amount ($) — supports inline math (e.g. <code>10 + 14.99 + 6.50</code>)</label>
@@ -1911,11 +1918,14 @@
             <span id="grSplitRemTotalBadge" class="v-pill v-good num">$0.00</span>
           </div>
           <div class="split-rem-controls">
-            <select id="grSplitRemTargetSelect" aria-label="Remainder category or sub-item"></select>
+            <select id="grSplitRemCatSelect" aria-label="Remainder category"></select>
             <label class="split-tax-check">
               <input id="grSplitRemTaxable" type="checkbox" checked>
               <span>Taxable</span>
             </label>
+          </div>
+          <div id="grSplitRemSubWrap" class="split-rem-sub-wrap" style="display:none;">
+            <select id="grSplitRemSubSelect" aria-label="Remainder sub-item"></select>
           </div>
         </div>
 
@@ -1996,8 +2006,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=68"></script>
-  <script src="./xlsx-engine.js?v=68"></script>
-  <script src="./app.js?v=68"></script>
+  <script src="./crypto-storage.js?v=70"></script>
+  <script src="./xlsx-engine.js?v=70"></script>
+  <script src="./app.js?v=70"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-/* Budget Master v68 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v70 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -4567,4 +4567,35 @@ button.cc-sum-item-row:active {
   overflow: hidden;
   text-overflow: ellipsis;
   margin-top: 1px;
+}
+
+
+/* Budget Master v69 — Alphabetical Store Picker & Two-Step Category/Sub-Item Receipt Picker */
+.gr-store-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.gr-store-select {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px !important;
+  padding: 6px 10px !important;
+  font-size: 13px !important;
+  background: var(--surface-alt) !important;
+  border-radius: 9px !important;
+}
+
+.split-sub-select {
+  margin-top: 2px;
+}
+
+.split-rem-sub-wrap {
+  margin-top: 2px;
+}
+
+.budget-quick-actions-row .cat-jump-wrap {
+  width: 100%;
 }
