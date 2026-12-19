@@ -1,5 +1,5 @@
 /**
- * Budget Master v83 — Main Application Controller
+ * Budget Master v84 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '83';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '84';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -322,7 +322,9 @@
   }
 
   function getYearHsaSummary(yearObj, monthKey) {
-    const cats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    const allCats = yearObj.categories || [];
+    const cats = allCats.filter((c) => !isLoanCategory(c));
+    const hsaLoans = allCats.filter((c) => isHsaLoanCategory(c));
     const mIdx = Math.max(0, MONTHS.indexOf(monthKey));
     let monthCents = 0;
     let ytdCents = 0;
@@ -356,6 +358,27 @@
         for (const sub of getCategorySubItems(cat)) {
           scanList(sub.monthlyEntries ? sub.monthlyEntries[mk] : null, mk, i, cat, sub);
         }
+      }
+    }
+
+    // Include monthly payments recorded on HSA / HRA-funded loans
+    for (const loan of hsaLoans) {
+      for (let i = 0; i < 12; i++) {
+        const mk = MONTHS[i];
+        const amt = loan.monthlyActualsCents ? loan.monthlyActualsCents[mk] : null;
+        if (amt === null || amt === undefined || amt === 0) continue;
+        fullYearCents += amt;
+        if (i <= mIdx) ytdCents += amt;
+        if (mk === monthKey) monthCents += amt;
+        items.push({
+          catId: loan.id,
+          catName: loan.name,
+          subName: '0% / Medical Loan',
+          monthKey: mk,
+          monthIdx: i,
+          label: `${loan.name} Payment`,
+          amountCents: amt
+        });
       }
     }
 
@@ -1454,6 +1477,10 @@
     return Boolean(cat && cat.financePlan && cat.financePlan.principalCents > 0 && cat.financePlan.termMonths > 0);
   }
 
+  function isHsaLoanCategory(cat) {
+    return Boolean(isLoanCategory(cat) && cat.financePlan && cat.financePlan.paidFromHsa);
+  }
+
   // ---- Financing / Installment Loan & Zero-Interest Payoff Warning Engine ----
   function computeFinancePlanStatus(plan, activeYrStr, activeMoKey) {
     if (!plan || !plan.principalCents || plan.principalCents <= 0 || !plan.termMonths || plan.termMonths <= 0) {
@@ -2227,7 +2254,10 @@
       if (!isLoan && (met.usePriorReserve || met.nextYearReserveCents > 0)) {
         reserveCategoryCount++;
       }
-      if (!isLoan && met.usePriorReserve) {
+      const isHsaLoan = isHsaLoanCategory(cat);
+      if (isHsaLoan) {
+        // HSA / HRA-funded loans deduct from the separate HSA bucket and never count against living budget totals
+      } else if (!isLoan && met.usePriorReserve) {
         priorReserveTotalCents += met.priorReserveCents;
         reserveCatsSavingsCoverCents += met.savingsCoverCents;
         priorReserveYtdDrawnCents += met.ytdActual;
@@ -2977,8 +3007,14 @@
       };
 
       if (isLoan) {
-        loanParentSumCents += entry.amountCents;
-        loanAnnualSumCents += entry.budgetCents;
+        if (isHsaLoanCategory(cat)) {
+          totalHsaCents += entry.amountCents;
+          entry.typeLabel = 'Loan / 0% (HSA/HRA)';
+          entry.hsaCents = entry.amountCents;
+        } else {
+          loanParentSumCents += entry.amountCents;
+          loanAnnualSumCents += entry.budgetCents;
+        }
         loanItems.push(entry);
       } else if (isRes) {
         resParentSumCents += entry.amountCents;
@@ -6455,7 +6491,7 @@
           <div class="cat-card">
             <div class="cat-top">
               <div class="cat-title-wrap">
-                <h3 class="cat-name">${escapeHtml(cat.name)}${headerAlertBadge}${itemOverdue ? ` <span class="badge-manual-overdue">Overdue</span>` : ''}</h3>
+                <h3 class="cat-name">${escapeHtml(cat.name)}${isHsaLoanCategory(cat) ? ` <span class="cat-hsa-tag" title="Deducted from HSA / HRA bucket (excluded from living budget)">🏥 HSA/HRA</span>` : ''}${headerAlertBadge}${itemOverdue ? ` <span class="badge-manual-overdue">Overdue</span>` : ''}</h3>
                 <div class="cat-meta num">Original: ${formatCents(fin.principalCents)} • Monthly: ${formatCents(fin.paymentCents)} • YTD Paid: ${formatCents(met.ytdActual)}</div>
               </div>
               <button type="button" class="icon-btn" data-toggle-drawer="${cat.id}" aria-label="Toggle 12-month history">${isOpen ? '▲' : '▼'}</button>
@@ -7243,6 +7279,7 @@
       $('finStartYearInput').value = String(plan.startYear || activeYear);
       $('finOverridePaymentInput').value = plan.overridePaymentCents ? (plan.overridePaymentCents / 100).toFixed(2) : '';
       $('finSyncDueCheckbox').checked = plan.syncAmountDue !== false;
+      if ($('finPaidFromHsaCheckbox')) $('finPaidFromHsaCheckbox').checked = Boolean(plan.paidFromHsa);
       $('btnRemoveFinancePlan').style.display = 'inline-flex';
     } else {
       $('finPrincipalInput').value = '';
@@ -7253,6 +7290,7 @@
       $('finStartYearInput').value = activeYear;
       $('finOverridePaymentInput').value = '';
       $('finSyncDueCheckbox').checked = true;
+      if ($('finPaidFromHsaCheckbox')) $('finPaidFromHsaCheckbox').checked = false;
       $('btnRemoveFinancePlan').style.display = 'none';
     }
 
@@ -7282,7 +7320,8 @@
       startMonth,
       startYear,
       overridePaymentCents,
-      syncAmountDue: $('finSyncDueCheckbox').checked
+      syncAmountDue: $('finSyncDueCheckbox').checked,
+      paidFromHsa: Boolean($('finPaidFromHsaCheckbox') && $('finPaidFromHsaCheckbox').checked)
     };
   }
 
@@ -12016,6 +12055,7 @@
           $('catFinDueDayInput').innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
           $('catFinOverrideInput').value = p.overridePaymentCents ? (p.overridePaymentCents / 100).toFixed(2) : '';
           $('catFinAnnualInput').value = ((cat.annualBudgetCents || 0) / 100).toFixed(2);
+          if ($('catFinPaidFromHsaInput')) $('catFinPaidFromHsaInput').checked = Boolean(p.paidFromHsa);
           setCategoryModalMode('finance');
         } else {
           const cFreq = normalizeFrequency(cat.frequency);
@@ -13024,6 +13064,7 @@
       $('catFinDueDayInput').innerHTML = buildDueDayOptionsHtml(15, activeYear, activeMonth);
       $('catFinOverrideInput').value = '';
       $('catFinAnnualInput').value = '';
+      if ($('catFinPaidFromHsaInput')) $('catFinPaidFromHsaInput').checked = false;
 
       setCategoryModalMode(defaultMode);
       $('btnDeleteCategory').style.display = 'none';
@@ -13142,7 +13183,8 @@
           startMonth,
           startYear,
           overridePaymentCents,
-          syncAmountDue: true
+          syncAmountDue: true,
+          paidFromHsa: Boolean($('catFinPaidFromHsaInput') && $('catFinPaidFromHsaInput').checked)
         };
 
         const finStatus = computeFinancePlanStatus(plan, activeYear, activeMonth);

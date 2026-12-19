@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="83">
+<html lang="en" data-app-version="84">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="83">
+  <meta id="appBuildId" name="app-build-id" content="84">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=83">
+  <link rel="stylesheet" href="./styles.css?v=84">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v83 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v84 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -666,8 +666,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v83</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">83</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v84</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">84</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1257,6 +1257,11 @@
             <span id="catFinPrevPayoff" class="v num">—</span>
           </div>
         </div>
+
+        <label class="checkbox-row" style="margin:10px 0 0;">
+          <input id="catFinPaidFromHsaInput" type="checkbox">
+          <span><strong>🏥 Paid from HSA / HRA Account</strong> (deducts monthly payments from your HSA bucket &amp; excludes this loan from living budget totals)</span>
+        </label>
       </div>
 
       <div class="btn-row" style="margin-top:14px;">
@@ -1519,6 +1524,10 @@
         <label class="checkbox-row" style="margin:2px 0 0;">
           <input id="finSyncDueCheckbox" type="checkbox" checked>
           <span>Auto-fill this month's <strong>Amount Due ($)</strong> on the item card with the calculated monthly payment</span>
+        </label>
+        <label class="checkbox-row" style="margin:4px 0 0;">
+          <input id="finPaidFromHsaCheckbox" type="checkbox">
+          <span><strong>🏥 Paid from HSA / HRA Account</strong> (deducts monthly payments from your HSA bucket &amp; excludes this loan from living budget totals)</span>
         </label>
       </div>
 
@@ -1909,7 +1918,7 @@
             <li><strong>Selective Year-End Surplus Sweep:</strong> In <strong>📊 Prior-Year Review &amp; Adjust</strong>, sweep a specific dollar amount of unspent year-end surplus into next year's reserve categories while keeping the rest free for investing.</li>
             <li><strong>4-Tile Additional Savings Overview &amp; Pool Override:</strong> Tracks <strong>Starting Savings</strong>, <strong>Pulled YTD</strong> (next-year reserve set-aside), <strong>Last-Year Reserve Pool</strong> (automatic or set manually with <strong>Save Pool</strong> / <strong>Auto</strong> reset), and <strong>Investment / Extra Expenses</strong> (free for the year after manual pulls). Use the <strong>Pulled by Category</strong> chips to filter the pull log below.</li>
             <li><strong>Adjusting Additional Savings Balance (<code>+ Add</code> / <code>− Subtract</code>):</strong> Directly beneath <strong>Save Balance</strong>, enter an amount (inline math supported like <code>420 + 15.25</code>) and optional note (e.g., <em>Credit card payoff</em>, <em>Next-month transfer in</em>, <em>Interest earned</em>), then tap <strong>+ Add</strong> or <strong>− Subtract</strong>. These entries adjust your <strong>Starting Savings</strong> and <strong>Investment / Extra Expenses</strong> balance without touching <strong>Budget</strong> Extra Income, category spending, or the <strong>manual pulls</strong> log. Subtractions below <code>$0.00</code> are blocked, and every logged adjustment has a <strong>🗑</strong> button to undo it. Use <strong>Save Balance</strong> above whenever you want to overwrite the balance directly.</li>
-            <li><strong>🏥 HSA Account Panel:</strong> Tracks your separate Health Savings Account starting balance (<strong>Save HSA</strong>), YTD/monthly HSA spending, and balance left. Any medical receipt marked <strong>🏥 HSA</strong> deducts from this bucket automatically and stays excluded from living budget totals.</li>
+            <li><strong>🏥 HSA Account Panel (Receipts &amp; Medical Loans):</strong> Tracks your separate Health Savings / HRA Account starting balance (<strong>Save HSA</strong>), YTD/monthly spending, and balance left. Any medical receipt marked <strong>🏥 HSA</strong>—and any Loan / 0% Financing item checked <strong>Paid from HSA / HRA Account</strong>—deducts from this bucket automatically and stays excluded from living budget totals.</li>
             <li><strong>What <code>[UNCOVERED $X.XX]</code> Means:</strong> This tag does <em>not</em> mean a bill is unpaid or missing a payment—it means recorded spending from January through your Active Month (whether marked <strong>✓ Paid</strong> or <strong>💳 Credit Card (Unpaid)</strong>) has exceeded that category's Annual Allocation or Starting Prior-Year Reserve. Marking a bill as Paid will not clear it; to clear it, cover the shortfall from Additional Savings, raise the category's limit, or edit/remove a receipt. (<strong><code>[ABOVE PACE]</code></strong> simply means a regular category is spending ahead of its monthly roll-forward pace while staying inside its full-year total.)</li>
           </ul>
 
@@ -2220,8 +2229,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=83"></script>
-  <script src="./xlsx-engine.js?v=83"></script>
-  <script src="./app.js?v=83"></script>
+  <script src="./crypto-storage.js?v=84"></script>
+  <script src="./xlsx-engine.js?v=84"></script>
+  <script src="./app.js?v=84"></script>
 </body>
 </html>
