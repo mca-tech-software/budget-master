@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="85">
+<html lang="en" data-app-version="87">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="85">
+  <meta id="appBuildId" name="app-build-id" content="87">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=85">
+  <link rel="stylesheet" href="./styles.css?v=87">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v85 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v87 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -280,7 +280,7 @@
       <div class="panel">
         <div class="panel-header-row">
           <div>
-            <h2>🪣 Prior-Year Reserve Envelopes (<span id="reserveTabYearLabel">2026</span>)</h2>
+            <h2>🪣 Prior-Year Reserve Categories (<span id="reserveTabYearLabel">2026</span>)</h2>
             <p class="muted" style="margin-bottom:0;">
               Each reserve category tracks its own starting balance independently — only a category that exceeds its own balance turns red. Unspent carryover rolls forward as a separate non-blocking buffer.
             </p>
@@ -300,9 +300,9 @@
             <span id="resTabMonthDrawn" class="sub num">Full Year (Jan–Dec)</span>
           </div>
           <div class="summary-tile">
-            <span class="k">Envelopes Left</span>
+            <span class="k">Reserve Left</span>
             <span id="resTabRemainingTotal" class="v num text-good">$0.00</span>
-            <span id="resTabNextYrSub" class="sub num">All envelopes healthy</span>
+            <span id="resTabNextYrSub" class="sub num">All categories healthy</span>
           </div>
           <div class="summary-tile">
             <span class="k">Carryover Buffer</span>
@@ -681,8 +681,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v85</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">85</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v87</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">87</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1178,6 +1178,10 @@
           <div id="catPriorReserveWrap" class="form-field" style="display:none; margin-top:8px; margin-bottom:0;">
             <label for="catPriorReserveInput">Starting Prior-Year Reserve Balance ($)</label>
             <input id="catPriorReserveInput" type="text" inputmode="decimal" placeholder="0.00">
+            <label class="checkbox-row" style="margin:8px 0 0;">
+              <input id="catReserveNoRolloverInput" type="checkbox">
+              <span><strong>Reset unspent at year-end (do not roll over)</strong> — starts next year with only its Next-Year Set-Aside and releases leftovers to Investment / Extra Expenses</span>
+            </label>
           </div>
           <div class="form-field" style="margin-top:8px; margin-bottom:0;">
             <label for="catNextYearReserveInput">Next-Year Reserve Contribution ($/yr — set aside from this year's income for next year)</label>
@@ -1659,9 +1663,9 @@
           </label>
         </div>
         <div class="pct-adjust-row" style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--border);">
-          <label for="analysisSurplusSweepInput" style="font-size:12px; font-weight:700; color:var(--text);">Sweep Unspent Surplus to Next-Yr Reserve ($):</label>
+          <label for="analysisSurplusSweepInput" style="font-size:12px; font-weight:700; color:var(--text);">Sweep Unspent Surplus to Investment / Extra Expenses ($):</label>
           <input id="analysisSurplusSweepInput" type="text" inputmode="decimal" value="0.00" style="width:120px; min-height:36px; padding:6px 10px; font-size:13.5px; background:var(--surface);">
-          <span id="analysisSurplusAvailHint" class="muted num" style="font-size:11.5px;">Available unspent: $0.00 (rest stays free for investing)</span>
+          <span id="analysisSurplusAvailHint" class="muted num" style="font-size:11.5px;">Available regular surplus: $0.00 • Released reserve unspent: $0.00</span>
         </div>
       </div>
 
@@ -1928,7 +1932,7 @@
         <div id="help-sec-reserve" class="help-section-card">
           <h4>4. 🪣 Reserve Tab — Bucket of Money from Last Year, Additional Savings &amp; HSA</h4>
           <ul>
-            <li><strong>Per-Category Envelopes (No Cross-Category Blame):</strong> Ideal for expenses funded from money saved last year—such as <strong>Vacation, Christmas, Birthdays, HOA, Property Taxes, Federal Tax, or State Tax</strong>. Every reserve category tracks its own balance independently (<code>Starting Balance + Savings Cover − Full Year Drawn</code>). Only a category that spends past its own balance turns red and shows its true negative deficit (e.g., <code>−$111.00</code>); healthy categories with money left stay green regardless of payment month.</li>
+            <li><strong>Per-Category Reserves (No Cross-Category Blame):</strong> Ideal for expenses funded from money saved last year—such as <strong>Vacation, Christmas, Birthdays, HOA, Property Taxes, Federal Tax, or State Tax</strong>. Every reserve category tracks its own balance independently (<code>Starting Balance + Savings Cover − Full Year Drawn</code>). Only a category that spends past its own balance turns red and shows its true negative deficit (e.g., <code>−$111.00</code>); healthy categories with money left stay green regardless of payment month.</li>
             <li><strong>Unassigned Carryover Buffer &amp; Year-End Deficit Reset:</strong> Unspent prior-year budget rolls into the new year as a separate non-blocking <strong>Carryover Buffer</strong>—use <strong>+ Assign Buffer to Starting Reserve</strong> to move funds into any reserve category (with <strong>🗑</strong> Undo), or use the <strong>Last-Year Reserve Pool Override</strong> inside <strong>Additional Savings</strong> to adjust the deducted amount manually. At year-end rollover, unspent balances stay attached to each category while any mid-year deficit resets cleanly to <code>$0.00</code> for next year.</li>
             <li><strong>How to Enable &amp; View Reserve Categories:</strong> In <strong>Add Category</strong> or <strong>Edit Category</strong>, check <strong>Funded from Prior-Year Reserve</strong> and enter your <strong>Starting Prior-Year Reserve Balance ($)</strong> (plus optional <strong>Next-Year Reserve Contribution ($/yr)</strong>). On the <strong>🪣 Reserve</strong> tab, tap <strong>📂 View Reserve Categories (N)</strong> to inspect, pull (<strong>+ Pull</strong> / <strong>− Return</strong>, picking a sub-item when present), or adjust each category's reserve balance. Flipping a regular category with existing spending into Prior-Year Reserve prompts a confirmation warning first.</li>
             <li><strong>Selective Year-End Surplus Sweep:</strong> In <strong>📊 Prior-Year Review &amp; Adjust</strong>, sweep a specific dollar amount of unspent year-end surplus into next year's reserve categories while keeping the rest free for investing.</li>
@@ -2245,8 +2249,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=85"></script>
-  <script src="./xlsx-engine.js?v=85"></script>
-  <script src="./app.js?v=85"></script>
+  <script src="./crypto-storage.js?v=87"></script>
+  <script src="./xlsx-engine.js?v=87"></script>
+  <script src="./app.js?v=87"></script>
 </body>
 </html>

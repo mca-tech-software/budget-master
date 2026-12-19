@@ -1,5 +1,5 @@
 /**
- * Budget Master v85 — Main Application Controller
+ * Budget Master v87 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '85';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '87';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -3381,8 +3381,8 @@
 
     const bufAvailDiag = Math.max(0, budgetTotals.unassignedBufferLeftCents || 0);
     const poolLabel = budgetTotals.hasPriorPoolOverride
-      ? `Override ${formatCents(budgetTotals.priorReserveTotalCents)} (envelopes: ${formatCents(budgetTotals.priorReserveCategoryStartCents)}, buffer: ${formatCents(bufAvailDiag)})`
-      : `Envelopes ${formatCents(budgetTotals.priorReserveCategoryStartCents)}${bufAvailDiag > 0 ? ` + Buffer ${formatCents(bufAvailDiag)}` : ''}`;
+      ? `Override ${formatCents(budgetTotals.priorReserveTotalCents)} (categories: ${formatCents(budgetTotals.priorReserveCategoryStartCents)}, buffer: ${formatCents(bufAvailDiag)})`
+      : `Categories ${formatCents(budgetTotals.priorReserveCategoryStartCents)}${bufAvailDiag > 0 ? ` + Buffer ${formatCents(bufAvailDiag)}` : ''}`;
 
     const refRowsHtml = [tieOutHtml];
     if (snap.totalNextYearReserveCents > 0) {
@@ -5763,10 +5763,11 @@
     const pulledNextYrCents = Math.max(0, Math.round(totals.nextYearReserveYtdCents || 0));
     const autoPriorPoolCents = Math.max(0, Math.round(totals.autoPriorReserveTotalCents || 0));
     const hasPriorPoolOverride = Boolean(totals.hasPriorPoolOverride);
-    const priorPoolDeductCents = hasPriorPoolOverride
+    const priorPoolBaseCents = hasPriorPoolOverride
       ? Math.round(yearObj.priorReservePoolOverrideCents)
       : autoPriorPoolCents;
     const priorPoolDrawnCents = Math.max(0, Math.round(fullYearTotals.priorReserveFullYearDrawnCents || 0));
+    const priorPoolDeductCents = Math.max(0, priorPoolBaseCents - priorPoolDrawnCents);
     const savInvExtraCents = savStartCents - pulledNextYrCents - priorPoolDeductCents - manualSavPulledCents;
 
     const savStartDisp = $('savStartDisplay');
@@ -5790,7 +5791,11 @@
     const savPriorPoolSub = $('savPriorPoolSub');
     if (savPriorPoolSub) {
       if (hasPriorPoolOverride) {
-        savPriorPoolSub.textContent = `Manual override (auto: ${formatCompact(autoPriorPoolCents)})`;
+        savPriorPoolSub.textContent = priorPoolDrawnCents > 0
+          ? `Override ${formatCompact(priorPoolBaseCents)} − ${formatCompact(priorPoolDrawnCents)} drawn`
+          : `Manual override (auto: ${formatCompact(autoPriorPoolCents)})`;
+      } else if (priorPoolDrawnCents > 0) {
+        savPriorPoolSub.textContent = `Auto ${formatCompact(priorPoolBaseCents)} − ${formatCompact(priorPoolDrawnCents)} drawn`;
       } else if (totals.unassignedBufferLeftCents > 0) {
         savPriorPoolSub.textContent = `Assigned + ${formatCompact(totals.unassignedBufferLeftCents)} buffer`;
       } else {
@@ -5856,7 +5861,7 @@
     if (priorOvInp) {
       priorOvInp.placeholder = `Auto: ${formatCents(autoPriorPoolCents)}`;
       if (document.activeElement !== priorOvInp) {
-        priorOvInp.value = hasPriorPoolOverride ? (priorPoolDeductCents / 100).toFixed(2) : '';
+        priorOvInp.value = hasPriorPoolOverride ? (priorPoolBaseCents / 100).toFixed(2) : '';
       }
     }
     const resetPriorOvBtn = $('btnResetPriorPoolOverride');
@@ -6102,7 +6107,7 @@
     if (fullYearTotals.priorReserveDeficitCatCount > 0) {
       $('resTabNextYrSub').textContent = `⚠️ ${fullYearTotals.priorReserveDeficitCatCount} in deficit (−${formatCents(fullYearTotals.priorReserveTotalDeficitCents)})`;
     } else {
-      $('resTabNextYrSub').textContent = `All envelopes healthy`;
+      $('resTabNextYrSub').textContent = `All categories healthy`;
     }
 
     // Per-Category Deficit Attribution ONLY (no shared-pool chronological blame!)
@@ -6192,7 +6197,7 @@
     }
     const nextDescEl = $('resNextYrDesc');
     if (nextDescEl) {
-      nextDescEl.textContent = `Annual target set aside from ${activeYear}: ${formatCents(totals.nextYearReserveAnnualCents)} (${formatCents(totals.nextYearReserveMonthCents)}/mo) • Envelopes Left: ${formatCents(fullYearTotals.priorReserveNetRemainingCents)}`;
+      nextDescEl.textContent = `Annual target set aside from ${activeYear}: ${formatCents(totals.nextYearReserveAnnualCents)} (${formatCents(totals.nextYearReserveMonthCents)}/mo) • Reserve Left: ${formatCents(fullYearTotals.priorReserveNetRemainingCents)}`;
     }
     const nextBadgeEl = $('resNextYrBadge');
     if (nextBadgeEl) {
@@ -6738,7 +6743,14 @@
     const surplusHintEl = $('analysisSurplusAvailHint');
     if (surplusHintEl) {
       const availSurplus = Math.max(0, variance);
-      surplusHintEl.textContent = `Available unspent: ${formatCents(availSurplus)} (any amount not swept stays free for investing)`;
+      let releasedPreviewCents = 0;
+      for (const r of analysisRows) {
+        if (r.sourceCat.usePriorReserve && r.sourceCat.reserveNoRollover) {
+          const mPrev = computeCategoryMetrics(r.sourceCat, '12');
+          releasedPreviewCents += Math.max(0, mPrev.remainingReserveCents || 0);
+        }
+      }
+      surplusHintEl.textContent = `Regular surplus: ${formatCents(availSurplus)} • Released reserve unspent: ${formatCents(releasedPreviewCents)} (both go to ${targetYr} Investment / Extra Expenses)`;
     }
 
     const targetExists = Boolean(state.years && state.years[targetYr] && state.years[targetYr].categories.length > 0);
@@ -6818,7 +6830,9 @@
 
   function computeNextYearCategoryReserveCarryCents(srcCat, extraSweepCents = 0) {
     const met = computeCategoryMetrics(srcCat, '12');
-    const unspentPrior = srcCat.usePriorReserve ? Math.max(0, met.remainingReserveCents || 0) : 0;
+    const unspentPrior = (srcCat.usePriorReserve && !srcCat.reserveNoRollover)
+      ? Math.max(0, met.remainingReserveCents || 0)
+      : 0;
     const setAside = Math.max(0, Math.round(Number(srcCat.nextYearReserveCents) || 0));
     return unspentPrior + setAside + Math.max(0, Math.round(extraSweepCents || 0));
   }
@@ -6842,15 +6856,15 @@
     const includeRollover = $('analysisIncludeRollover').checked;
     const parsedSweep = XlsxEngine.parseCurrencyToCents($('analysisSurplusSweepInput').value);
     const totalSweepCents = parsedSweep !== null && parsedSweep > 0 ? parsedSweep : 0;
-    const reserveEligibleRows = analysisRows.filter((r) => r.sourceCat.usePriorReserve || (r.sourceCat.nextYearReserveCents || 0) > 0);
-    const sweepPerReserveCat = reserveEligibleRows.length > 0 ? Math.floor(totalSweepCents / reserveEligibleRows.length) : 0;
-    let sweepRemainder = reserveEligibleRows.length > 0 ? (totalSweepCents - sweepPerReserveCat * reserveEligibleRows.length) : 0;
-    const sweepByRow = new Map();
-    for (const r of reserveEligibleRows) {
-      const addRem = sweepRemainder > 0 ? 1 : 0;
-      if (sweepRemainder > 0) sweepRemainder--;
-      sweepByRow.set(r, sweepPerReserveCat + addRem);
+    const sweepByRow = new Map(); // v87: Sweep goes straight to Investment / Extra Expenses (Additional Savings)
+    let releasedReserveUnspentCents = 0;
+    for (const r of analysisRows) {
+      if (r.sourceCat.usePriorReserve && r.sourceCat.reserveNoRollover) {
+        const mSrc = computeCategoryMetrics(r.sourceCat, '12');
+        releasedReserveUnspentCents += Math.max(0, mSrc.remainingReserveCents || 0);
+      }
     }
+    const totalAddedToSavingsCents = totalSweepCents + releasedReserveUnspentCents;
 
     const existingTarget = state.years && state.years[targetYr];
     const hasExistingCats = Boolean(existingTarget && Array.isArray(existingTarget.categories) && existingTarget.categories.length > 0);
@@ -10907,6 +10921,7 @@
           $('catUsePriorReserveInput').checked = hasPriorRes;
           syncCategoryReserveVisibility();
           $('catPriorReserveInput').value = cat.priorReserveCents ? (cat.priorReserveCents / 100).toFixed(2) : '';
+          if ($('catReserveNoRolloverInput')) $('catReserveNoRolloverInput').checked = Boolean(cat.reserveNoRollover);
           $('catNextYearReserveInput').value = cat.nextYearReserveCents ? (cat.nextYearReserveCents / 100).toFixed(2) : '';
           setCategoryModalMode('standard');
           $('btnDeleteCategory').style.display = 'inline-flex';
@@ -12130,6 +12145,7 @@
           $('catUsePriorReserveInput').checked = hasPriorRes;
           syncCategoryReserveVisibility();
           $('catPriorReserveInput').value = cat.priorReserveCents ? (cat.priorReserveCents / 100).toFixed(2) : '';
+          if ($('catReserveNoRolloverInput')) $('catReserveNoRolloverInput').checked = Boolean(cat.reserveNoRollover);
           $('catNextYearReserveInput').value = cat.nextYearReserveCents ? (cat.nextYearReserveCents / 100).toFixed(2) : '';
           setCategoryModalMode('standard');
         }
@@ -13100,6 +13116,7 @@
       $('catUsePriorReserveInput').checked = false;
       syncCategoryReserveVisibility();
       $('catPriorReserveInput').value = '';
+      if ($('catReserveNoRolloverInput')) $('catReserveNoRolloverInput').checked = false;
       $('catNextYearReserveInput').value = '';
 
       // Reset financing fields
@@ -13329,6 +13346,7 @@
       }
       const rollover = false;
       const usePriorReserve = $('catUsePriorReserveInput').checked;
+      const reserveNoRollover = usePriorReserve && Boolean($('catReserveNoRolloverInput') && $('catReserveNoRolloverInput').checked);
       const flexiblePacing = usePriorReserve ? false : $('catFlexiblePacingInput').checked;
       const parsedPriorRes = XlsxEngine.parseCurrencyToCents($('catPriorReserveInput').value);
       const priorReserveCents = usePriorReserve && parsedPriorRes !== null && parsedPriorRes > 0 ? parsedPriorRes : 0;
@@ -13356,6 +13374,7 @@
           cat.rollover = rollover;
           cat.flexiblePacing = flexiblePacing;
           cat.usePriorReserve = usePriorReserve;
+          cat.reserveNoRollover = reserveNoRollover;
           cat.priorReserveCents = priorReserveCents;
           cat.nextYearReserveCents = nextYearReserveCents;
         }
