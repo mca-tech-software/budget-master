@@ -1,5 +1,5 @@
 /**
- * Budget Master v82 — Main Application Controller
+ * Budget Master v83 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '82';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '83';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -5631,6 +5631,25 @@
   }
 
 
+  function syncResAllocSubSelectUI() {
+    const targetSel = $('resAllocTargetCatSelect');
+    const wrap = $('resAllocSubWrap');
+    const subSel = $('resAllocSubSelect');
+    if (!targetSel || !wrap || !subSel) return;
+    const yearObj = ensureYearObj(activeYear);
+    const cat = (yearObj.categories || []).find((c) => c.id === targetSel.value);
+    const subs = cat ? getCategorySubItems(cat) : [];
+    if (subs.length > 0) {
+      const prev = subSel.value;
+      subSel.innerHTML = subs.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
+      if (prev && subs.some((s) => s.id === prev)) subSel.value = prev;
+      wrap.style.display = 'block';
+    } else {
+      subSel.innerHTML = '';
+      wrap.style.display = 'none';
+    }
+  }
+
   // ---- Dedicated Prior-Year Reserve Bucket Tab View ----
   function renderReserveBucketView() {
     const yearObj = ensureYearObj(activeYear);
@@ -5776,7 +5795,7 @@
     if (priorOvInp) {
       priorOvInp.placeholder = `Auto: ${formatCents(autoPriorPoolCents)}`;
       if (document.activeElement !== priorOvInp) {
-        priorOvInp.value = hasPriorPoolOverride ? (priorPoolBaseCents / 100).toFixed(2) : '';
+        priorOvInp.value = hasPriorPoolOverride ? (priorPoolDeductCents / 100).toFixed(2) : '';
       }
     }
     const resetPriorOvBtn = $('btnResetPriorPoolOverride');
@@ -10215,25 +10234,6 @@
       syncCategoryReserveVisibility();
       setTimeout(() => $('catNameInput').focus(), 60);
     });
-
-    function syncResAllocSubSelectUI() {
-      const targetSel = $('resAllocTargetCatSelect');
-      const wrap = $('resAllocSubWrap');
-      const subSel = $('resAllocSubSelect');
-      if (!targetSel || !wrap || !subSel) return;
-      const yearObj = ensureYearObj(activeYear);
-      const cat = (yearObj.categories || []).find((c) => c.id === targetSel.value);
-      const subs = cat ? getCategorySubItems(cat) : [];
-      if (subs.length > 0) {
-        const prev = subSel.value;
-        subSel.innerHTML = subs.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
-        if (prev && subs.some((s) => s.id === prev)) subSel.value = prev;
-        wrap.style.display = 'block';
-      } else {
-        subSel.innerHTML = '';
-        wrap.style.display = 'none';
-      }
-    }
 
     if ($('resAllocTargetCatSelect')) {
       $('resAllocTargetCatSelect').addEventListener('change', syncResAllocSubSelectUI);
