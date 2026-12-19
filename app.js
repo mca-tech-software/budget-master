@@ -1,5 +1,5 @@
 /**
- * Budget Master v87 — Main Application Controller
+ * Budget Master v88 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '87';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '88';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -5768,7 +5768,8 @@
       : autoPriorPoolCents;
     const priorPoolDrawnCents = Math.max(0, Math.round(fullYearTotals.priorReserveFullYearDrawnCents || 0));
     const priorPoolDeductCents = Math.max(0, priorPoolBaseCents - priorPoolDrawnCents);
-    const savInvExtraCents = savStartCents - pulledNextYrCents - priorPoolDeductCents - manualSavPulledCents;
+    const priorPoolOverageCents = Math.max(0, priorPoolDrawnCents - priorPoolBaseCents);
+    const savInvExtraCents = savStartCents - pulledNextYrCents - priorPoolDeductCents - priorPoolOverageCents - manualSavPulledCents;
 
     const savStartDisp = $('savStartDisplay');
     if (savStartDisp) savStartDisp.textContent = formatCents(savStartCents);
@@ -5790,7 +5791,9 @@
     }
     const savPriorPoolSub = $('savPriorPoolSub');
     if (savPriorPoolSub) {
-      if (hasPriorPoolOverride) {
+      if (priorPoolOverageCents > 0) {
+        savPriorPoolSub.textContent = `Pool used up • ${formatCompact(priorPoolOverageCents)} overage deducted from Inv/Extra`;
+      } else if (hasPriorPoolOverride) {
         savPriorPoolSub.textContent = priorPoolDrawnCents > 0
           ? `Override ${formatCompact(priorPoolBaseCents)} − ${formatCompact(priorPoolDrawnCents)} drawn`
           : `Manual override (auto: ${formatCompact(autoPriorPoolCents)})`;
@@ -6008,9 +6011,13 @@
     }
 
     // Buffer readout & undoable assignments list inside Assign Buffer / Pull panel
+    const bufLabelEl = $('resTabBufferLabel');
+    if (bufLabelEl) bufLabelEl.textContent = `Carryover from ${prevYrStr}`;
+    const assignSumEl = $('resPanelAssignSummary');
+    if (assignSumEl) assignSumEl.textContent = `Available: ${formatCents(bufAvail)}`;
     const bufReadoutEl = $('resAllocBufferReadout');
     if (bufReadoutEl) {
-      bufReadoutEl.innerHTML = `Carryover Buffer Available: <strong>${formatCents(bufAvail)}</strong>${fullYearTotals.assignedFromBufferCents > 0 ? ` <span class="muted">(${formatCents(fullYearTotals.assignedFromBufferCents)} assigned so far)</span>` : ''}${hasPriorPoolOverride ? ` • <span class="muted">Pool Override: ${formatCents(yearObj.priorReservePoolOverrideCents)}</span>` : ''}`;
+      bufReadoutEl.innerHTML = `Carryover from ${prevYrStr} Available: <strong>${formatCents(bufAvail)}</strong>${fullYearTotals.assignedFromBufferCents > 0 ? ` <span class="muted">(${formatCents(fullYearTotals.assignedFromBufferCents)} assigned so far)</span>` : ''}${hasPriorPoolOverride ? ` • <span class="muted">Pool Override: ${formatCents(yearObj.priorReservePoolOverrideCents)}</span>` : ''}`;
     }
     const bufAssignListEl = $('resBufferAssignList');
     if (bufAssignListEl) {
@@ -6102,12 +6109,19 @@
     $('resTabMonthDrawn').textContent = `Full Year (Jan–Dec ${activeYear})`;
 
     const remEl = $('resTabRemainingTotal');
-    remEl.textContent = formatCents(fullYearTotals.priorReserveNetRemainingCents);
+    const netRemDisplay = fullYearTotals.priorReserveFullYearDrawnCents >= fullYearTotals.priorReserveTotalCents
+      ? 0
+      : Math.max(0, fullYearTotals.priorReserveNetRemainingCents || 0);
+    remEl.textContent = formatCents(netRemDisplay);
     remEl.className = `v num ${fullYearTotals.priorReserveDeficitCatCount > 0 ? 'text-bad' : 'text-good'}`;
     if (fullYearTotals.priorReserveDeficitCatCount > 0) {
       $('resTabNextYrSub').textContent = `⚠️ ${fullYearTotals.priorReserveDeficitCatCount} in deficit (−${formatCents(fullYearTotals.priorReserveTotalDeficitCents)})`;
     } else {
       $('resTabNextYrSub').textContent = `All categories healthy`;
+    }
+    const priorSumEl = $('resPanelPriorSummary');
+    if (priorSumEl) {
+      priorSumEl.textContent = `Left: ${formatCents(netRemDisplay)}${bufAvail > 0 ? ` • Carryover ${prevYrStr}: ${formatCents(bufAvail)}` : ''}`;
     }
 
     // Per-Category Deficit Attribution ONLY (no shared-pool chronological blame!)
@@ -6199,9 +6213,21 @@
     if (nextDescEl) {
       nextDescEl.textContent = `Annual target set aside from ${activeYear}: ${formatCents(totals.nextYearReserveAnnualCents)} (${formatCents(totals.nextYearReserveMonthCents)}/mo) • Reserve Left: ${formatCents(fullYearTotals.priorReserveNetRemainingCents)}`;
     }
+    const sweepUnspentCents = Math.max(0, Math.round((fullYearTotals.effectiveAnnualBudgetCents || 0) - (fullYearTotals.totalFullYearOutflowCents || 0)));
     const nextBadgeEl = $('resNextYrBadge');
     if (nextBadgeEl) {
-      nextBadgeEl.textContent = `${formatCents(totals.nextYearReserveYtdCents)} collected YTD`;
+      nextBadgeEl.textContent = `${formatCents(totals.nextYearReserveYtdCents)} collected • ${formatCents(sweepUnspentCents)} sweep`;
+    }
+    const nyTileLbl = $('resNextYrTileLabel');
+    if (nyTileLbl) nyTileLbl.textContent = `Collected in ${activeYear} for ${nextYrNum}`;
+    const nyTileVal = $('resNextYrTileValue');
+    if (nyTileVal) nyTileVal.textContent = formatCents(totals.nextYearReserveYtdCents);
+    const sweepLbl = $('resSweepTileLabel');
+    if (sweepLbl) sweepLbl.textContent = `Unspent ${activeYear} Regular Budget (Sweep)`;
+    const sweepVal = $('resSweepTileValue');
+    if (sweepVal) {
+      sweepVal.textContent = formatCents(sweepUnspentCents);
+      sweepVal.className = `v num ${sweepUnspentCents > 0 ? 'text-good' : ''}`;
     }
 
     const navResBtn = $('navReserveBtn');
@@ -9219,6 +9245,18 @@
 
   // ---- Event Wiring ----
   function bindEvents() {
+    document.addEventListener('click', (e) => {
+      const hdr = e.target.closest('[data-toggle-res-panel]');
+      if (!hdr) return;
+      const panelKey = hdr.dataset.toggleResPanel;
+      const bodyId = `resPanelBody${panelKey.charAt(0).toUpperCase()}${panelKey.slice(1)}`;
+      const bodyEl = $(bodyId);
+      if (!bodyEl) return;
+      const isOpen = hdr.getAttribute('aria-expanded') === 'true';
+      hdr.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+      bodyEl.style.display = isOpen ? 'none' : '';
+    });
+
     document.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-toggle-details]');
       if (!btn) return;

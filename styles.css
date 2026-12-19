@@ -1,4 +1,4 @@
-/* Budget Master v87 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v88 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -5740,4 +5740,59 @@ input.is-receipt-locked,
   min-height: 32px;
   border-radius: 999px;
   font-weight: 600;
+}
+
+
+/* ---- v88 Collapsible Reserve Tab Accordion Panels ---- */
+.reserve-acc-panel {
+  padding: 0;
+  overflow: hidden;
+}
+.reserve-acc-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: transparent;
+  border: none;
+  padding: 14px 16px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+  font: inherit;
+}
+.reserve-acc-header:hover {
+  background: var(--bg-soft, rgba(127,127,127,0.06));
+}
+.reserve-acc-title-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  flex: 1;
+  min-width: 0;
+}
+.reserve-acc-title-wrap h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.reserve-acc-summary {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.reserve-acc-chevron {
+  font-size: 14px;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+  flex-shrink: 0;
+}
+.reserve-acc-header[aria-expanded="true"] .reserve-acc-chevron {
+  transform: rotate(90deg);
+}
+.reserve-acc-body {
+  padding: 0 16px 16px;
+  border-top: 1px solid var(--border);
 }
