@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="81">
+<html lang="en" data-app-version="82">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="81">
+  <meta id="appBuildId" name="app-build-id" content="82">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=81">
+  <link rel="stylesheet" href="./styles.css?v=82">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v81 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v82 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -280,29 +280,34 @@
       <div class="panel">
         <div class="panel-header-row">
           <div>
-            <h2>🪣 Prior-Year Reserve Bucket (<span id="reserveTabYearLabel">2026</span>)</h2>
+            <h2>🪣 Prior-Year Reserve Envelopes (<span id="reserveTabYearLabel">2026</span>)</h2>
             <p class="muted" style="margin-bottom:0;">
-              Your bucket of money from last year plus any checked reserve categories. Pull funds into any category (including over-budget categories), adjust starting balances, and track what you have collected this year for next year.
+              Each reserve category tracks its own starting balance independently — only a category that exceeds its own balance turns red. Unspent carryover rolls forward as a separate non-blocking buffer.
             </p>
           </div>
           <button id="btnAddReserveCategory" class="btn btn-accent btn-sm" type="button">+ Reserve Cat</button>
         </div>
 
-        <div class="summary-strip" style="margin-top:12px;">
+        <div class="summary-strip is-four" style="margin-top:12px;">
           <div class="summary-tile">
-            <span class="k">Last-Yr Bucket Total</span>
+            <span class="k">Assigned Reserves</span>
             <span id="resTabStartingTotal" class="v num">$0.00</span>
             <span id="resTabCatCount" class="sub num">0 reserve categories</span>
           </div>
           <div class="summary-tile">
-            <span class="k" id="resTabDrawnLabel">Drawn (YTD)</span>
+            <span class="k" id="resTabDrawnLabel">Total Drawn</span>
             <span id="resTabDrawnTotal" class="v num">$0.00</span>
-            <span id="resTabMonthDrawn" class="sub num">Selected mo: $0.00</span>
+            <span id="resTabMonthDrawn" class="sub num">Full Year (Jan–Dec)</span>
           </div>
           <div class="summary-tile">
-            <span class="k">Bucket Left</span>
+            <span class="k">Envelopes Left</span>
             <span id="resTabRemainingTotal" class="v num text-good">$0.00</span>
-            <span id="resTabNextYrSub" class="sub num">Collected for Next Yr: $0.00</span>
+            <span id="resTabNextYrSub" class="sub num">All envelopes healthy</span>
+          </div>
+          <div class="summary-tile">
+            <span class="k">Carryover Buffer</span>
+            <span id="resTabBufferTotal" class="v num">$0.00</span>
+            <span id="resTabBufferSub" class="sub num">Unassigned prior-yr surplus</span>
           </div>
         </div>
 
@@ -327,10 +332,11 @@
         </div>
       </div>
 
-      <!-- Allocate / Pull from Last Year's Bucket into Any Category (Including Over-Budget Categories) -->
+      <!-- Assign Carryover Buffer or Pull into a Category -->
       <div class="panel">
-        <h2>💸 Pull or Allocate from Last Year's Bucket into a Category</h2>
-        <p class="muted">Select any category (including one that is over budget) and pull money from your reserve bucket into that category's active month or annual allocation.</p>
+        <h2>💸 Assign Buffer or Record a Reserve Draw</h2>
+        <p class="muted">Assign unassigned prior-year buffer money into a category's starting reserve, record a paid draw in the active month, or boost an annual budget.</p>
+        <div id="resAllocBufferReadout" class="res-buffer-readout num">Carryover Buffer Available: <strong>$0.00</strong></div>
         <div class="wizard-grid">
           <div class="form-field" style="margin-bottom:0;">
             <label for="resAllocTargetCatSelect">Target Category</label>
@@ -341,10 +347,16 @@
             <input id="resAllocAmountInput" type="text" inputmode="decimal" placeholder="0.00">
           </div>
         </div>
+        <div id="resAllocSubWrap" class="form-field" style="display:none; margin-top:8px; margin-bottom:0;">
+          <label for="resAllocSubSelect">Target Sub-Item (for Active Month Pull)</label>
+          <select id="resAllocSubSelect"></select>
+        </div>
         <div class="btn-row" style="margin-top:10px;">
+          <button id="btnResAssignBuffer" class="btn btn-outline btn-sm" type="button">+ Assign Buffer to Starting Reserve</button>
           <button id="btnResPullToMonth" class="btn btn-primary btn-sm" type="button">+ Pull into Active Month</button>
           <button id="btnResBoostAnnual" class="btn btn-accent btn-sm" type="button">+ Add to Annual Budget</button>
         </div>
+        <div id="resBufferAssignList" class="income-item-list" style="margin-top:10px; margin-bottom:0;"></div>
       </div>
 
       <!-- Additional Savings Balance & Pulls -->
@@ -654,8 +666,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v81</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">81</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v82</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">82</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1301,6 +1313,7 @@
             </div>
           </div>
         </div>
+        <div id="itemReceiptLockNotice" class="receipt-lock-notice" style="display:none;"></div>
         <div class="subitem-schedule-row">
           <div class="pay-mode-switch" role="group" aria-label="Item payment method">
             <button type="button" id="btnItemPayAuto" class="pay-mode-opt" data-item-pay="auto">⚡ Auto-Pay</button>
@@ -1883,14 +1896,16 @@
             <li><strong>Default Payment Method (Credit Card, Paid, or HSA):</strong> Inside <strong>+ Category</strong> or <strong>✏ Edit Category</strong>, choose whether new receipts default to <strong>💳 Credit Card (Unpaid)</strong>, <strong>✓ Paid (Cash/Bank)</strong>, or <strong>🏥 HSA</strong>. You can override any individual receipt anytime and keep optional notes on categories, sub-items, and receipts.</li>
             <li><strong>Custom Credit Card List &amp; 💳 Card Summary:</strong> Assign each credit card charge to a card (editable via <strong>✎ Edit List</strong>). Tap <strong>💳 Card Summary</strong> at the top of Categories to see totals per card, switch between <strong>All Card Spend</strong> and <strong>Unpaid Only</strong>, and tap <strong>✓ Mark Card Paid</strong> when paying your bill to mark charges Paid without double-counting them. (Net-negative card refunds on a sub-item offset sibling unpaid charges cleanly.)</li>
             <li><strong>Sub-Items, Scheduled Auto-Pay, Due Dates &amp; Flexible Pacing:</strong> Split categories like Utilities into named sub-items (Power, Gas, Water), or manage standalone categories directly with Auto-Pay vs. Manual mode, Due Dates, and Monthly, Bi-Monthly, Quarterly, Semi-Annual, Annual, or As-Needed billing cycles. Whenever a <strong>standalone category</strong> (inside <strong>✏ Edit Category</strong> or <strong>📅 Due / Schedule</strong>) or a <strong>sub-item</strong> (inside <strong>Sub-Items</strong> or directly in its tapped inline pill) is set to <strong>⚡ Auto-Pay</strong>, an optional <strong>Scheduled Auto-Pay ($)</strong> box automatically displays that exact initial amount on every scheduled month—while keeping <strong>Paid</strong> blank until you tap <strong>Pay Due / Mark Paid</strong> or log the payment, and keeping <strong>✋ Manual</strong> items blank each month until entered. Typing a month-specific <strong>Amount Due ($)</strong> overrides just that one month; clearing it falls back to your scheduled Auto-Pay figure. Tapping any sub-item pill opens a full inline editor with a clickable <strong>Auto-Pay / Manual</strong> switch, <strong>Due Date</strong> dropdown, clear <strong>Scheduled Due</strong> readout, and <strong>Scheduled Auto-Pay ($)</strong> box. Check <strong>Flexible / Annual-Only Pacing</strong> on irregular categories to track strictly against the full-year total.</li>
+            <li><strong>🔒 Receipt-Backed Fields Stay in Sync:</strong> Whenever a category or sub-item already has one or more non-HSA receipts logged in the active month, its monthly <strong>Amount Due ($)</strong> and <strong>Paid ($)</strong> boxes lock to read-only so they never snap back or show confusing difference math. Use the inline <strong>✎ Edit Receipt</strong> / <strong>✎ Edit Receipts (N)</strong> button (or <strong>✓ Mark Card Paid</strong> when unpaid credit card charges exist) to change amounts or mark charges paid cleanly. (<strong>Scheduled Auto-Pay ($)</strong> remains editable for months without receipts.)</li>
           </ul>
         </div>
 
         <div id="help-sec-reserve" class="help-section-card">
           <h4>4. 🪣 Reserve Tab — Bucket of Money from Last Year, Additional Savings &amp; HSA</h4>
           <ul>
-            <li><strong>Purpose:</strong> Ideal for expenses funded from money saved last year—such as <strong>Vacation, Christmas, Birthdays, HOA, Property Taxes, Federal Tax, or State Tax</strong>—so spending in those categories does <em>not</em> reduce your current year's income budget.</li>
-            <li><strong>How to Enable &amp; View Reserve Categories:</strong> In <strong>Add Category</strong> or <strong>Edit Category</strong>, check <strong>Funded from Prior-Year Reserve</strong> and enter your <strong>Starting Prior-Year Reserve Balance ($)</strong> (plus optional <strong>Next-Year Reserve Contribution ($/yr)</strong>). On the <strong>🪣 Reserve</strong> tab, tap <strong>📂 View Reserve Categories (N)</strong> to inspect, pull (<strong>+ Draw</strong> / <strong>− Return</strong>), or adjust each category's reserve balance.</li>
+            <li><strong>Per-Category Envelopes (No Cross-Category Blame):</strong> Ideal for expenses funded from money saved last year—such as <strong>Vacation, Christmas, Birthdays, HOA, Property Taxes, Federal Tax, or State Tax</strong>. Every reserve category tracks its own balance independently (<code>Starting Balance + Savings Cover − Full Year Drawn</code>). Only a category that spends past its own balance turns red and shows its true negative deficit (e.g., <code>−$111.00</code>); healthy categories with money left stay green regardless of payment month.</li>
+            <li><strong>Unassigned Carryover Buffer &amp; Year-End Deficit Reset:</strong> Unspent prior-year budget rolls into the new year as a separate non-blocking <strong>Carryover Buffer</strong>—use <strong>+ Assign Buffer to Starting Reserve</strong> to move funds into any reserve category (with <strong>🗑</strong> Undo), or use the <strong>Last-Year Reserve Pool Override</strong> inside <strong>Additional Savings</strong> to adjust the deducted amount manually. At year-end rollover, unspent balances stay attached to each category while any mid-year deficit resets cleanly to <code>$0.00</code> for next year.</li>
+            <li><strong>How to Enable &amp; View Reserve Categories:</strong> In <strong>Add Category</strong> or <strong>Edit Category</strong>, check <strong>Funded from Prior-Year Reserve</strong> and enter your <strong>Starting Prior-Year Reserve Balance ($)</strong> (plus optional <strong>Next-Year Reserve Contribution ($/yr)</strong>). On the <strong>🪣 Reserve</strong> tab, tap <strong>📂 View Reserve Categories (N)</strong> to inspect, pull (<strong>+ Pull</strong> / <strong>− Return</strong>, picking a sub-item when present), or adjust each category's reserve balance. Flipping a regular category with existing spending into Prior-Year Reserve prompts a confirmation warning first.</li>
             <li><strong>Selective Year-End Surplus Sweep:</strong> In <strong>📊 Prior-Year Review &amp; Adjust</strong>, sweep a specific dollar amount of unspent year-end surplus into next year's reserve categories while keeping the rest free for investing.</li>
             <li><strong>4-Tile Additional Savings Overview &amp; Pool Override:</strong> Tracks <strong>Starting Savings</strong>, <strong>Pulled YTD</strong> (next-year reserve set-aside), <strong>Last-Year Reserve Pool</strong> (automatic or set manually with <strong>Save Pool</strong> / <strong>Auto</strong> reset), and <strong>Investment / Extra Expenses</strong> (free for the year after manual pulls). Use the <strong>Pulled by Category</strong> chips to filter the pull log below.</li>
             <li><strong>Adjusting Additional Savings Balance (<code>+ Add</code> / <code>− Subtract</code>):</strong> Directly beneath <strong>Save Balance</strong>, enter an amount (inline math supported like <code>420 + 15.25</code>) and optional note (e.g., <em>Credit card payoff</em>, <em>Next-month transfer in</em>, <em>Interest earned</em>), then tap <strong>+ Add</strong> or <strong>− Subtract</strong>. These entries adjust your <strong>Starting Savings</strong> and <strong>Investment / Extra Expenses</strong> balance without touching <strong>Budget</strong> Extra Income, category spending, or the <strong>manual pulls</strong> log. Subtractions below <code>$0.00</code> are blocked, and every logged adjustment has a <strong>🗑</strong> button to undo it. Use <strong>Save Balance</strong> above whenever you want to overwrite the balance directly.</li>
@@ -2188,7 +2203,7 @@
       <div class="panel-header-row" style="margin-bottom:8px;">
         <div>
           <h3 id="resModalTitle" style="margin:0;">🪣 Prior-Year Reserve Categories</h3>
-          <p id="resModalSub" class="muted" style="margin:2px 0 0; font-size:12.5px;">View and manage individual categories funded from your prior-year reserve bucket.</p>
+          <p id="resModalSub" class="muted" style="margin:2px 0 0; font-size:12.5px;">Each reserve category tracks its own starting balance and deficit independently (deficits reset to $0.00 next year).</p>
         </div>
         <button id="btnCloseReserveCategoriesTop" class="btn btn-outline btn-sm" type="button">✕</button>
       </div>
@@ -2205,8 +2220,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=81"></script>
-  <script src="./xlsx-engine.js?v=81"></script>
-  <script src="./app.js?v=81"></script>
+  <script src="./crypto-storage.js?v=82"></script>
+  <script src="./xlsx-engine.js?v=82"></script>
+  <script src="./app.js?v=82"></script>
 </body>
 </html>

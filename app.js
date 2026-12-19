@@ -1,5 +1,5 @@
 /**
- * Budget Master v81 — Main Application Controller
+ * Budget Master v82 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '81';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '82';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -241,6 +241,64 @@
     }
     sub.monthlyActualsCents[monthKey] = nonHsaCount > 0 ? sum : null;
     sub.monthlyDueCents[monthKey] = cardUnpaid !== 0 ? cardUnpaid : null;
+  }
+
+  /**
+   * Inspects stored receipts for a category or sub-item in a single month.
+   * HSA receipts are tracked separately and do NOT lock the living-budget Due / Paid boxes.
+   */
+  function getReceiptLockInfo(obj, monthKey, isSubItem = false) {
+    const entries = isSubItem
+      ? getSubItemMonthEntries(obj, monthKey)
+      : getMonthEntries(obj, monthKey);
+    const nonHsa = [];
+    let cardCount = 0;
+    let cardUnpaidCents = 0;
+    let paidCount = 0;
+    let paidSumCents = 0;
+    let hsaCount = 0;
+    let hsaSumCents = 0;
+    for (const ent of entries) {
+      const pt = normalizeEntryPayType(ent.payType);
+      const amt = ent.amountCents || 0;
+      if (pt === 'hsa') {
+        hsaCount++;
+        hsaSumCents += amt;
+        continue;
+      }
+      nonHsa.push(ent);
+      if (pt === 'card') {
+        cardCount++;
+        cardUnpaidCents += amt;
+      } else {
+        paidCount++;
+        paidSumCents += amt;
+      }
+    }
+    return {
+      isLocked: nonHsa.length > 0,
+      nonHsaCount: nonHsa.length,
+      nonHsaEntries: nonHsa,
+      singleEntryId: nonHsa.length === 1 ? nonHsa[0].id : null,
+      cardCount,
+      cardUnpaidCents,
+      paidCount,
+      paidSumCents,
+      hsaCount,
+      hsaSumCents,
+      totalNonHsaCents: cardUnpaidCents + paidSumCents
+    };
+  }
+
+  function buildReceiptLockNoticeText(lockInfo) {
+    const n = lockInfo.nonHsaCount;
+    if (lockInfo.cardCount > 0 && lockInfo.paidCount > 0) {
+      return `Driven by ${n} receipts — Card Due ${formatCents(lockInfo.cardUnpaidCents)} • Paid ${formatCents(lockInfo.paidSumCents)}. Edit or pay via receipts.`;
+    }
+    if (lockInfo.cardCount > 0) {
+      return `Driven by ${lockInfo.cardCount} unpaid card ${lockInfo.cardCount === 1 ? 'receipt' : 'receipts'} (${formatCents(lockInfo.cardUnpaidCents)}). Edit or mark paid below.`;
+    }
+    return `Driven by ${n} paid ${n === 1 ? 'receipt' : 'receipts'} (${formatCents(lockInfo.paidSumCents)}). Edit via receipts below.`;
   }
 
   function getCategoryMonthHsaCents(cat, monthKey) {
@@ -1906,6 +1964,7 @@
     if (!Array.isArray(state.years[yr].fundingSources)) state.years[yr].fundingSources = [];
     if (!Array.isArray(state.years[yr].savingsTransfers)) state.years[yr].savingsTransfers = [];
     if (!Array.isArray(state.years[yr].savingsBalanceAdjustments)) state.years[yr].savingsBalanceAdjustments = [];
+    if (!Array.isArray(state.years[yr].priorBufferAssignments)) state.years[yr].priorBufferAssignments = [];
     if (typeof state.years[yr].additionalSavingsBalanceCents !== 'number' || Number.isNaN(state.years[yr].additionalSavingsBalanceCents)) {
       state.years[yr].additionalSavingsBalanceCents = 0;
     }
@@ -2110,6 +2169,7 @@
       isMonthAbovePace,
       usePriorReserve,
       priorReserveCents,
+      rawReserveBalanceCents,
       remainingReserveCents,
       nextYearReserveCents,
       nextYrMonthlyContribCents,
@@ -2152,6 +2212,9 @@
     let priorReserveYtdDrawnCents = 0;
     let priorReserveMonthDrawnCents = 0;
     let priorReserveFullYearDrawnCents = 0;
+    let priorReserveDeficitCatCount = 0;
+    let priorReserveTotalDeficitCents = 0;
+    let priorReserveHealthyLeftCents = 0;
     let nextYearReserveAnnualCents = 0;
     let nextYearReserveYtdCents = 0;
     let nextYearReserveMonthCents = 0;
@@ -2169,6 +2232,12 @@
         reserveCatsSavingsCoverCents += met.savingsCoverCents;
         priorReserveYtdDrawnCents += met.ytdActual;
         priorReserveFullYearDrawnCents += met.totalYearActual;
+        if (met.uncoveredReserveCents > 0) {
+          priorReserveDeficitCatCount++;
+          priorReserveTotalDeficitCents += met.uncoveredReserveCents;
+        } else {
+          priorReserveHealthyLeftCents += Math.max(0, met.remainingReserveCents || 0);
+        }
         if (met.monthActual !== null && met.monthActual !== undefined) {
           priorReserveMonthDrawnCents += met.monthActual;
         }
@@ -2214,7 +2283,11 @@
     const remainingBudgetCents = effectiveAnnualBudgetCents - totalYtdOutflowCents;
     const unallocatedCents = hasIncomeBudget ? (totalIncomeBudgetCents - totalCommittedAnnualCents) : 0;
     const priorYearUnusedCents = getPriorYearUnusedBucketCents(yearObj.label ? String(yearObj.label).replace(/\D+/g, '') || activeYear : activeYear);
-    const autoPriorReserveTotalCents = priorReserveTotalCents + priorYearUnusedCents;
+    const assignedFromBufferCents = Array.isArray(yearObj.priorBufferAssignments)
+      ? yearObj.priorBufferAssignments.reduce((s, a) => s + Math.max(0, Math.round(Number(a && a.amountCents) || 0)), 0)
+      : 0;
+    const unassignedBufferLeftCents = priorYearUnusedCents - assignedFromBufferCents;
+    const autoPriorReserveTotalCents = priorReserveTotalCents + Math.max(0, unassignedBufferLeftCents);
     const hasPriorPoolOverride = typeof yearObj.priorReservePoolOverrideCents === 'number'
       && !Number.isNaN(yearObj.priorReservePoolOverrideCents)
       && yearObj.priorReservePoolOverrideCents >= 0;
@@ -2222,9 +2295,11 @@
       ? Math.round(yearObj.priorReservePoolOverrideCents)
       : autoPriorReserveTotalCents;
     const totalReserveSavingsCoverCents = reserveCatsSavingsCoverCents + getPoolSavingsCoverCents(yearObj);
-    const rawPriorReserveRemainingCents = effectivePriorReserveTotalCents + totalReserveSavingsCoverCents - priorReserveYtdDrawnCents;
-    const priorReserveRemainingCents = Math.max(0, rawPriorReserveRemainingCents);
-    const priorReserveUncoveredCents = Math.max(0, -rawPriorReserveRemainingCents);
+    // Per-category envelopes: never blend unrelated healthy categories or manual override into category deficits
+    const priorReserveEnvelopeTotalCents = priorReserveTotalCents + reserveCatsSavingsCoverCents;
+    const priorReserveNetRemainingCents = priorReserveEnvelopeTotalCents - priorReserveYtdDrawnCents;
+    const priorReserveRemainingCents = Math.max(0, priorReserveNetRemainingCents);
+    const priorReserveUncoveredCents = priorReserveTotalDeficitCents;
 
     return {
       incSources,
@@ -2249,10 +2324,18 @@
       ytdPaceVarianceCents,
       remainingBudgetCents,
       priorYearUnusedCents,
+      assignedFromBufferCents,
+      unassignedBufferLeftCents,
       autoPriorReserveTotalCents,
       hasPriorPoolOverride,
       priorReserveTotalCents: effectivePriorReserveTotalCents,
       priorReserveCategoryStartCents: priorReserveTotalCents,
+      priorReserveEnvelopeTotalCents,
+      priorReserveNetRemainingCents,
+      priorReserveHealthyLeftCents,
+      priorReserveDeficitCatCount,
+      priorReserveTotalDeficitCents,
+      reserveCatsSavingsCoverCents,
       totalReserveSavingsCoverCents,
       priorReserveYtdDrawnCents,
       priorReserveMonthDrawnCents,
@@ -3236,9 +3319,10 @@
       tieOutHtml = `<div class="diag-total-row is-ref"><span>📋 Regular + Loans + Next-Yr Reserve (${formatCents(combinedYtdCheck)}) vs. Budget Tab "${diagScope === 'year' ? 'Full Yr' : 'Spent YTD'}" (${formatCents(ytdTileVal)})</span><span>${diff === 0 ? '<span class="text-good" style="font-weight:700;">✓ $0.00 diff</span>' : `<span class="text-bad" style="font-weight:700;">⚠️ Diff ${formatCents(diff, true)}</span>`}</span></div>`;
     }
 
+    const bufAvailDiag = Math.max(0, budgetTotals.unassignedBufferLeftCents || 0);
     const poolLabel = budgetTotals.hasPriorPoolOverride
-      ? `Manual override ${formatCents(budgetTotals.priorReserveTotalCents)} (auto: ${formatCents(budgetTotals.autoPriorReserveTotalCents)})`
-      : `Auto ${formatCents(budgetTotals.priorReserveTotalCents)}`;
+      ? `Override ${formatCents(budgetTotals.priorReserveTotalCents)} (envelopes: ${formatCents(budgetTotals.priorReserveCategoryStartCents)}, buffer: ${formatCents(bufAvailDiag)})`
+      : `Envelopes ${formatCents(budgetTotals.priorReserveCategoryStartCents)}${bufAvailDiag > 0 ? ` + Buffer ${formatCents(bufAvailDiag)}` : ''}`;
 
     const refRowsHtml = [tieOutHtml];
     if (snap.totalNextYearReserveCents > 0) {
@@ -4069,13 +4153,14 @@
       if (totals.reserveCategoryCount > 0) {
         reserveBar.style.display = 'flex';
         const nextYrNum = (parseInt(activeYear, 10) || new Date().getFullYear()) + 1;
-        $('fiscalReserveSummary').textContent = `🏦 Prior-Yr Reserve (${totals.reserveCategoryCount} ${totals.reserveCategoryCount === 1 ? 'cat' : 'cats'}): ${formatCents(totals.priorReserveRemainingCents)} left of ${formatCents(totals.priorReserveTotalCents)}`;
-        $('fiscalReserveSub').textContent = `${MONTH_SHORT[mIdx]} Reserve Drawn: ${formatCents(totals.priorReserveMonthDrawnCents)} • ${nextYrNum} Reserve Set-Aside: ${formatCents(totals.nextYearReserveYtdCents)} YTD (${formatCents(totals.nextYearReserveAnnualCents)}/yr)`;
+        const bufLeftBar = Math.max(0, totals.unassignedBufferLeftCents || 0);
+        $('fiscalReserveSummary').textContent = `🏦 Prior-Yr Reserve (${totals.reserveCategoryCount} ${totals.reserveCategoryCount === 1 ? 'cat' : 'cats'}): ${formatCents(totals.priorReserveNetRemainingCents)} left of ${formatCents(totals.priorReserveEnvelopeTotalCents)}`;
+        $('fiscalReserveSub').textContent = `${MONTH_SHORT[mIdx]} Drawn: ${formatCents(totals.priorReserveMonthDrawnCents)}${bufLeftBar > 0 ? ` • Buffer: ${formatCents(bufLeftBar)}` : ''} • ${nextYrNum} Set-Aside: ${formatCents(totals.nextYearReserveYtdCents)} YTD (${formatCents(totals.nextYearReserveAnnualCents)}/yr)`;
         const badgeEl = $('fiscalReserveBadge');
-        badgeEl.className = `v-pill ${totals.priorReserveUncoveredCents > 0 ? 'v-bad' : 'v-good'} num`;
-        badgeEl.textContent = totals.priorReserveUncoveredCents > 0
-          ? `⚠️ ${formatCents(totals.priorReserveUncoveredCents)} uncovered`
-          : `${formatCents(totals.priorReserveRemainingCents)} reserve left`;
+        badgeEl.className = `v-pill ${totals.priorReserveDeficitCatCount > 0 ? 'v-bad' : 'v-good'} num`;
+        badgeEl.textContent = totals.priorReserveDeficitCatCount > 0
+          ? `⚠️ ${totals.priorReserveDeficitCatCount} over: −${formatCents(totals.priorReserveTotalDeficitCents)}`
+          : `${formatCents(Math.max(0, totals.priorReserveNetRemainingCents))} left`;
       } else {
         reserveBar.style.display = 'none';
       }
@@ -4178,8 +4263,12 @@
           const cell1Label = met.usePriorReserve ? 'Prior Reserve' : 'Mo Target';
           const cell1Val = met.usePriorReserve ? formatCents(met.priorReserveCents) : moTargetStr;
 
-          const cell3Label = met.usePriorReserve ? 'Reserve Left' : moDiffLabel;
-          const cell3Val = met.usePriorReserve ? formatCents(met.remainingReserveCents) : moDiffVal;
+          const cell3Label = met.usePriorReserve
+            ? (met.uncoveredReserveCents > 0 ? 'Reserve Deficit' : 'Reserve Left')
+            : moDiffLabel;
+          const cell3Val = met.usePriorReserve
+            ? formatCents(met.rawReserveBalanceCents)
+            : moDiffVal;
           const cell3Cls = met.usePriorReserve ? (met.uncoveredReserveCents > 0 ? 'is-bad' : 'is-good') : moDiffCls;
 
           const cell4Label = met.nextYearReserveCents > 0
@@ -4282,7 +4371,9 @@
 
         const remCls = met.uncoveredCents > 0 ? 'v-bad' : (met.usePriorReserve ? 'v-good' : 'v-neutral');
         const remPill = met.usePriorReserve
-          ? `<span class="v-pill ${remCls} num">Prior Reserve Left: ${formatCents(met.remainingReserveCents)}</span>`
+          ? (met.uncoveredReserveCents > 0
+            ? `<span class="v-pill v-bad num">Reserve Deficit: ${formatCents(met.rawReserveBalanceCents)}</span>`
+            : `<span class="v-pill v-good num">Prior Reserve Left: ${formatCents(met.remainingReserveCents)}</span>`)
           : `<span class="v-pill ${remCls} num">Left: ${formatCents(Math.max(0, met.remainingAnnual))}</span>`;
         const uncoveredPill = met.uncoveredCents > 0
           ? `<span class="v-pill v-bad num">⚠️ ${formatCents(met.uncoveredCents)} uncovered</span><button type="button" class="btn-cover-savings num" data-cover-cat-from-savings="${cat.id}" data-cover-amt="${met.uncoveredCents}">🏦 Cover from Savings</button>`
@@ -4348,49 +4439,72 @@
                 && activeInlinePill.itemId === s.id;
 
               if (isEditingThisSub) {
-                const inlEntries = getSubItemMonthEntries(s, activeMonth);
-                const inlCard = getSubItemMonthCardUnpaidCents(s, activeMonth);
-                const inlCashPaid = subIsPaid ? Math.max(0, sPaid - inlCard.unpaidCents) : 0;
-                const inlDispPaid = inlEntries.length > 0 ? (inlCashPaid > 0 ? inlCashPaid : null) : sPaid;
+                const inlLock = getReceiptLockInfo(s, activeMonth, true);
                 const inlDefDueCents = (s.defaultDueCents !== null && s.defaultDueCents !== undefined && s.defaultDueCents > 0)
                   ? Math.round(Number(s.defaultDueCents))
                   : null;
                 const inlDefDueStr = inlDefDueCents !== null ? (inlDefDueCents / 100).toFixed(2) : '';
                 const isSchedMonthInl = isBillScheduledForMonth(s, activeMonth);
-                const dueEditStr = (sDueInfo.source === 'card' || sDueInfo.source === 'override') && sDue !== null && sDue !== undefined && sDue > 0
-                  ? (sDue / 100).toFixed(2)
+                let dueEditStr = '';
+                let duePlaceholder = 'Due';
+                let paidEditStr = '';
+                let paidPlaceholder = 'Paid';
+                let dueLblText = 'Month Due';
+                if (inlLock.isLocked) {
+                  dueLblText = inlLock.cardCount > 0 ? 'Card Due 🔒' : 'Month Due 🔒';
+                  dueEditStr = inlLock.cardCount > 0 ? (inlLock.cardUnpaidCents / 100).toFixed(2) : '';
+                  duePlaceholder = '—';
+                  paidEditStr = inlLock.paidCount > 0 ? (inlLock.paidSumCents / 100).toFixed(2) : '';
+                  paidPlaceholder = '—';
+                } else {
+                  dueEditStr = sDueInfo.source === 'override' && sDue !== null && sDue !== undefined && sDue > 0
+                    ? (sDue / 100).toFixed(2)
+                    : '';
+                  duePlaceholder = (isSubAuto && inlDefDueCents && isSchedMonthInl) ? 'Override' : 'Due';
+                  dueLblText = (isSubAuto && inlDefDueCents && isSchedMonthInl) ? 'Mo Override' : 'Month Due';
+                  paidEditStr = sPaid !== null && sPaid !== undefined ? (sPaid / 100).toFixed(2) : '';
+                }
+                const lockAttr = inlLock.isLocked ? ' readonly tabindex="-1"' : '';
+                const lockCls = inlLock.isLocked ? ' is-receipt-locked' : '';
+                const inlLockNoticeHtml = inlLock.isLocked
+                  ? `<div class="receipt-lock-notice${inlLock.cardCount === 0 ? ' is-paid-only' : ''} num">
+                      <span class="receipt-lock-notice-text">🔒 ${escapeHtml(buildReceiptLockNoticeText(inlLock))}</span>
+                      <div class="receipt-lock-actions">
+                        ${inlLock.singleEntryId
+                          ? `<button type="button" class="inline-pill-mini-btn is-edit-rcpt" data-open-edit-receipt="${cat.id}" data-sub-id="${s.id}" data-ent-id="${escapeHtml(inlLock.singleEntryId)}">✎ Edit Receipt</button>`
+                          : `<button type="button" class="inline-pill-mini-btn is-edit-rcpt" data-open-receipts-menu="${cat.id}">✎ Edit Receipts (${inlLock.nonHsaCount})</button>`}
+                        ${inlLock.cardCount > 0 ? `<button type="button" class="inline-pill-mini-btn is-mark-card-paid" data-inl-paydue-sub="${cat.id}" data-sub-id="${s.id}">✓ Mark Card Paid</button>` : ''}
+                      </div>
+                    </div>`
                   : '';
-                const duePlaceholder = (isSubAuto && inlDefDueCents && isSchedMonthInl)
-                  ? 'Override'
-                  : 'Due';
-                const paidEditStr = inlDispPaid !== null && inlDispPaid !== undefined ? (inlDispPaid / 100).toFixed(2) : '';
                 const dueDayOptsInl = buildDueDayOptionsHtml(s.dueDay, activeYear, activeMonth);
-                const schedBannerVisible = isSubAuto && inlDefDueCents && isSchedMonthInl;
+                const schedBannerVisible = !inlLock.isLocked && isSubAuto && inlDefDueCents && isSchedMonthInl;
                 const schedBannerHtml = sDueInfo.source === 'override'
                   ? `<span>⚡ Scheduled Auto-Pay: ${formatCents(inlDefDueCents || 0)}</span><span class="inline-pill-sched-hint">Month override active — clear Month Due to revert</span>`
                   : `<span>⚡ Scheduled Due: ${formatCents(inlDefDueCents || 0)}</span><span class="inline-pill-sched-hint">Leave Month Due blank to keep scheduled</span>`;
                 return `
-                  <div class="inline-pill-editor" data-inline-editor="sub" data-cat-id="${cat.id}" data-sub-id="${s.id}" data-inl-is-sched-mo="${isSchedMonthInl ? '1' : '0'}">
+                  <div class="inline-pill-editor" data-inline-editor="sub" data-cat-id="${cat.id}" data-sub-id="${s.id}" data-inl-is-sched-mo="${isSchedMonthInl ? '1' : '0'}" data-inl-is-locked="${inlLock.isLocked ? '1' : '0'}">
                     <div class="inline-pill-editor-grid is-sub-grid">
                       <div class="inline-pill-field-col inline-pill-name-inp">
                         <span class="inline-pill-field-lbl">Name</span>
                         <input type="text" data-inl-sub-name value="${escapeHtml(s.name)}" placeholder="Sub-item name" aria-label="Sub-item name">
                       </div>
                       <div class="inline-pill-field-col">
-                        <span class="inline-pill-field-lbl" data-inl-sub-due-lbl>${(isSubAuto && inlDefDueCents && isSchedMonthInl) ? 'Mo Override' : 'Month Due'}</span>
+                        <span class="inline-pill-field-lbl" data-inl-sub-due-lbl>${dueLblText}</span>
                         <div class="inline-pill-amt-wrap">
                           <span class="entry-prefix" style="left:7px;">$</span>
-                          <input type="text" class="num" inputmode="decimal" data-inl-sub-due value="${escapeHtml(dueEditStr)}" placeholder="${escapeHtml(duePlaceholder)}" aria-label="Month amount due">
+                          <input type="text" class="num${lockCls}" inputmode="decimal" data-inl-sub-due value="${escapeHtml(dueEditStr)}" placeholder="${escapeHtml(duePlaceholder)}" aria-label="Month amount due"${lockAttr}>
                         </div>
                       </div>
                       <div class="inline-pill-field-col">
-                        <span class="inline-pill-field-lbl">Paid</span>
+                        <span class="inline-pill-field-lbl">${inlLock.isLocked ? 'Paid 🔒' : 'Paid'}</span>
                         <div class="inline-pill-amt-wrap">
                           <span class="entry-prefix" style="left:7px;">$</span>
-                          <input type="text" class="num" inputmode="decimal" data-inl-sub-paid value="${escapeHtml(paidEditStr)}" placeholder="Paid" aria-label="Amount paid">
+                          <input type="text" class="num${lockCls}" inputmode="decimal" data-inl-sub-paid value="${escapeHtml(paidEditStr)}" placeholder="${escapeHtml(paidPlaceholder)}" aria-label="Amount paid"${lockAttr}>
                         </div>
                       </div>
                     </div>
+                    ${inlLockNoticeHtml}
                     <div class="inline-pill-sched-banner num" data-inl-sub-sched-banner style="display:${schedBannerVisible ? 'flex' : 'none'};">${schedBannerHtml}</div>
                     <div class="inline-pill-sched-row">
                       <input type="hidden" data-inl-sub-paymode value="${isSubAuto ? 'auto' : 'manual'}">
@@ -4415,7 +4529,7 @@
                     <input type="text" class="inline-pill-name-inp" data-inl-sub-note value="${escapeHtml(s.note || '')}" placeholder="Note / purchase description (optional)" aria-label="Sub-item note">
                     <div class="inline-pill-editor-actions">
                       <button type="button" class="inline-pill-mini-btn is-save" data-inl-save-sub="${cat.id}" data-sub-id="${s.id}">✓ Save</button>
-                      ${(!subIsPaid && sDue !== null && sDue !== undefined && sDue > 0) ? `<button type="button" class="inline-pill-mini-btn" data-inl-paydue-sub="${cat.id}" data-sub-id="${s.id}">Pay Due (${formatCents(sDue)})</button>` : ''}
+                      ${(!inlLock.isLocked && !subIsPaid && sDue !== null && sDue !== undefined && sDue > 0) ? `<button type="button" class="inline-pill-mini-btn" data-inl-paydue-sub="${cat.id}" data-sub-id="${s.id}">Pay Due (${formatCents(sDue)})</button>` : ''}
                       <button type="button" class="inline-pill-mini-btn" data-inl-toggle-sub-audit="${s.id}">${expandedSubItemAudits.has(s.id) ? '▲ Hide 12-Mo' : '📅 12-Mo Audit'}</button>
                       <button type="button" class="inline-pill-mini-btn" data-inl-cancel>Cancel</button>
                       <button type="button" class="inline-pill-mini-btn is-del" data-inl-del-sub="${cat.id}" data-sub-id="${s.id}" style="margin-left:auto;" title="Delete sub-item">🗑</button>
@@ -5419,7 +5533,8 @@
         origCardName: entCardName,
         origWasCard: Boolean(ent.wasCard),
         returnToCardSummary: Boolean(opts.returnToCardSummary),
-        returnToEntriesCatId: opts.returnToEntriesCatId || null
+        returnToEntriesCatId: opts.returnToEntriesCatId || null,
+        returnToSubItemsCatId: opts.returnToSubItemsCatId || null
       };
 
       const modeSwitch = $('grModeSwitch');
@@ -5569,13 +5684,10 @@
     const pulledNextYrCents = Math.max(0, Math.round(totals.nextYearReserveYtdCents || 0));
     const autoPriorPoolCents = Math.max(0, Math.round(totals.autoPriorReserveTotalCents || 0));
     const hasPriorPoolOverride = Boolean(totals.hasPriorPoolOverride);
-    const priorPoolBaseCents = hasPriorPoolOverride
+    const priorPoolDeductCents = hasPriorPoolOverride
       ? Math.round(yearObj.priorReservePoolOverrideCents)
       : autoPriorPoolCents;
     const priorPoolDrawnCents = Math.max(0, Math.round(fullYearTotals.priorReserveFullYearDrawnCents || 0));
-    const priorPoolDeductCents = hasPriorPoolOverride
-      ? priorPoolBaseCents
-      : Math.max(priorPoolBaseCents, priorPoolDrawnCents);
     const savInvExtraCents = savStartCents - pulledNextYrCents - priorPoolDeductCents - manualSavPulledCents;
 
     const savStartDisp = $('savStartDisplay');
@@ -5594,16 +5706,16 @@
     const savPriorPoolDisp = $('savPriorPoolDisplay');
     if (savPriorPoolDisp) {
       savPriorPoolDisp.textContent = priorPoolDeductCents > 0 ? `−${formatCents(priorPoolDeductCents)}` : '$0.00';
-      savPriorPoolDisp.className = `v num ${(!hasPriorPoolOverride && priorPoolDrawnCents > priorPoolBaseCents) ? 'text-bad' : (priorPoolDeductCents > 0 ? 'text-warn' : '')}`;
+      savPriorPoolDisp.className = `v num ${priorPoolDeductCents > 0 ? 'text-warn' : ''}`;
     }
     const savPriorPoolSub = $('savPriorPoolSub');
     if (savPriorPoolSub) {
       if (hasPriorPoolOverride) {
         savPriorPoolSub.textContent = `Manual override (auto: ${formatCompact(autoPriorPoolCents)})`;
-      } else if (priorPoolDrawnCents > priorPoolBaseCents) {
-        savPriorPoolSub.textContent = `Includes +${formatCompact(priorPoolDrawnCents - priorPoolBaseCents)} overage`;
+      } else if (totals.unassignedBufferLeftCents > 0) {
+        savPriorPoolSub.textContent = `Assigned + ${formatCompact(totals.unassignedBufferLeftCents)} buffer`;
       } else {
-        savPriorPoolSub.textContent = `${prevYrStr} bucket total`;
+        savPriorPoolSub.textContent = `Assigned ${prevYrStr} reserves`;
       }
     }
 
@@ -5783,15 +5895,59 @@
     const yrLbl = $('reserveTabYearLabel');
     if (yrLbl) yrLbl.textContent = activeYear;
 
-    $('resTabStartingTotal').textContent = formatCents(totals.priorReserveTotalCents);
-    if (hasPriorPoolOverride) {
-      $('resTabCatCount').textContent = `Manual override (auto: ${formatCompact(autoPriorPoolCents)})`;
-    } else {
-      const unusedBreakdown = totals.priorYearUnusedCents > 0
-        ? ` (${formatCompact(totals.priorYearUnusedCents)} unused ${prevYrStr})`
-        : '';
-      $('resTabCatCount').textContent = `${reserveCats.length} ${reserveCats.length === 1 ? 'category' : 'categories'}${unusedBreakdown}`;
+    const assignedCatTotal = fullYearTotals.priorReserveCategoryStartCents;
+    $('resTabStartingTotal').textContent = formatCents(assignedCatTotal);
+    const coverNote = fullYearTotals.reserveCatsSavingsCoverCents > 0
+      ? ` (+${formatCompact(fullYearTotals.reserveCatsSavingsCoverCents)} cover)`
+      : '';
+    $('resTabCatCount').textContent = `${reserveCats.length} ${reserveCats.length === 1 ? 'category' : 'categories'}${coverNote}`;
+
+    const bufTotalEl = $('resTabBufferTotal');
+    const bufSubEl = $('resTabBufferSub');
+    const bufAvail = Math.max(0, fullYearTotals.unassignedBufferLeftCents || 0);
+    if (bufTotalEl) {
+      bufTotalEl.textContent = formatCents(bufAvail);
+      bufTotalEl.className = `v num ${bufAvail > 0 ? 'text-good' : ''}`;
     }
+    if (bufSubEl) {
+      if (hasPriorPoolOverride) {
+        bufSubEl.textContent = `Override: ${formatCompact(yearObj.priorReservePoolOverrideCents)} (non-blocking)`;
+      } else if (fullYearTotals.priorYearUnusedCents > 0) {
+        bufSubEl.textContent = bufAvail > 0
+          ? `Unassigned ${prevYrStr} surplus`
+          : `All ${formatCompact(fullYearTotals.priorYearUnusedCents)} assigned`;
+      } else {
+        bufSubEl.textContent = `No unused ${prevYrStr} surplus`;
+      }
+    }
+
+    // Buffer readout & undoable assignments list inside Assign Buffer / Pull panel
+    const bufReadoutEl = $('resAllocBufferReadout');
+    if (bufReadoutEl) {
+      bufReadoutEl.innerHTML = `Carryover Buffer Available: <strong>${formatCents(bufAvail)}</strong>${fullYearTotals.assignedFromBufferCents > 0 ? ` <span class="muted">(${formatCents(fullYearTotals.assignedFromBufferCents)} assigned so far)</span>` : ''}${hasPriorPoolOverride ? ` • <span class="muted">Pool Override: ${formatCents(yearObj.priorReservePoolOverrideCents)}</span>` : ''}`;
+    }
+    const bufAssignListEl = $('resBufferAssignList');
+    if (bufAssignListEl) {
+      const bList = Array.isArray(yearObj.priorBufferAssignments) ? yearObj.priorBufferAssignments : [];
+      if (bList.length === 0) {
+        bufAssignListEl.innerHTML = '';
+      } else {
+        bufAssignListEl.innerHTML = bList.slice().reverse().map((asg) => `
+          <div class="income-item-row">
+            <div class="income-item-info">
+              <div class="income-item-name">
+                <span>🪣 → ${escapeHtml(asg.catName || 'Reserve Category')}</span>
+                <span class="v-pill v-good num" style="padding:2px 7px;">+${formatCents(asg.amountCents)}</span>
+              </div>
+              <div class="income-item-meta">Assigned from ${prevYrStr} Carryover Buffer</div>
+            </div>
+            <div class="income-item-actions">
+              <button type="button" class="icon-btn-sm danger" data-del-buffer-assign="${escapeHtml(asg.id)}" title="Undo buffer assignment">🗑</button>
+            </div>
+          </div>`).join('');
+      }
+    }
+    syncResAllocSubSelectUI();
 
     // Render HSA Account Bucket Panel (completely separate from living budget)
     const hsaSummary = getYearHsaSummary(yearObj, activeMonth);
@@ -5851,25 +6007,24 @@
       }
     }
 
-    // Prior-Year Reserve Bucket tiles are decoupled from Budget tab's activeMonth (always Full Year Jan–Dec)
+    // Prior-Year Reserve envelope tiles are decoupled from Budget tab's activeMonth (always Full Year Jan–Dec)
     const drawnLbl = $('resTabDrawnLabel');
     if (drawnLbl) drawnLbl.textContent = `Total Drawn (${activeYear})`;
     $('resTabDrawnTotal').textContent = formatCents(fullYearTotals.priorReserveFullYearDrawnCents);
     $('resTabMonthDrawn').textContent = `Full Year (Jan–Dec ${activeYear})`;
 
     const remEl = $('resTabRemainingTotal');
-    remEl.textContent = formatCents(fullYearTotals.priorReserveRemainingCents);
-    remEl.className = `v num ${fullYearTotals.priorReserveUncoveredCents > 0 ? 'text-bad' : 'text-good'}`;
-    $('resTabNextYrSub').textContent = fullYearTotals.totalReserveSavingsCoverCents > 0
-      ? `🏦 ${formatCompact(fullYearTotals.totalReserveSavingsCoverCents)} covered from Savings`
-      : `Collected for ${nextYrNum}: ${formatCents(totals.nextYearReserveYtdCents)} YTD`;
+    remEl.textContent = formatCents(fullYearTotals.priorReserveNetRemainingCents);
+    remEl.className = `v num ${fullYearTotals.priorReserveDeficitCatCount > 0 ? 'text-bad' : 'text-good'}`;
+    if (fullYearTotals.priorReserveDeficitCatCount > 0) {
+      $('resTabNextYrSub').textContent = `⚠️ ${fullYearTotals.priorReserveDeficitCatCount} in deficit (−${formatCents(fullYearTotals.priorReserveTotalDeficitCents)})`;
+    } else {
+      $('resTabNextYrSub').textContent = `All envelopes healthy`;
+    }
 
-    // Full-Year Overdraft Attribution (Jan–Dec): pinpoint exact month(s) & dollar amount(s) that went over
+    // Per-Category Deficit Attribution ONLY (no shared-pool chronological blame!)
     const selfOverCats = [];
     const selfOverMonthsByCatId = new Map();
-    const poolOverByCatId = new Map();
-    const poolOverMonthsByCatId = new Map();
-    const poolOverBreakdown = [];
 
     for (const cat of reserveCats) {
       const mFull = computeCategoryMetrics(cat, '12', yearObj);
@@ -5895,72 +6050,27 @@
       }
     }
 
-    if (fullYearTotals.priorReserveUncoveredCents > 0) {
-      const poolLimitCents = fullYearTotals.priorReserveTotalCents + fullYearTotals.totalReserveSavingsCoverCents;
-      let runningDrawn = 0;
-      for (let i = 0; i < 12; i++) {
-        const mk = MONTHS[i];
-        for (const cat of reserveCats) {
-          if (!cat.usePriorReserve) continue;
-          const v = cat.monthlyActualsCents ? cat.monthlyActualsCents[mk] : null;
-          if (!v || v <= 0) continue;
-          const prevDrawn = runningDrawn;
-          runningDrawn += v;
-          if (runningDrawn > poolLimitCents) {
-            const overPart = runningDrawn - Math.max(prevDrawn, poolLimitCents);
-            if (overPart > 0) {
-              poolOverByCatId.set(cat.id, (poolOverByCatId.get(cat.id) || 0) + overPart);
-              if (!poolOverMonthsByCatId.has(cat.id)) poolOverMonthsByCatId.set(cat.id, []);
-              poolOverMonthsByCatId.get(cat.id).push({ monthShort: MONTH_SHORT[i], overPart });
-              poolOverBreakdown.push({ catName: cat.name, monthShort: MONTH_SHORT[i], overPart });
-            }
-          }
-        }
-      }
-    }
-
     const formatOverMonthsText = (arr) =>
       arr.map((x) => `${x.monthShort}: +${formatCents(x.overPart)}`).join(', ');
 
-    const hasPoolUncovered = fullYearTotals.priorReserveUncoveredCents > 0;
-    const hasAnyReserveOverdraft = hasPoolUncovered || selfOverCats.length > 0;
-
+    const hasAnyReserveOverdraft = selfOverCats.length > 0;
     let alertHeadline = '';
     let alertReasonHtml = '';
     let alertCoverBtnHtml = '';
 
-    if (hasPoolUncovered) {
-      alertHeadline = `⚠️ Bucket empty — ${formatCents(fullYearTotals.priorReserveUncoveredCents)} uncovered`;
-      if (selfOverCats.length > 0) {
-        const namesStr = selfOverCats
-          .map((x) => {
-            const moDetail = x.months.length > 0 ? ` (${formatOverMonthsText(x.months)})` : ` (+${formatCents(x.overCents)})`;
-            return `${escapeHtml(x.cat.name)}${escapeHtml(moDetail)}`;
-          })
-          .join(' • ');
-        alertReasonHtml = `<strong>Overdrawn by:</strong> ${namesStr}.`;
-      } else if (hasPriorPoolOverride) {
-        const contribStr = poolOverBreakdown.length > 0
-          ? poolOverBreakdown.map((x) => `${escapeHtml(x.catName)} — ${x.monthShort}: +${formatCents(x.overPart)}`).join(' • ')
-          : 'combined reserve draws';
-        alertReasonHtml = `<strong>Manual Pool Override (${formatCents(fullYearTotals.priorReserveTotalCents)})</strong> is lower than full-year draws (${formatCents(fullYearTotals.priorReserveFullYearDrawnCents)}; sum of category starting balances is ${formatCents(fullYearTotals.priorReserveCategoryStartCents)}). <strong>Went over in:</strong> ${contribStr}.`;
-      } else if (poolOverBreakdown.length > 0) {
-        const contribStr = poolOverBreakdown.map((x) => `${escapeHtml(x.catName)} — ${x.monthShort}: +${formatCents(x.overPart)}`).join(' • ');
-        alertReasonHtml = `<strong>Went over in:</strong> ${contribStr}.`;
-      } else {
-        alertReasonHtml = `Last year's reserve bucket has reached $0.00. Pull funds from Additional Savings or another source to cover the remaining bills.`;
-      }
-      alertCoverBtnHtml = `<button type="button" class="btn-cover-savings num" data-cover-cat-from-savings="__POOL__" data-cover-amt="${fullYearTotals.priorReserveUncoveredCents}">🏦 Cover ${formatCents(fullYearTotals.priorReserveUncoveredCents)} from Savings</button>`;
-    } else if (selfOverCats.length > 0) {
+    if (selfOverCats.length > 0) {
       const totalSelfOver = selfOverCats.reduce((s, x) => s + x.overCents, 0);
-      alertHeadline = `⚠️ Category reserve overdrawn — ${formatCents(totalSelfOver)} over`;
+      alertHeadline = `⚠️ ${selfOverCats.length} ${selfOverCats.length === 1 ? 'category' : 'categories'} overdrawn — −${formatCents(totalSelfOver)} total deficit`;
       const namesStr = selfOverCats
         .map((x) => {
-          const moDetail = x.months.length > 0 ? ` (${formatOverMonthsText(x.months)})` : ` (+${formatCents(x.overCents)})`;
-          return `${escapeHtml(x.cat.name)}${escapeHtml(moDetail)}`;
+          const moDetail = x.months.length > 0 ? ` (${formatOverMonthsText(x.months)})` : '';
+          return `${escapeHtml(x.cat.name)}: −${formatCents(x.overCents)}${escapeHtml(moDetail)}`;
         })
         .join(' • ');
-      alertReasonHtml = `<strong>Went over in:</strong> ${namesStr}. Tap <strong>View Reserve Categories</strong> below to inspect or cover from Savings.`;
+      alertReasonHtml = `<strong>Overdrawn:</strong> ${namesStr}. Healthy categories with funds left remain green. Deficits reset to $0.00 next year unless covered.`;
+      if (selfOverCats.length === 1) {
+        alertCoverBtnHtml = `<button type="button" class="btn-cover-savings num" data-cover-cat-from-savings="${escapeHtml(selfOverCats[0].cat.id)}" data-cover-amt="${selfOverCats[0].overCents}">🏦 Cover ${formatCents(selfOverCats[0].overCents)} from Savings</button>`;
+      }
     }
 
     const alertInnerHtml = hasAnyReserveOverdraft ? `
@@ -5999,7 +6109,7 @@
     }
     const nextDescEl = $('resNextYrDesc');
     if (nextDescEl) {
-      nextDescEl.textContent = `Annual target set aside from ${activeYear}: ${formatCents(totals.nextYearReserveAnnualCents)} (${formatCents(totals.nextYearReserveMonthCents)}/mo) • Prior-Yr Reserve Pool Left: ${formatCents(fullYearTotals.priorReserveRemainingCents)}`;
+      nextDescEl.textContent = `Annual target set aside from ${activeYear}: ${formatCents(totals.nextYearReserveAnnualCents)} (${formatCents(totals.nextYearReserveMonthCents)}/mo) • Envelopes Left: ${formatCents(fullYearTotals.priorReserveNetRemainingCents)}`;
     }
     const nextBadgeEl = $('resNextYrBadge');
     if (nextBadgeEl) {
@@ -6039,32 +6149,39 @@
         const metYtd = computeCategoryMetrics(cat, activeMonth, yearObj);
         const startCents = metFull.priorReserveCents;
         const drawnFullCents = metFull.usePriorReserve ? metFull.totalYearActual : 0;
+        const rawBalCents = metFull.usePriorReserve ? metFull.rawReserveBalanceCents : 0;
         const leftCents = metFull.usePriorReserve ? metFull.remainingReserveCents : 0;
         const uncoveredCatCents = metFull.usePriorReserve ? metFull.uncoveredReserveCents : 0;
-        const poolOverForCatCents = poolOverByCatId.get(cat.id) || 0;
-        const isCatOverdrawn = uncoveredCatCents > 0 || poolOverForCatCents > 0;
+        const isCatOverdrawn = uncoveredCatCents > 0;
         const effCapCents = startCents + metFull.savingsCoverCents;
         const pctDrawn = effCapCents > 0 ? Math.min(100, Math.max(0, (drawnFullCents / effCapCents) * 100)) : (drawnFullCents > 0 ? 100 : 0);
         const barCls = isCatOverdrawn ? 'fill-bad' : pctDrawn >= 85 ? 'fill-warn' : 'fill-good';
         const leftPillCls = isCatOverdrawn ? 'v-bad' : 'v-good';
 
-        const overMonthsList = uncoveredCatCents > 0
-          ? (selfOverMonthsByCatId.get(cat.id) || [])
-          : (poolOverMonthsByCatId.get(cat.id) || []);
+        const overMonthsList = isCatOverdrawn ? (selfOverMonthsByCatId.get(cat.id) || []) : [];
         const overMonthsLabel = overMonthsList.length > 0
           ? `⚠️ Over in ${formatOverMonthsText(overMonthsList)}`
           : '';
 
+        const catSubsForRes = getCategorySubItems(cat);
+        const resSubSelectHtml = catSubsForRes.length > 0
+          ? `<div class="res-sub-select-row">
+              <label>Sub-Item:</label>
+              <select class="subitem-dueday-select" data-res-draw-subselect="${cat.id}" aria-label="Sub-item for ${escapeHtml(cat.name)} reserve pull">
+                ${catSubsForRes.map((sub) => `<option value="${escapeHtml(sub.id)}">${escapeHtml(sub.name)}</option>`).join('')}
+              </select>
+            </div>`
+          : '';
+
         const startInputVal = (startCents / 100).toFixed(2);
         const nextSetAsideVal = ((Number(cat.nextYearReserveCents) || 0) / 100).toFixed(2);
-        const coverAmtForCard = uncoveredCatCents > 0 ? uncoveredCatCents : poolOverForCatCents;
 
         html += `
           <div class="cat-card"${isCatOverdrawn ? ' style="border-color:rgba(220, 38, 38, 0.55); background:var(--bad-bg);"' : ''}>
             <div class="cat-top">
               <div class="cat-title-wrap">
-                <h3 class="cat-name">${escapeHtml(cat.name)} <span class="badge-reserve">Prior-Yr Reserve</span>${uncoveredCatCents > 0 ? ` <span class="badge-uncovered num">⚠️ ${formatCents(uncoveredCatCents)} over</span>` : (poolOverForCatCents > 0 ? ` <span class="badge-uncovered num">⚠️ Overdrew pool by ${formatCents(poolOverForCatCents)}</span>` : '')}${metFull.savingsCoverCents > 0 ? ` <span class="badge-savings-cover num">🏦 +${formatCompact(metFull.savingsCoverCents)} Savings</span>` : ''}</h3>
-                <div class="cat-meta num">Full Year Drawn: ${formatCents(drawnFullCents)} of ${formatCents(startCents)}</div>
+                <h3 class="cat-name">${escapeHtml(cat.name)} <span class="badge-reserve">Prior-Yr Reserve</span>${isCatOverdrawn ? ` <span class="badge-uncovered num">⚠️ ${formatCents(uncoveredCatCents)} over</span>` : ''}${metFull.savingsCoverCents > 0 ? ` <span class="badge-savings-cover num">🏦 +${formatCompact(metFull.savingsCoverCents)} Savings</span>` : ''}</h3>
+                <div class="cat-meta num">Full Year Drawn: ${formatCents(drawnFullCents)} of ${formatCents(effCapCents)}${metFull.savingsCoverCents > 0 ? ` (${formatCents(startCents)} start + ${formatCents(metFull.savingsCoverCents)} cover)` : ''}</div>
                 ${cat.description ? `<div class="cat-desc-note">📝 ${escapeHtml(cat.description)}</div>` : ''}
               </div>
               <button type="button" class="icon-btn" data-res-edit-cat="${cat.id}" title="Edit full category settings">✏</button>
@@ -6075,14 +6192,15 @@
             </div>
 
             <div class="variance-row" style="margin-bottom:8px;">
-              <span class="v-pill ${leftPillCls} num">${poolOverForCatCents > 0 && uncoveredCatCents === 0 ? `Cat Left: ${formatCents(leftCents)} (Pool Overdrawn)` : `Bucket Left: ${formatCents(leftCents)}`}</span>
+              <span class="v-pill ${leftPillCls} num">${isCatOverdrawn ? `Deficit: ${formatCents(rawBalCents)}` : `Bucket Left: ${formatCents(leftCents)}`}</span>
               ${overMonthsLabel ? `<span class="v-pill v-bad num">${escapeHtml(overMonthsLabel)}</span>` : ''}
-              ${isCatOverdrawn ? `<button type="button" class="btn-cover-savings num" data-cover-cat-from-savings="${uncoveredCatCents > 0 ? cat.id : '__POOL__'}" data-cover-amt="${coverAmtForCard}">🏦 Cover ${formatCents(coverAmtForCard)} from Savings</button>` : ''}
+              ${isCatOverdrawn ? `<button type="button" class="btn-cover-savings num" data-cover-cat-from-savings="${cat.id}" data-cover-amt="${uncoveredCatCents}">🏦 Cover ${formatCents(uncoveredCatCents)} from Savings</button>` : ''}
               ${metFull.savingsCoverCents > 0 ? `<span class="badge-savings-cover num">🏦 ${formatCents(metFull.savingsCoverCents)} covered from Savings</span>` : ''}
               ${metYtd.nextYearReserveCents > 0 ? `<span class="v-pill v-good num">${nextYrNum} Collected YTD: ${formatCents(metYtd.nextYrYtdAccumulatedCents)} / ${formatCents(metYtd.nextYearReserveCents)}</span>` : ''}
             </div>
 
             <!-- Pull from Bucket / Return to Bucket for Active Month -->
+            ${resSubSelectHtml}
             <div class="quick-entry-row">
               <div class="entry-input-wrap">
                 <span class="entry-prefix">$</span>
@@ -7232,6 +7350,8 @@
     const existingPaidVal = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
     const isLoan = isLoanCategory(cat);
     const hasSubs = getCategorySubItems(cat).length > 0;
+    const catLock = getReceiptLockInfo(cat, activeMonth, false);
+    const isReceiptLocked = !isLoan && !hasSubs && catLock.isLocked;
     const dueInfo = getCategoryEffectiveDueInfo(cat, activeMonth);
     const dueVal = dueInfo.dueCents;
 
@@ -7251,14 +7371,49 @@
     $('entriesMonthTotal').textContent = totalPaidVal !== null && totalPaidVal !== undefined ? formatCents(totalPaidVal) : '$0.00';
     $('entriesCountBadge').textContent = String(entries.length);
 
-    // Populate Item Bill Schedule & Payment inputs
-    $('itemDueAmountInput').value = (dueInfo.source === 'card' || dueInfo.source === 'override') && dueVal !== null && dueVal !== undefined
-      ? (dueVal / 100).toFixed(2)
-      : '';
-    $('itemDueAmountInput').placeholder = (dueInfo.source === 'scheduled' && dueVal > 0)
-      ? `${(dueVal / 100).toFixed(2)} (sched)`
-      : '0.00';
-    $('itemPaidAmountInput').value = totalPaidVal !== null && totalPaidVal !== undefined ? (totalPaidVal / 100).toFixed(2) : '';
+    // Populate Item Bill Schedule & Payment inputs (Option B: read-only when backed by non-HSA receipts)
+    const itemDueInp = $('itemDueAmountInput');
+    const itemPaidInp = $('itemPaidAmountInput');
+    if (isReceiptLocked) {
+      itemDueInp.value = catLock.cardCount > 0 ? (catLock.cardUnpaidCents / 100).toFixed(2) : '';
+      itemDueInp.placeholder = '—';
+      itemDueInp.readOnly = true;
+      itemDueInp.classList.add('is-receipt-locked');
+      itemPaidInp.value = catLock.paidCount > 0 ? (catLock.paidSumCents / 100).toFixed(2) : '';
+      itemPaidInp.placeholder = '—';
+      itemPaidInp.readOnly = true;
+      itemPaidInp.classList.add('is-receipt-locked');
+    } else {
+      itemDueInp.readOnly = false;
+      itemDueInp.classList.remove('is-receipt-locked');
+      itemDueInp.value = dueInfo.source === 'override' && dueVal !== null && dueVal !== undefined
+        ? (dueVal / 100).toFixed(2)
+        : '';
+      itemDueInp.placeholder = (dueInfo.source === 'scheduled' && dueVal > 0)
+        ? `${(dueVal / 100).toFixed(2)} (sched)`
+        : '0.00';
+      itemPaidInp.readOnly = false;
+      itemPaidInp.classList.remove('is-receipt-locked');
+      itemPaidInp.value = totalPaidVal !== null && totalPaidVal !== undefined ? (totalPaidVal / 100).toFixed(2) : '';
+    }
+    const itemLockNotice = $('itemReceiptLockNotice');
+    if (itemLockNotice) {
+      if (isReceiptLocked) {
+        itemLockNotice.style.display = 'flex';
+        itemLockNotice.className = `receipt-lock-notice${catLock.cardCount === 0 ? ' is-paid-only' : ''} num`;
+        itemLockNotice.innerHTML = `
+          <span class="receipt-lock-notice-text">🔒 ${escapeHtml(buildReceiptLockNoticeText(catLock))}</span>
+          <div class="receipt-lock-actions">
+            ${catLock.singleEntryId
+              ? `<button type="button" class="inline-pill-mini-btn is-edit-rcpt" data-entries-edit-rcpt="${escapeHtml(catLock.singleEntryId)}">✎ Edit Receipt</button>`
+              : `<button type="button" class="inline-pill-mini-btn is-edit-rcpt" data-entries-scroll-rcpts>✎ Edit Receipts (${catLock.nonHsaCount})</button>`}
+            ${catLock.cardCount > 0 ? `<button type="button" class="inline-pill-mini-btn is-mark-card-paid" data-entries-mark-card-paid>✓ Mark Card Paid</button>` : ''}
+          </div>`;
+      } else {
+        itemLockNotice.style.display = 'none';
+        itemLockNotice.innerHTML = '';
+      }
+    }
 
     const payMode = normalizePaymentMethod(cat.paymentMethod);
     const isAuto = payMode === 'auto';
@@ -7333,10 +7488,10 @@
     }
 
     const payDueRow = $('itemPayDueActionRow');
-    if (dueInfo.source === 'card' && dueInfo.cardUnpaidCents > 0) {
+    if (!isReceiptLocked && dueInfo.source === 'card' && dueInfo.cardUnpaidCents > 0) {
       payDueRow.style.display = 'block';
       $('btnItemPayDue').textContent = `✓ Mark Card Paid (${formatCents(dueInfo.cardUnpaidCents)})`;
-    } else if (!isPaid && dueVal !== null && dueVal !== undefined && dueVal > 0) {
+    } else if (!isReceiptLocked && !isPaid && dueVal !== null && dueVal !== undefined && dueVal > 0) {
       payDueRow.style.display = 'block';
       $('btnItemPayDue').textContent = `✓ Mark Paid (${formatCents(dueVal)})`;
     } else {
@@ -7453,25 +7608,46 @@
 
     listEl.innerHTML = subs
       .map((sub) => {
-        const sEntriesForInputs = getSubItemMonthEntries(sub, activeMonth);
-        const subCard = getSubItemMonthCardUnpaidCents(sub, activeMonth);
+        const subLock = getReceiptLockInfo(sub, activeMonth, true);
+        const subCard = { unpaidCents: subLock.cardUnpaidCents, count: subLock.cardCount };
         const curPaid = sub.monthlyActualsCents ? sub.monthlyActualsCents[activeMonth] : null;
         const isPaid = curPaid !== null && curPaid !== undefined;
-        const subCashPaidCents = isPaid ? Math.max(0, curPaid - subCard.unpaidCents) : 0;
+        const subCashPaidCents = subLock.paidSumCents;
 
         // Priority: unpaid credit card receipts -> month override -> Scheduled Auto-Pay ($) (Auto-Pay scheduled months only; Manual stays blank)
         const dueInfo = getSubItemEffectiveDueInfo(sub, activeMonth);
         const curDue = dueInfo.dueCents;
-        const dueStr = (dueInfo.source === 'card' || dueInfo.source === 'override') && curDue !== null && curDue !== undefined && curDue > 0
-          ? (curDue / 100).toFixed(2)
+        let dueStr = '';
+        let duePlaceholder = '0.00';
+        let paidStr = '';
+        let paidPlaceholder = 'Not paid';
+        if (subLock.isLocked) {
+          dueStr = subLock.cardCount > 0 ? (subLock.cardUnpaidCents / 100).toFixed(2) : '';
+          duePlaceholder = '—';
+          paidStr = subLock.paidCount > 0 ? (subLock.paidSumCents / 100).toFixed(2) : '';
+          paidPlaceholder = '—';
+        } else {
+          dueStr = dueInfo.source === 'override' && curDue !== null && curDue !== undefined && curDue > 0
+            ? (curDue / 100).toFixed(2)
+            : '';
+          duePlaceholder = (dueInfo.source === 'scheduled' && curDue > 0)
+            ? `${(curDue / 100).toFixed(2)} (sched)`
+            : '0.00';
+          paidStr = curPaid !== null && curPaid !== undefined ? (curPaid / 100).toFixed(2) : '';
+        }
+        const subLockAttr = subLock.isLocked ? ' readonly tabindex="-1"' : '';
+        const subLockCls = subLock.isLocked ? ' is-receipt-locked' : '';
+        const subLockNoticeHtml = subLock.isLocked
+          ? `<div class="receipt-lock-notice${subLock.cardCount === 0 ? ' is-paid-only' : ''} num">
+              <span class="receipt-lock-notice-text">🔒 ${escapeHtml(buildReceiptLockNoticeText(subLock))}</span>
+              <div class="receipt-lock-actions">
+                ${subLock.singleEntryId
+                  ? `<button type="button" class="inline-pill-mini-btn is-edit-rcpt" data-submodal-edit-rcpt="${cat.id}" data-sub-id="${sub.id}" data-ent-id="${escapeHtml(subLock.singleEntryId)}">✎ Edit Receipt</button>`
+                  : `<button type="button" class="inline-pill-mini-btn is-edit-rcpt" data-submodal-open-rcpts="${cat.id}">✎ Edit Receipts (${subLock.nonHsaCount})</button>`}
+                ${subLock.cardCount > 0 ? `<button type="button" class="inline-pill-mini-btn is-mark-card-paid" data-sub-pay-due="${sub.id}">✓ Mark Card Paid</button>` : ''}
+              </div>
+            </div>`
           : '';
-        const duePlaceholder = (dueInfo.source === 'scheduled' && curDue > 0)
-          ? `${(curDue / 100).toFixed(2)} (sched)`
-          : '0.00';
-        const displayPaidCents = sEntriesForInputs.length > 0
-          ? (subCashPaidCents > 0 ? subCashPaidCents : null)
-          : curPaid;
-        const paidStr = displayPaidCents !== null && displayPaidCents !== undefined ? (displayPaidCents / 100).toFixed(2) : '';
 
         const stats = computeSubItemYtd(sub, activeMonth);
         const payMode = normalizePaymentMethod(sub.paymentMethod);
@@ -7519,8 +7695,8 @@
             </div>`
           : '';
 
-        const payDueBtnHtml = (subCard.count > 0 || (!isPaid && curDue !== null && curDue !== undefined && curDue > 0))
-          ? `<button type="button" class="btn-pay-due" data-sub-pay-due="${sub.id}" title="${subCard.count > 0 ? 'Mark credit card charges paid for this sub-item' : 'Copy Amount Due into Paid'}">✓ Pay Due</button>`
+        const payDueBtnHtml = (!subLock.isLocked && !isPaid && curDue !== null && curDue !== undefined && curDue > 0)
+          ? `<button type="button" class="btn-pay-due" data-sub-pay-due="${sub.id}" title="Copy Amount Due into Paid">✓ Pay Due</button>`
           : '';
 
         return `
@@ -7533,20 +7709,21 @@
             <input type="text" class="subitem-note-input" data-sub-note="${sub.id}" value="${escapeHtml(sub.note || '')}" aria-label="${escapeHtml(sub.name)} note" placeholder="Note / purchase description (optional)">
             <div class="subitem-amounts-grid">
               <div class="mini-field-box">
-                <label class="mini-field-label${isOverdue ? ' is-overdue' : ''}">Amount Due ($)</label>
+                <label class="mini-field-label${isOverdue ? ' is-overdue' : ''}">${subLock.isLocked ? (subLock.cardCount > 0 ? 'Card Due ($) 🔒' : 'Amount Due ($) 🔒') : 'Amount Due ($)'}</label>
                 <div class="subitem-amt-wrap">
                   <span class="entry-prefix" style="left:8px;">$</span>
-                  <input type="text" class="subitem-amt-input num" inputmode="decimal" data-sub-due-amt="${sub.id}" value="${escapeHtml(dueStr)}" aria-label="${escapeHtml(sub.name)} ${mLabel} amount due" placeholder="${escapeHtml(duePlaceholder)}">
+                  <input type="text" class="subitem-amt-input num${subLockCls}" inputmode="decimal" data-sub-due-amt="${sub.id}" value="${escapeHtml(dueStr)}" aria-label="${escapeHtml(sub.name)} ${mLabel} amount due" placeholder="${escapeHtml(duePlaceholder)}"${subLockAttr}>
                 </div>
               </div>
               <div class="mini-field-box">
-                <label class="mini-field-label">Paid ($)</label>
+                <label class="mini-field-label">${subLock.isLocked ? 'Paid ($) 🔒' : 'Paid ($)'}</label>
                 <div class="subitem-amt-wrap">
                   <span class="entry-prefix" style="left:8px;">$</span>
-                  <input type="text" class="subitem-amt-input num" inputmode="decimal" data-sub-amt="${sub.id}" value="${escapeHtml(paidStr)}" aria-label="${escapeHtml(sub.name)} ${mLabel} paid" placeholder="Not paid">
+                  <input type="text" class="subitem-amt-input num${subLockCls}" inputmode="decimal" data-sub-amt="${sub.id}" value="${escapeHtml(paidStr)}" aria-label="${escapeHtml(sub.name)} ${mLabel} paid" placeholder="${escapeHtml(paidPlaceholder)}"${subLockAttr}>
                 </div>
               </div>
             </div>
+            ${subLockNoticeHtml}
             <div class="subitem-schedule-row">
               <div class="pay-mode-switch" role="group" aria-label="${escapeHtml(sub.name)} payment method">
                 <button type="button" class="pay-mode-opt${isAuto ? ' active-auto' : ''}" data-sub-pay="${sub.id}" data-pay-val="auto" aria-pressed="${isAuto}">⚡ Auto-Pay</button>
@@ -9505,6 +9682,12 @@
             renderEntriesModal(callerCat);
             $('modalMonthEntries').classList.add('open');
           }
+        } else if (prevEdit.returnToSubItemsCatId) {
+          const callerCat = ensureYearObj(activeYear).categories.find((c) => c.id === prevEdit.returnToSubItemsCatId);
+          if (callerCat) {
+            renderSubItemsModal(callerCat);
+            $('modalSubItems').classList.add('open');
+          }
         }
       }
     };
@@ -10033,6 +10216,29 @@
       setTimeout(() => $('catNameInput').focus(), 60);
     });
 
+    function syncResAllocSubSelectUI() {
+      const targetSel = $('resAllocTargetCatSelect');
+      const wrap = $('resAllocSubWrap');
+      const subSel = $('resAllocSubSelect');
+      if (!targetSel || !wrap || !subSel) return;
+      const yearObj = ensureYearObj(activeYear);
+      const cat = (yearObj.categories || []).find((c) => c.id === targetSel.value);
+      const subs = cat ? getCategorySubItems(cat) : [];
+      if (subs.length > 0) {
+        const prev = subSel.value;
+        subSel.innerHTML = subs.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
+        if (prev && subs.some((s) => s.id === prev)) subSel.value = prev;
+        wrap.style.display = 'block';
+      } else {
+        subSel.innerHTML = '';
+        wrap.style.display = 'none';
+      }
+    }
+
+    if ($('resAllocTargetCatSelect')) {
+      $('resAllocTargetCatSelect').addEventListener('change', syncResAllocSubSelectUI);
+    }
+
     async function handleReserveBucketAllocate(mode) {
       const yearObj = ensureYearObj(activeYear);
       const catId = $('resAllocTargetCatSelect').value;
@@ -10048,31 +10254,96 @@
         return;
       }
       const amtCents = parsed.cents;
-      if (mode === 'month') {
+      const mShort = MONTH_SHORT[MONTHS.indexOf(activeMonth)];
+      if (mode === 'buffer') {
         const totals = getYearBudgetTotals(yearObj, '12');
-        const availCents = totals.priorReserveRemainingCents;
-        if (availCents <= 0) {
-          showToast('Reserve bucket is empty ($0.00 left). Pull funds from Additional Savings or another source.');
+        const bufAvail = Math.max(0, totals.unassignedBufferLeftCents || 0);
+        if (bufAvail <= 0) {
+          showToast('No unassigned Carryover Buffer available right now.');
           return;
         }
-        if (amtCents > availCents) {
-          showToast(`Only ${formatCents(availCents)} left in reserve bucket. Pull the remaining ${formatCents(amtCents - availCents)} from Additional Savings.`);
+        if (amtCents > bufAvail) {
+          showToast(`Only ${formatCents(bufAvail)} available in Carryover Buffer.`);
           return;
+        }
+        if (!cat.usePriorReserve) {
+          const metCheck = computeCategoryMetrics(cat, '12', yearObj);
+          const extraWarn = metCheck.totalYearActual !== 0
+            ? `\n\nNote: "${cat.name}" already has ${formatCents(metCheck.totalYearActual)} spent this year — converting it moves ALL of its spending out of your regular budget into Prior-Year Reserve.`
+            : '';
+          if (!confirm(`Assign ${formatCents(amtCents)} from Carryover Buffer and enable "Funded from Prior-Year Reserve" for "${cat.name}"?${extraWarn}`)) return;
         }
         cat.usePriorReserve = true;
-        applyDeltaToCategoryMonth(cat, activeMonth, amtCents, 'Reserve Bucket Pull', 'paid');
-        showToast(`Pulled ${formatCents(amtCents)} from reserve bucket into ${cat.name} (${MONTH_SHORT[MONTHS.indexOf(activeMonth)]})`);
+        cat.priorReserveCents = Math.max(0, Math.round(Number(cat.priorReserveCents) || 0)) + amtCents;
+        if (!Array.isArray(yearObj.priorBufferAssignments)) yearObj.priorBufferAssignments = [];
+        yearObj.priorBufferAssignments.push({
+          id: uid('buf'),
+          catId: cat.id,
+          catName: cat.name,
+          amountCents: amtCents,
+          note: `Assigned from Carryover Buffer`
+        });
+        showToast(`Assigned ${formatCents(amtCents)} from buffer to ${cat.name} starting reserve`);
+      } else if (mode === 'month') {
+        if (!cat.usePriorReserve) {
+          const metCheck = computeCategoryMetrics(cat, '12', yearObj);
+          const warnTxt = metCheck.totalYearActual !== 0
+            ? `"${cat.name}" is currently a regular category with ${formatCents(metCheck.totalYearActual)} spent this year.\n\nPulling into it flips it to "Funded from Prior-Year Reserve" and moves ALL of its spending for the year out of your regular budget into Reserve. Continue?`
+            : `Convert "${cat.name}" to "Funded from Prior-Year Reserve" and pull ${formatCents(amtCents)} for ${mShort}?`;
+          if (!confirm(warnTxt)) return;
+        } else {
+          const metCheck = computeCategoryMetrics(cat, '12', yearObj);
+          const cap = metCheck.priorReserveCents + metCheck.savingsCoverCents;
+          const nextDrawn = metCheck.totalYearActual + amtCents;
+          if (nextDrawn > cap) {
+            const newDeficit = nextDrawn - cap;
+            if (!confirm(`This ${formatCents(amtCents)} draw will put "${cat.name}" into a −${formatCents(newDeficit)} reserve deficit for ${activeYear}. Record it anyway?`)) return;
+          }
+        }
+        cat.usePriorReserve = true;
+        const subs = getCategorySubItems(cat);
+        if (subs.length > 0) {
+          const chosenSubId = $('resAllocSubSelect') ? $('resAllocSubSelect').value : '';
+          const targetSub = subs.find((s) => s.id === chosenSubId) || subs[0];
+          applyDeltaToSubItemMonth(cat, targetSub, activeMonth, amtCents, 'Reserve Draw', 'paid');
+          showToast(`Pulled ${formatCents(amtCents)} into ${cat.name} → ${targetSub.name} (${mShort})`);
+        } else {
+          applyDeltaToCategoryMonth(cat, activeMonth, amtCents, 'Reserve Draw', 'paid');
+          showToast(`Pulled ${formatCents(amtCents)} into ${cat.name} (${mShort})`);
+        }
       } else {
         cat.annualBudgetCents = (cat.annualBudgetCents || 0) + amtCents;
-        showToast(`Allocated +${formatCents(amtCents)} from reserve bucket to ${cat.name} annual budget`);
+        showToast(`Allocated +${formatCents(amtCents)} to ${cat.name} annual budget`);
       }
       $('resAllocAmountInput').value = '';
       await persistState();
       renderAll();
     }
 
+    if ($('btnResAssignBuffer')) {
+      $('btnResAssignBuffer').addEventListener('click', () => handleReserveBucketAllocate('buffer'));
+    }
     $('btnResPullToMonth').addEventListener('click', () => handleReserveBucketAllocate('month'));
     $('btnResBoostAnnual').addEventListener('click', () => handleReserveBucketAllocate('annual'));
+
+    if ($('resBufferAssignList')) {
+      $('resBufferAssignList').addEventListener('click', async (e) => {
+        const delBtn = e.target.closest('[data-del-buffer-assign]');
+        if (!delBtn) return;
+        const yearObj = ensureYearObj(activeYear);
+        const asg = (yearObj.priorBufferAssignments || []).find((a) => a.id === delBtn.dataset.delBufferAssign);
+        if (!asg) return;
+        if (!confirm(`Undo ${formatCents(asg.amountCents)} Carryover Buffer assignment to "${asg.catName}"?`)) return;
+        const cat = (yearObj.categories || []).find((c) => c.id === asg.catId);
+        if (cat) {
+          cat.priorReserveCents = Math.max(0, Math.round(Number(cat.priorReserveCents) || 0) - (asg.amountCents || 0));
+        }
+        yearObj.priorBufferAssignments = (yearObj.priorBufferAssignments || []).filter((a) => a.id !== asg.id);
+        await persistState();
+        renderAll();
+        showToast('Buffer assignment undone');
+      });
+    }
 
     async function saveAdditionalSavingsBalance() {
       const yearObj = ensureYearObj(activeYear);
@@ -10452,40 +10723,43 @@
         return;
       }
       const magCents = Math.abs(parsed.cents);
+      const yearObj = ensureYearObj(activeYear);
       if (!isReturn) {
-        const yearObj = ensureYearObj(activeYear);
-        const totals = getYearBudgetTotals(yearObj, '12');
         const met = computeCategoryMetrics(cat, '12', yearObj);
-        const poolAvail = totals.priorReserveRemainingCents;
-        if (poolAvail <= 0) {
-          showToast('Reserve bucket is empty ($0.00 left). Pull funds from Additional Savings or another source.');
-          return;
-        }
-        if (magCents > poolAvail) {
-          showToast(`Only ${formatCents(poolAvail)} left in the reserve bucket. Cover the remaining ${formatCents(magCents - poolAvail)} from Additional Savings.`);
-          return;
-        }
-        if ((cat.priorReserveCents > 0 || met.savingsCoverCents > 0) && magCents > met.remainingReserveCents) {
-          if (met.remainingReserveCents <= 0) {
-            showToast(`${cat.name} reserve is empty ($0.00 left). Cover this bill from Additional Savings or another source.`);
-          } else {
-            showToast(`Only ${formatCents(met.remainingReserveCents)} left in ${cat.name} reserve. Cover the remaining ${formatCents(magCents - met.remainingReserveCents)} from Additional Savings.`);
-          }
-          return;
+        const cap = met.priorReserveCents + met.savingsCoverCents;
+        const nextDrawn = met.totalYearActual + magCents;
+        if (nextDrawn > cap) {
+          const newDeficit = nextDrawn - cap;
+          if (!confirm(`This ${formatCents(magCents)} draw will put "${cat.name}" into a −${formatCents(newDeficit)} reserve deficit for ${activeYear}. Record it anyway?`)) return;
         }
       }
       const deltaCents = isReturn ? -magCents : magCents;
       cat.usePriorReserve = true;
-      applyDeltaToCategoryMonth(cat, activeMonth, deltaCents, isReturn ? 'Reserve Return' : 'Reserve Draw', 'paid');
-      inp.value = '';
-      await persistState();
-      renderAll();
+      const subs = getCategorySubItems(cat);
       const mShort = MONTH_SHORT[MONTHS.indexOf(activeMonth)];
-      showToast(
-        isReturn
-          ? `Returned ${formatCents(magCents)} to ${cat.name} reserve (${mShort})`
-          : `Pulled ${formatCents(magCents)} from ${cat.name} reserve (${mShort})`
-      );
+      if (subs.length > 0) {
+        const subSel = $('reserveBucketListContainer').querySelector(`select[data-res-draw-subselect="${catId}"]`);
+        const targetSub = (subSel && subs.find((s) => s.id === subSel.value)) || subs[0];
+        applyDeltaToSubItemMonth(cat, targetSub, activeMonth, deltaCents, isReturn ? 'Reserve Return' : 'Reserve Draw', 'paid');
+        inp.value = '';
+        await persistState();
+        renderAll();
+        showToast(
+          isReturn
+            ? `Returned ${formatCents(magCents)} to ${cat.name} → ${targetSub.name} (${mShort})`
+            : `Pulled ${formatCents(magCents)} from ${cat.name} → ${targetSub.name} (${mShort})`
+        );
+      } else {
+        applyDeltaToCategoryMonth(cat, activeMonth, deltaCents, isReturn ? 'Reserve Return' : 'Reserve Draw', 'paid');
+        inp.value = '';
+        await persistState();
+        renderAll();
+        showToast(
+          isReturn
+            ? `Returned ${formatCents(magCents)} to ${cat.name} reserve (${mShort})`
+            : `Pulled ${formatCents(magCents)} from ${cat.name} reserve (${mShort})`
+        );
+      }
     }
 
     $('reserveBucketListContainer').addEventListener('keydown', async (e) => {
@@ -11399,12 +11673,13 @@
         const dueInpEl = editor.querySelector('[data-inl-sub-due]');
         const defInpEl = editor.querySelector('[data-inl-sub-default-due]');
         const isSchedMo = editor.dataset.inlIsSchedMo === '1';
+        const isLockedInl = editor.dataset.inlIsLocked === '1';
         let parsedDef = null;
         if (defInpEl && defInpEl.value.trim() !== '') {
           const pd = parseMathExpressionToCents(defInpEl.value.trim());
           if (!pd.error && pd.cents !== null && pd.cents > 0) parsedDef = pd.cents;
         }
-        const showBanner = isAutoNow && isSchedMo && parsedDef !== null;
+        const showBanner = !isLockedInl && isAutoNow && isSchedMo && parsedDef !== null;
         if (banner) {
           banner.style.display = showBanner ? 'flex' : 'none';
           if (showBanner) {
@@ -11414,8 +11689,10 @@
               : `<span>⚡ Scheduled Due: ${formatCents(parsedDef)}</span><span class="inline-pill-sched-hint">Leave Month Due blank to keep scheduled</span>`;
           }
         }
-        if (dueLblEl) dueLblEl.textContent = showBanner ? 'Mo Override' : 'Month Due';
-        if (dueInpEl) dueInpEl.placeholder = showBanner ? 'Override' : 'Due';
+        if (!isLockedInl) {
+          if (dueLblEl) dueLblEl.textContent = showBanner ? 'Mo Override' : 'Month Due';
+          if (dueInpEl) dueInpEl.placeholder = showBanner ? 'Override' : 'Due';
+        }
         return;
       }
 
@@ -11451,31 +11728,37 @@
           }
         }
 
-        const rawDue = editor.querySelector('[data-inl-sub-due]').value.trim();
-        const rawPaid = editor.querySelector('[data-inl-sub-paid]').value.trim();
-
-        if (!sub.monthlyDueCents) sub.monthlyDueCents = createEmptyMonthMap();
-        if (rawDue === '') {
-          sub.monthlyDueCents[activeMonth] = null;
+        const saveLock = getReceiptLockInfo(sub, activeMonth, true);
+        if (saveLock.isLocked) {
+          // Receipt-locked month: keep due & paid strictly derived from logged receipts
+          syncSubItemFromEntries(sub, activeMonth);
         } else {
-          const pDue = parseMathExpressionToCents(rawDue);
-          if (pDue.error || pDue.cents === null || pDue.cents < 0) {
-            showToast(pDue.error || 'Enter a valid Amount Due.');
-            return;
-          }
-          sub.monthlyDueCents[activeMonth] = pDue.cents;
-        }
+          const rawDue = editor.querySelector('[data-inl-sub-due]').value.trim();
+          const rawPaid = editor.querySelector('[data-inl-sub-paid]').value.trim();
 
-        if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
-        if (rawPaid === '') {
-          sub.monthlyActualsCents[activeMonth] = null;
-        } else {
-          const pPaid = parseMathExpressionToCents(rawPaid);
-          if (pPaid.error || pPaid.cents === null) {
-            showToast(pPaid.error || 'Enter a valid Paid amount.');
-            return;
+          if (!sub.monthlyDueCents) sub.monthlyDueCents = createEmptyMonthMap();
+          if (rawDue === '') {
+            sub.monthlyDueCents[activeMonth] = null;
+          } else {
+            const pDue = parseMathExpressionToCents(rawDue);
+            if (pDue.error || pDue.cents === null || pDue.cents < 0) {
+              showToast(pDue.error || 'Enter a valid Amount Due.');
+              return;
+            }
+            sub.monthlyDueCents[activeMonth] = pDue.cents;
           }
-          sub.monthlyActualsCents[activeMonth] = pPaid.cents;
+
+          if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
+          if (rawPaid === '') {
+            sub.monthlyActualsCents[activeMonth] = null;
+          } else {
+            const pPaid = parseMathExpressionToCents(rawPaid);
+            if (pPaid.error || pPaid.cents === null) {
+              showToast(pPaid.error || 'Enter a valid Paid amount.');
+              return;
+            }
+            sub.monthlyActualsCents[activeMonth] = pPaid.cents;
+          }
         }
 
         sub.name = nextName;
@@ -11489,9 +11772,36 @@
         activeInlinePill = null;
         await persistState();
         renderBudgetView();
+        renderReserveBucketView();
         renderIraView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
         showToast(`Updated ${nextName}`);
+        return;
+      }
+
+      const openEditRcptBtn = e.target.closest('[data-open-edit-receipt]');
+      if (openEditRcptBtn) {
+        const catId = openEditRcptBtn.dataset.openEditReceipt;
+        const subId = openEditRcptBtn.dataset.subId || '';
+        const entId = openEditRcptBtn.dataset.entId;
+        activeInlinePill = null;
+        openReceiptsMenuCatId = null;
+        renderBudgetView();
+        openEditReceiptModal(catId, subId, activeMonth, entId);
+        return;
+      }
+
+      const openRcptsMenuBtn = e.target.closest('[data-open-receipts-menu]');
+      if (openRcptsMenuBtn) {
+        e.stopPropagation();
+        const catId = openRcptsMenuBtn.dataset.openReceiptsMenu;
+        activeInlinePill = null;
+        openReceiptsMenuCatId = catId;
+        renderBudgetView();
+        setTimeout(() => {
+          const menuEl = document.querySelector(`[data-receipts-menu="${catId}"]`);
+          if (menuEl) menuEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 40);
         return;
       }
 
@@ -11501,6 +11811,27 @@
         if (!cat) return;
         const sub = getCategorySubItems(cat).find((s) => s.id === payDueSubInlineBtn.dataset.subId);
         if (!sub) return;
+        const subCardInfo = getSubItemMonthCardUnpaidCents(sub, activeMonth);
+        if (subCardInfo.count > 0) {
+          const subEntries = getSubItemMonthEntries(sub, activeMonth);
+          for (const ent of subEntries) {
+            if (normalizeEntryPayType(ent.payType) === 'card') {
+              ent.payType = 'paid';
+            }
+          }
+          syncSubItemFromEntries(sub, activeMonth);
+          syncCategoryFromSubItems(cat);
+          activeInlinePill = null;
+          await persistState();
+          renderBudgetView();
+          renderReserveBucketView();
+          renderIraView();
+          if ($('view-charts').classList.contains('active')) renderChartsView();
+          showToast(`${sub.name}: Marked ${formatCents(subCardInfo.unpaidCents)} credit card due as paid`);
+          return;
+        }
+        const subLockNow = getReceiptLockInfo(sub, activeMonth, true);
+        if (subLockNow.isLocked) return;
         const dueAmt = getSubItemEffectiveDueCents(sub, activeMonth);
         if (dueAmt !== null && dueAmt !== undefined && dueAmt > 0) {
           if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
@@ -11509,6 +11840,7 @@
           activeInlinePill = null;
           await persistState();
           renderBudgetView();
+          renderReserveBucketView();
           renderIraView();
           if ($('view-charts').classList.contains('active')) renderChartsView();
           showToast(`Paid ${sub.name}: ${formatCents(dueAmt)}`);
@@ -11887,6 +12219,7 @@
         await persistState();
         renderEntriesModal(cat);
         renderBudgetView();
+        renderReserveBucketView();
         renderIraView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
         showToast('Entry amount updated');
@@ -11917,7 +12250,7 @@
       await persistState();
       renderEntriesModal(cat);
       renderBudgetView();
-      renderLoansView();
+      renderReserveBucketView();
       renderLoansView();
       renderIraView();
       if ($('view-charts').classList.contains('active')) renderChartsView();
@@ -11925,9 +12258,37 @@
     });
 
     // Item Bill Schedule & Payment controls inside modalMonthEntries
+    if ($('itemBillBox')) {
+      $('itemBillBox').addEventListener('click', async (e) => {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
+        if (!cat) return;
+        const editRcptBtn = e.target.closest('[data-entries-edit-rcpt]');
+        if (editRcptBtn) {
+          const entId = editRcptBtn.dataset.entriesEditRcpt;
+          $('modalMonthEntries').classList.remove('open');
+          openEditReceiptModal(cat.id, '', activeMonth, entId, { returnToEntriesCatId: cat.id });
+          return;
+        }
+        if (e.target.closest('[data-entries-scroll-rcpts]')) {
+          const listEl = $('entriesListContainer');
+          if (listEl) listEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        if (e.target.closest('[data-entries-mark-card-paid]')) {
+          const btn = $('btnItemPayDue');
+          if (btn) btn.click();
+        }
+      });
+    }
+
     $('itemDueAmountInput').addEventListener('change', async () => {
       const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
       if (!cat) return;
+      if (!isLoanCategory(cat) && getCategorySubItems(cat).length === 0 && getReceiptLockInfo(cat, activeMonth, false).isLocked) {
+        showToast('Edit receipts directly to update Amount Due.');
+        renderEntriesModal(cat);
+        return;
+      }
       const raw = $('itemDueAmountInput').value.trim();
       if (!cat.monthlyDueCents) cat.monthlyDueCents = createEmptyMonthMap();
       if (raw === '') {
@@ -11977,28 +12338,39 @@
 
     async function setItemDirectPaidCents(cat, paidCents) {
       if (!cat.monthlyActualsCents) cat.monthlyActualsCents = createEmptyMonthMap();
+      const entries = getMonthEntries(cat, activeMonth);
+      const hsaEntries = entries.filter((x) => normalizeEntryPayType(x.payType) === 'hsa');
+      const nonHsaEntries = entries.filter((x) => normalizeEntryPayType(x.payType) !== 'hsa');
       if (paidCents === null) {
         cat.monthlyActualsCents[activeMonth] = null;
-        cat.monthlyEntries[activeMonth] = [];
+        cat.monthlyEntries[activeMonth] = hsaEntries;
       } else {
-        const entries = getMonthEntries(cat, activeMonth);
-        if (entries.length <= 1) {
-          cat.monthlyEntries[activeMonth] = [
-            {
-              id: entries[0] ? entries[0].id : uid('ent'),
-              amountCents: paidCents,
-              label: (entries[0] && entries[0].label) || 'Payment'
-            }
-          ];
+        if (nonHsaEntries.length <= 1) {
+          const prev = nonHsaEntries[0];
+          const updated = {
+            id: prev ? prev.id : uid('ent'),
+            amountCents: paidCents,
+            label: (prev && prev.label) || 'Payment',
+            note: (prev && prev.note) || '',
+            payType: prev ? normalizeEntryPayType(prev.payType) : 'paid',
+            cardName: (prev && prev.cardName) || '',
+            wasCard: Boolean(prev && prev.wasCard)
+          };
+          cat.monthlyEntries[activeMonth] = [...hsaEntries, updated];
         } else {
-          const curSum = entries.reduce((s, x) => s + (x.amountCents || 0), 0);
-          const diff = paidCents - curSum;
+          const curNonHsaSum = nonHsaEntries.reduce((s, x) => s + (x.amountCents || 0), 0);
+          const diff = paidCents - curNonHsaSum;
           if (diff !== 0) {
-            entries.push({
-              id: uid('ent'),
-              amountCents: diff,
-              label: 'Payment Adjustment'
-            });
+            cat.monthlyEntries[activeMonth] = [
+              ...hsaEntries,
+              ...nonHsaEntries,
+              {
+                id: uid('ent'),
+                amountCents: diff,
+                label: 'Payment Adjustment',
+                payType: 'paid'
+              }
+            ];
           }
         }
         cat.monthlyActualsCents[activeMonth] = paidCents;
@@ -12006,7 +12378,7 @@
       await persistState();
       renderEntriesModal(cat);
       renderBudgetView();
-      renderLoansView();
+      renderReserveBucketView();
       renderLoansView();
       renderIraView();
       if ($('view-charts').classList.contains('active')) renderChartsView();
@@ -12015,6 +12387,11 @@
     $('itemPaidAmountInput').addEventListener('change', async () => {
       const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
       if (!cat) return;
+      if (!isLoanCategory(cat) && getCategorySubItems(cat).length === 0 && getReceiptLockInfo(cat, activeMonth, false).isLocked) {
+        showToast('Edit receipts directly to update Paid.');
+        renderEntriesModal(cat);
+        return;
+      }
       const raw = $('itemPaidAmountInput').value.trim();
       if (raw === '') {
         await setItemDirectPaidCents(cat, null);
@@ -12046,6 +12423,7 @@
         await persistState();
         renderEntriesModal(cat);
         renderBudgetView();
+        renderReserveBucketView();
         renderLoansView();
         renderIraView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
@@ -12367,6 +12745,11 @@
       if (dueAmtInp) {
         const sub = subs.find((s) => s.id === dueAmtInp.dataset.subDueAmt);
         if (!sub) return;
+        if (getReceiptLockInfo(sub, activeMonth, true).isLocked) {
+          showToast('Edit receipts directly to update Amount Due.');
+          renderSubItemsModal(cat);
+          return;
+        }
         const raw = dueAmtInp.value.trim();
         if (!sub.monthlyDueCents) sub.monthlyDueCents = createEmptyMonthMap();
         if (raw === '') {
@@ -12394,6 +12777,11 @@
       if (amtInp) {
         const sub = subs.find((s) => s.id === amtInp.dataset.subAmt);
         if (!sub) return;
+        if (getReceiptLockInfo(sub, activeMonth, true).isLocked) {
+          showToast('Edit receipts directly to update Paid.');
+          renderSubItemsModal(cat);
+          return;
+        }
         const parsed = parseMathExpressionToCents(amtInp.value);
         if (parsed.error) {
           showToast(parsed.error);
@@ -12406,6 +12794,7 @@
         await persistState();
         renderSubItemsModal(cat);
         renderBudgetView();
+        renderReserveBucketView();
         renderIraView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
         showToast(parsed.cents !== null ? `${sub.name}: Paid ${formatCents(parsed.cents)}` : `${sub.name}: Paid cleared`);
@@ -12413,6 +12802,35 @@
     });
 
     $('subItemsListContainer').addEventListener('click', async (e) => {
+      const editRcptBtn = e.target.closest('[data-submodal-edit-rcpt]');
+      if (editRcptBtn) {
+        const catId = editRcptBtn.dataset.submodalEditRcpt;
+        const subId = editRcptBtn.dataset.subId || '';
+        const entId = editRcptBtn.dataset.entId;
+        closeSubItemsJumpDropdown();
+        $('modalSubItems').classList.remove('open');
+        openEditReceiptModal(catId, subId, activeMonth, entId, { returnToSubItemsCatId: catId });
+        return;
+      }
+
+      const openRcptsBtn = e.target.closest('[data-submodal-open-rcpts]');
+      if (openRcptsBtn) {
+        const catId = openRcptsBtn.dataset.submodalOpenRcpts;
+        closeSubItemsJumpDropdown();
+        $('modalSubItems').classList.remove('open');
+        selectedCategoryDetailId = catId;
+        openReceiptsMenuCatId = catId;
+        if (!$('view-categories').classList.contains('active')) {
+          switchView('view-categories');
+        }
+        renderBudgetView();
+        setTimeout(() => {
+          const menuEl = document.querySelector(`[data-receipts-menu="${catId}"]`);
+          if (menuEl) menuEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 40);
+        return;
+      }
+
       const payDueBtn = e.target.closest('[data-sub-pay-due]');
       if (payDueBtn) {
         const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('subItemsCatId').value);
@@ -12433,6 +12851,7 @@
           await persistState();
           renderSubItemsModal(cat);
           renderBudgetView();
+          renderReserveBucketView();
           renderIraView();
           if ($('view-charts').classList.contains('active')) renderChartsView();
           showToast(`${sub.name}: Marked ${formatCents(subCardInfo.unpaidCents)} credit card due as paid`);
@@ -12446,6 +12865,7 @@
         await persistState();
         renderSubItemsModal(cat);
         renderBudgetView();
+        renderReserveBucketView();
         renderIraView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
         showToast(`${sub.name}: Marked ${formatCents(dueVal)} paid`);

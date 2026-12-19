@@ -1,4 +1,4 @@
-/* Budget Master v81 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v82 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -5629,4 +5629,99 @@ button.cc-sum-item-row:hover .receipt-dd-edit-btn {
   min-height: 30px;
   padding: 3px 9px;
   font-size: 11.5px;
+}
+
+
+/* Budget Master v82 — Receipt-Locked Fields (Option B) & Per-Category Reserve Envelopes */
+input.is-receipt-locked,
+.subitem-amt-input.is-receipt-locked {
+  background: var(--surface-alt) !important;
+  color: var(--text-muted) !important;
+  border-style: dashed !important;
+  cursor: default;
+  opacity: 0.92;
+}
+
+.receipt-lock-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 9px;
+  margin-top: 2px;
+  border-radius: 9px;
+  background: var(--warn-bg);
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.receipt-lock-notice.is-paid-only {
+  background: var(--accent-soft);
+  border-color: rgba(13, 148, 136, 0.3);
+}
+
+.receipt-lock-notice-text {
+  font-weight: 600;
+}
+
+.receipt-lock-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.inline-pill-mini-btn.is-edit-rcpt {
+  background: var(--surface);
+  color: var(--accent);
+  border-color: rgba(13, 148, 136, 0.45);
+}
+
+.inline-pill-mini-btn.is-mark-card-paid {
+  background: var(--good-bg);
+  color: var(--good);
+  border-color: rgba(5, 150, 105, 0.4);
+}
+
+.res-buffer-readout {
+  font-size: 12.5px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+  color: var(--text-muted);
+}
+
+.res-buffer-readout strong {
+  color: var(--text);
+}
+
+.res-sub-select-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.res-sub-select-row label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.res-sub-select-row select {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+}
+
+.reserve-empty-alert.is-info {
+  background: var(--accent-soft);
+  border-color: rgba(13, 148, 136, 0.35);
+  color: var(--accent);
 }
