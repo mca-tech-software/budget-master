@@ -1,5 +1,5 @@
 /**
- * Budget Master v88 — Main Application Controller
+ * Budget Master v89 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '88';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '89';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -2416,6 +2416,48 @@
     }
     const banner = $('updateBanner');
     if (banner) banner.classList.add('show');
+  }
+
+  async function shareOrDownloadFile(blob, fileName, mimeType, shareTitle, fallbackToast) {
+    try {
+      if (typeof navigator !== 'undefined' && typeof File === 'function') {
+        const file = new File([blob], fileName, { type: mimeType || blob.type || 'application/octet-stream' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: shareTitle || fileName
+          });
+          showToast('Share sheet closed — file saved if selected.');
+          return;
+        }
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        showToast('Export canceled.');
+        return;
+      }
+      // Fall through to standard download on non-cancel errors
+    }
+    triggerLocalDownload(blob, fileName);
+    showToast(fallbackToast || `${fileName} downloaded`);
+  }
+
+  let lastResumeUpdateCheckTs = 0;
+  const RESUME_UPDATE_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
+
+  async function runResumeUpdateCheck() {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const now = Date.now();
+    if (now - lastResumeUpdateCheckTs < RESUME_UPDATE_COOLDOWN_MS) return;
+    lastResumeUpdateCheckTs = now;
+    try {
+      const info = await fetchRemoteBuildInfo();
+      if (info && info.isNewer && info.remoteNum) {
+        showUpdateBanner(waitingWorker, String(info.remoteNum));
+      }
+    } catch (_) {
+      // Ignore silent background check errors
+    }
   }
 
   async function fetchRemoteBuildInfo() {
@@ -9245,6 +9287,12 @@
 
   // ---- Event Wiring ----
   function bindEvents() {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        runResumeUpdateCheck();
+      }
+    });
+
     document.addEventListener('click', (e) => {
       const hdr = e.target.closest('[data-toggle-res-panel]');
       if (!hdr) return;
@@ -13746,10 +13794,10 @@
         buttonText: 'Encrypt & Download',
         onConfirm: async (pass) => {
           const env = await CryptoStorage.encryptBackupPayload(state, pass);
+          const jsonFileName = `budget-master-encrypted-${activeYear}.vault.json`;
           const blob = new Blob([JSON.stringify(env, null, 2)], { type: 'application/json' });
-          triggerLocalDownload(blob, `budget-master-encrypted-${activeYear}.vault.json`);
           closePassphraseModal();
-          showToast('Encrypted .vault.json downloaded');
+          await shareOrDownloadFile(blob, jsonFileName, 'application/json', 'Budget Master Encrypted Backup', 'Encrypted .vault.json exported');
         }
       });
     });
