@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="80">
+<html lang="en" data-app-version="81">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="80">
+  <meta id="appBuildId" name="app-build-id" content="81">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=80">
+  <link rel="stylesheet" href="./styles.css?v=81">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v80 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v81 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -654,8 +654,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v80</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">80</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v81</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">81</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -1125,6 +1125,19 @@
             <select id="catBillMonthInput"></select>
           </div>
         </div>
+        <div id="catDefaultDueWrap" class="subitem-sched-due-row cat-default-due-wrap" style="display:none;">
+          <div class="subitem-sched-due-label">
+            <strong>⚡ Scheduled Auto-Pay ($)</strong>
+            <span>Repeats on scheduled months unless overridden (ignored for As Needed). Paid stays blank until confirmed.</span>
+          </div>
+          <div class="subitem-amt-wrap subitem-sched-due-input-wrap">
+            <span class="entry-prefix" style="left:8px;">$</span>
+            <input id="catDefaultDueInput" type="text" class="subitem-amt-input num" inputmode="decimal" placeholder="Not set" aria-label="Category scheduled auto-pay amount">
+          </div>
+        </div>
+        <div id="catDefaultDueSubNote" class="auto-due-hint" style="display:none;">
+          ⚡ This category uses sub-items — set <strong>Scheduled Auto-Pay ($)</strong> on each Auto-Pay sub-item inside <strong>Sub-Items</strong>.
+        </div>
         <label id="catFlexiblePacingWrap" class="checkbox-row">
           <input id="catFlexiblePacingInput" type="checkbox">
           <span>Flexible / Annual-Only Pacing (track against full-year total; never flag individual months)</span>
@@ -1294,6 +1307,16 @@
             <button type="button" id="btnItemPayManual" class="pay-mode-opt active-manual" data-item-pay="manual">✋ Manual</button>
           </div>
           <select id="itemDueDaySelect" class="subitem-dueday-select" aria-label="Item due date"></select>
+        </div>
+        <div id="itemSchedAutoDueRow" class="subitem-sched-due-row" style="display:none;">
+          <div class="subitem-sched-due-label">
+            <strong>⚡ Scheduled Auto-Pay ($)</strong>
+            <span>Repeats on scheduled months unless overridden above</span>
+          </div>
+          <div class="subitem-amt-wrap subitem-sched-due-input-wrap">
+            <span class="entry-prefix" style="left:8px;">$</span>
+            <input id="itemDefaultDueInput" type="text" class="subitem-amt-input num" inputmode="decimal" placeholder="Not set" aria-label="Category scheduled auto-pay amount">
+          </div>
         </div>
         <div id="itemFreqRow" class="subitem-freq-row is-monthly">
           <select id="itemFreqSelect" class="subitem-freq-select" aria-label="Item billing frequency">
@@ -1859,7 +1882,7 @@
             <li><strong>↩ Logging Refunds (No Minus Key Needed):</strong> Inside <strong>Single Category</strong> mode in <strong>🧾 + Receipt</strong>, enter the positive return dollar amount (e.g., <code>12.50</code>), switch from <strong>+ Charge</strong> to <strong>− Refund</strong>, pick the exact same store, category/sub-item, and payment method/credit card, and optionally add a note like <em>Returned produce</em>. It records as <code>−$12.50</code> (tagged <strong>↩ Refund</strong>) and nets against that credit card's balance automatically.</li>
             <li><strong>Default Payment Method (Credit Card, Paid, or HSA):</strong> Inside <strong>+ Category</strong> or <strong>✏ Edit Category</strong>, choose whether new receipts default to <strong>💳 Credit Card (Unpaid)</strong>, <strong>✓ Paid (Cash/Bank)</strong>, or <strong>🏥 HSA</strong>. You can override any individual receipt anytime and keep optional notes on categories, sub-items, and receipts.</li>
             <li><strong>Custom Credit Card List &amp; 💳 Card Summary:</strong> Assign each credit card charge to a card (editable via <strong>✎ Edit List</strong>). Tap <strong>💳 Card Summary</strong> at the top of Categories to see totals per card, switch between <strong>All Card Spend</strong> and <strong>Unpaid Only</strong>, and tap <strong>✓ Mark Card Paid</strong> when paying your bill to mark charges Paid without double-counting them. (Net-negative card refunds on a sub-item offset sibling unpaid charges cleanly.)</li>
-            <li><strong>Sub-Items, Scheduled Auto-Pay, Due Dates &amp; Flexible Pacing:</strong> Split categories like Utilities into named sub-items (Power, Gas, Water) with Auto-Pay vs. Manual mode, Due Dates, and Monthly, Bi-Monthly, Quarterly, Semi-Annual, Annual, or As-Needed billing cycles. When a sub-item is set to <strong>⚡ Auto-Pay</strong>, an optional <strong>Scheduled Auto-Pay ($)</strong> box automatically displays that exact initial amount on every scheduled month (while keeping <strong>Paid</strong> blank until you tap <strong>Pay Due</strong> or log the payment, and keeping <strong>✋ Manual</strong> sub-items blank each month until entered). Typing a month-specific <strong>Amount Due ($)</strong> overrides just that one month; clearing it falls back to your scheduled Auto-Pay figure. You can also change any sub-item's <strong>Due Date</strong> directly inside its inline pill editor on the category card. Check <strong>Flexible / Annual-Only Pacing</strong> on irregular categories to track strictly against the full-year total.</li>
+            <li><strong>Sub-Items, Scheduled Auto-Pay, Due Dates &amp; Flexible Pacing:</strong> Split categories like Utilities into named sub-items (Power, Gas, Water), or manage standalone categories directly with Auto-Pay vs. Manual mode, Due Dates, and Monthly, Bi-Monthly, Quarterly, Semi-Annual, Annual, or As-Needed billing cycles. Whenever a <strong>standalone category</strong> (inside <strong>✏ Edit Category</strong> or <strong>📅 Due / Schedule</strong>) or a <strong>sub-item</strong> (inside <strong>Sub-Items</strong> or directly in its tapped inline pill) is set to <strong>⚡ Auto-Pay</strong>, an optional <strong>Scheduled Auto-Pay ($)</strong> box automatically displays that exact initial amount on every scheduled month—while keeping <strong>Paid</strong> blank until you tap <strong>Pay Due / Mark Paid</strong> or log the payment, and keeping <strong>✋ Manual</strong> items blank each month until entered. Typing a month-specific <strong>Amount Due ($)</strong> overrides just that one month; clearing it falls back to your scheduled Auto-Pay figure. Tapping any sub-item pill opens a full inline editor with a clickable <strong>Auto-Pay / Manual</strong> switch, <strong>Due Date</strong> dropdown, clear <strong>Scheduled Due</strong> readout, and <strong>Scheduled Auto-Pay ($)</strong> box. Check <strong>Flexible / Annual-Only Pacing</strong> on irregular categories to track strictly against the full-year total.</li>
           </ul>
         </div>
 
@@ -2182,8 +2205,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=80"></script>
-  <script src="./xlsx-engine.js?v=80"></script>
-  <script src="./app.js?v=80"></script>
+  <script src="./crypto-storage.js?v=81"></script>
+  <script src="./xlsx-engine.js?v=81"></script>
+  <script src="./app.js?v=81"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 /**
- * Budget Master v80 — Main Application Controller
+ * Budget Master v81 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '80';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '81';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -1573,6 +1573,76 @@
 
   function getSubItemEffectiveDueCents(sub, monthKey) {
     return getSubItemEffectiveDueInfo(sub, monthKey).dueCents;
+  }
+
+  /**
+   * Returns effective Amount Due for a standalone category in a given month:
+   *  - Loans: use explicit monthlyDueCents only (never apply defaultDueCents)
+   *  - Categories with sub-items: sum rolled-up sub-item effective dues (never double-count cat.defaultDueCents)
+   *  - Standalone non-loan categories:
+   *    - Unpaid credit card receipts logged for that month ('card')
+   *    - Explicit month-specific Amount Due override ('override')
+   *    - Scheduled Auto-Pay ($) amount — ONLY when Auto-Pay + scheduled month ('scheduled')
+   *    - None / blank ('none') — Manual categories stay blank unless entered
+   */
+  function getCategoryEffectiveDueInfo(cat, monthKey) {
+    if (!cat) return { dueCents: null, source: 'none', cardCount: 0, cardUnpaidCents: 0 };
+    if (isLoanCategory(cat)) {
+      const loanDue = cat.monthlyDueCents ? cat.monthlyDueCents[monthKey] : null;
+      return (loanDue !== null && loanDue !== undefined && loanDue !== 0)
+        ? { dueCents: loanDue, source: 'override', cardCount: 0, cardUnpaidCents: 0 }
+        : { dueCents: null, source: 'none', cardCount: 0, cardUnpaidCents: 0 };
+    }
+    const subs = getCategorySubItems(cat);
+    if (subs.length > 0) {
+      let sum = 0;
+      let cardSum = 0;
+      let cardCnt = 0;
+      let hasAny = false;
+      for (const s of subs) {
+        const info = getSubItemEffectiveDueInfo(s, monthKey);
+        if (info.dueCents !== null && info.dueCents !== undefined && info.dueCents !== 0) {
+          sum += info.dueCents;
+          hasAny = true;
+        }
+        if (info.source === 'card') {
+          cardSum += info.cardUnpaidCents;
+          cardCnt += info.cardCount;
+        }
+      }
+      if (!hasAny) return { dueCents: null, source: 'none', cardCount: 0, cardUnpaidCents: 0 };
+      return {
+        dueCents: sum,
+        source: cardCnt > 0 && cardSum === sum ? 'card' : 'override',
+        cardCount: cardCnt,
+        cardUnpaidCents: cardSum
+      };
+    }
+    const catCard = getCategoryMonthCardUnpaidCents(cat, monthKey);
+    if (catCard.count > 0) {
+      return {
+        dueCents: catCard.unpaidCents,
+        source: 'card',
+        cardCount: catCard.count,
+        cardUnpaidCents: catCard.unpaidCents
+      };
+    }
+    const explicitDue = cat.monthlyDueCents ? cat.monthlyDueCents[monthKey] : null;
+    if (explicitDue !== null && explicitDue !== undefined && explicitDue !== 0) {
+      return { dueCents: explicitDue, source: 'override', cardCount: 0, cardUnpaidCents: 0 };
+    }
+    const isAuto = normalizePaymentMethod(cat.paymentMethod) === 'auto';
+    const defDue = (cat.defaultDueCents !== null && cat.defaultDueCents !== undefined)
+      ? Math.round(Number(cat.defaultDueCents))
+      : null;
+    if (isAuto && defDue && defDue > 0 && isBillScheduledForMonth(cat, monthKey)) {
+      return { dueCents: defDue, source: 'scheduled', cardCount: 0, cardUnpaidCents: 0 };
+    }
+    return { dueCents: null, source: 'none', cardCount: 0, cardUnpaidCents: 0 };
+  }
+
+  function getCategoryEffectiveDueCents(cat, monthKey) {
+    return getCategoryEffectiveDueInfo(cat, monthKey).dueCents;
   }
 
   function syncCategoryFromSubItems(cat) {
@@ -3864,9 +3934,19 @@
       html += `<div class="cat-jump-group-lbl">${escapeHtml(gName)}</div>`;
       for (const c of gCats) {
         const met = computeCategoryMetrics(c, activeMonth);
-        const moVal = (met.monthActual !== null && met.monthActual !== undefined) ? formatCents(met.monthActual) : '$0.00';
+        const hasAct = met.monthActual !== null && met.monthActual !== undefined;
+        const moVal = hasAct ? formatCents(met.monthActual) : '$0.00';
+        let jumpSubText = `${mShort}: ${moVal}`;
+        if (!hasAct && getCategorySubItems(c).length === 0) {
+          const cDueInfo = getCategoryEffectiveDueInfo(c, activeMonth);
+          if (cDueInfo.source === 'scheduled' && cDueInfo.dueCents > 0) {
+            jumpSubText = `⚡ Due ${formatCents(cDueInfo.dueCents)}`;
+          } else if (cDueInfo.source === 'override' && cDueInfo.dueCents > 0) {
+            jumpSubText = `Due ${formatCents(cDueInfo.dueCents)}`;
+          }
+        }
         const isAct = selectedCategoryDetailId === c.id ? ' is-active' : '';
-        html += `<button type="button" class="cat-jump-item${isAct}" data-jump-cat-id="${escapeHtml(c.id)}"><span>${escapeHtml(c.name)}</span><span class="cat-jump-item-sub num">${mShort}: ${moVal}</span></button>`;
+        html += `<button type="button" class="cat-jump-item${isAct}" data-jump-cat-id="${escapeHtml(c.id)}"><span>${escapeHtml(c.name)}</span><span class="cat-jump-item-sub num">${escapeHtml(jumpSubText)}</span></button>`;
       }
     }
     dd.innerHTML = html;
@@ -4076,6 +4156,24 @@
           const nextResTag = met.nextYearReserveCents > 0 ? ` <span class="badge-mini">+${formatCompact(met.nextYearReserveCents)} Next-Yr</span>` : '';
           const uncoveredTag = met.uncoveredCents > 0 ? ` <span class="badge-uncovered num">⚠️ ${formatCents(met.uncoveredCents)} uncovered</span>` : '';
           const savCoverTag = met.savingsCoverCents > 0 ? ` <span class="badge-savings-cover num">🏦 +${formatCompact(met.savingsCoverCents)} Savings</span>` : '';
+          let catModeTag = '';
+          if (getCategorySubItems(cat).length === 0) {
+            const cPaidVal = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
+            const cIsPaid = cPaidVal !== null && cPaidVal !== undefined;
+            const cIsAuto = normalizePaymentMethod(cat.paymentMethod) === 'auto';
+            const cDueInfo = getCategoryEffectiveDueInfo(cat, activeMonth);
+            if (!cIsPaid && cIsAuto) {
+              if (cDueInfo.source === 'scheduled' && cDueInfo.dueCents > 0) {
+                catModeTag = ` <span class="badge-mini is-auto num">⚡ Auto • Due ${formatCents(cDueInfo.dueCents)}</span>`;
+              } else if (cDueInfo.source === 'override' && cDueInfo.dueCents > 0) {
+                catModeTag = ` <span class="badge-mini is-auto num">⚡ Auto • Due ${formatCents(cDueInfo.dueCents)}</span>`;
+              } else {
+                catModeTag = ` <span class="badge-mini is-auto">⚡ Auto</span>`;
+              }
+            } else if (!cIsPaid && cDueInfo.source === 'override' && cDueInfo.dueCents > 0) {
+              catModeTag = ` <span class="badge-mini num">Due ${formatCents(cDueInfo.dueCents)}</span>`;
+            }
+          }
 
           const cell1Label = met.usePriorReserve ? 'Prior Reserve' : 'Mo Target';
           const cell1Val = met.usePriorReserve ? formatCents(met.priorReserveCents) : moTargetStr;
@@ -4097,7 +4195,7 @@
           sumHtml += `
             <button type="button" class="cat-summary-pill-card${cardStatusCls}" data-open-cat-detail="${cat.id}">
               <div class="cat-sum-top">
-                <span class="cat-sum-name">${escapeHtml(cat.name)}${reserveTag}${nextResTag}${uncoveredTag}${savCoverTag}</span>
+                <span class="cat-sum-name">${escapeHtml(cat.name)}${catModeTag}${reserveTag}${nextResTag}${uncoveredTag}${savCoverTag}</span>
                 <span class="cat-sum-arrow">Details →</span>
               </div>
               ${cat.description ? `<div class="cat-desc-note">📝 ${escapeHtml(cat.description)}</div>` : ''}
@@ -4254,33 +4352,65 @@
                 const inlCard = getSubItemMonthCardUnpaidCents(s, activeMonth);
                 const inlCashPaid = subIsPaid ? Math.max(0, sPaid - inlCard.unpaidCents) : 0;
                 const inlDispPaid = inlEntries.length > 0 ? (inlCashPaid > 0 ? inlCashPaid : null) : sPaid;
-                // Show explicit override or card amount in value; show Scheduled Auto-Pay as placeholder so no accidental override is saved
+                const inlDefDueCents = (s.defaultDueCents !== null && s.defaultDueCents !== undefined && s.defaultDueCents > 0)
+                  ? Math.round(Number(s.defaultDueCents))
+                  : null;
+                const inlDefDueStr = inlDefDueCents !== null ? (inlDefDueCents / 100).toFixed(2) : '';
+                const isSchedMonthInl = isBillScheduledForMonth(s, activeMonth);
                 const dueEditStr = (sDueInfo.source === 'card' || sDueInfo.source === 'override') && sDue !== null && sDue !== undefined && sDue > 0
                   ? (sDue / 100).toFixed(2)
                   : '';
-                const duePlaceholder = (sDueInfo.source === 'scheduled' && sDue > 0)
-                  ? `${(sDue / 100).toFixed(2)} (sched)`
+                const duePlaceholder = (isSubAuto && inlDefDueCents && isSchedMonthInl)
+                  ? 'Override'
                   : 'Due';
                 const paidEditStr = inlDispPaid !== null && inlDispPaid !== undefined ? (inlDispPaid / 100).toFixed(2) : '';
                 const dueDayOptsInl = buildDueDayOptionsHtml(s.dueDay, activeYear, activeMonth);
+                const schedBannerVisible = isSubAuto && inlDefDueCents && isSchedMonthInl;
+                const schedBannerHtml = sDueInfo.source === 'override'
+                  ? `<span>⚡ Scheduled Auto-Pay: ${formatCents(inlDefDueCents || 0)}</span><span class="inline-pill-sched-hint">Month override active — clear Month Due to revert</span>`
+                  : `<span>⚡ Scheduled Due: ${formatCents(inlDefDueCents || 0)}</span><span class="inline-pill-sched-hint">Leave Month Due blank to keep scheduled</span>`;
                 return `
-                  <div class="inline-pill-editor" data-inline-editor="sub" data-cat-id="${cat.id}" data-sub-id="${s.id}">
+                  <div class="inline-pill-editor" data-inline-editor="sub" data-cat-id="${cat.id}" data-sub-id="${s.id}" data-inl-is-sched-mo="${isSchedMonthInl ? '1' : '0'}">
                     <div class="inline-pill-editor-grid is-sub-grid">
-                      <input type="text" class="inline-pill-name-inp" data-inl-sub-name value="${escapeHtml(s.name)}" placeholder="Sub-item name" aria-label="Sub-item name">
-                      <div class="inline-pill-amt-wrap">
-                        <span class="entry-prefix" style="left:7px;">$</span>
-                        <input type="text" class="num" inputmode="decimal" data-inl-sub-due value="${escapeHtml(dueEditStr)}" placeholder="${escapeHtml(duePlaceholder)}" aria-label="Amount due">
+                      <div class="inline-pill-field-col inline-pill-name-inp">
+                        <span class="inline-pill-field-lbl">Name</span>
+                        <input type="text" data-inl-sub-name value="${escapeHtml(s.name)}" placeholder="Sub-item name" aria-label="Sub-item name">
                       </div>
-                      <div class="inline-pill-amt-wrap">
-                        <span class="entry-prefix" style="left:7px;">$</span>
-                        <input type="text" class="num" inputmode="decimal" data-inl-sub-paid value="${escapeHtml(paidEditStr)}" placeholder="Paid" aria-label="Amount paid">
+                      <div class="inline-pill-field-col">
+                        <span class="inline-pill-field-lbl" data-inl-sub-due-lbl>${(isSubAuto && inlDefDueCents && isSchedMonthInl) ? 'Mo Override' : 'Month Due'}</span>
+                        <div class="inline-pill-amt-wrap">
+                          <span class="entry-prefix" style="left:7px;">$</span>
+                          <input type="text" class="num" inputmode="decimal" data-inl-sub-due value="${escapeHtml(dueEditStr)}" placeholder="${escapeHtml(duePlaceholder)}" aria-label="Month amount due">
+                        </div>
+                      </div>
+                      <div class="inline-pill-field-col">
+                        <span class="inline-pill-field-lbl">Paid</span>
+                        <div class="inline-pill-amt-wrap">
+                          <span class="entry-prefix" style="left:7px;">$</span>
+                          <input type="text" class="num" inputmode="decimal" data-inl-sub-paid value="${escapeHtml(paidEditStr)}" placeholder="Paid" aria-label="Amount paid">
+                        </div>
                       </div>
                     </div>
+                    <div class="inline-pill-sched-banner num" data-inl-sub-sched-banner style="display:${schedBannerVisible ? 'flex' : 'none'};">${schedBannerHtml}</div>
                     <div class="inline-pill-sched-row">
-                      <span class="inline-pill-mode-badge ${isSubAuto ? 'is-auto' : 'is-manual'}">${isSubAuto ? '⚡ Auto-Pay' : '✋ Manual'}</span>
+                      <input type="hidden" data-inl-sub-paymode value="${isSubAuto ? 'auto' : 'manual'}">
+                      <div class="pay-mode-switch" role="group" aria-label="${escapeHtml(s.name)} payment method">
+                        <button type="button" class="pay-mode-opt${isSubAuto ? ' active-auto' : ''}" data-inl-sub-pay="${s.id}" data-inl-pay-val="auto" aria-pressed="${isSubAuto}">⚡ Auto-Pay</button>
+                        <button type="button" class="pay-mode-opt${!isSubAuto ? ' active-manual' : ''}" data-inl-sub-pay="${s.id}" data-inl-pay-val="manual" aria-pressed="${!isSubAuto}">✋ Manual</button>
+                      </div>
                       <select class="subitem-dueday-select inline-pill-dueday${subOverdue ? ' is-overdue' : ''}" data-inl-sub-dueday aria-label="Sub-item due date">
                         ${dueDayOptsInl}
                       </select>
+                    </div>
+                    <div class="inline-pill-sched-box" data-inl-sub-sched-wrap style="display:${isSubAuto ? 'flex' : 'none'};">
+                      <div class="inline-pill-sched-box-lbl">
+                        <strong>⚡ Scheduled Auto-Pay ($)</strong>
+                        <span>Repeats on scheduled months</span>
+                      </div>
+                      <div class="inline-pill-amt-wrap inline-pill-sched-box-inp">
+                        <span class="entry-prefix" style="left:7px;">$</span>
+                        <input type="text" class="num" inputmode="decimal" data-inl-sub-default-due value="${escapeHtml(inlDefDueStr)}" placeholder="Not set" aria-label="${escapeHtml(s.name)} scheduled auto-pay amount">
+                      </div>
                     </div>
                     <input type="text" class="inline-pill-name-inp" data-inl-sub-note value="${escapeHtml(s.note || '')}" placeholder="Note / purchase description (optional)" aria-label="Sub-item note">
                     <div class="inline-pill-editor-actions">
@@ -4365,27 +4495,37 @@
           : '$0.00';
 
         // Standalone Item Amount Due & Due Date status pill for instant scanning
-        const itemDueCents = cat.monthlyDueCents ? cat.monthlyDueCents[activeMonth] : null;
+        const itemDueInfo = !hasSubs ? getCategoryEffectiveDueInfo(cat, activeMonth) : { dueCents: null, source: 'none', cardCount: 0, cardUnpaidCents: 0 };
+        const itemDueCents = itemDueInfo.dueCents;
         const itemPaidCents = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
         const itemIsPaid = itemPaidCents !== null && itemPaidCents !== undefined;
+        const itemIsAuto = normalizePaymentMethod(cat.paymentMethod) === 'auto';
         const itemDueFormatted = formatDueDateForMonth(cat.dueDay, activeYear, activeMonth);
         const itemFreq = normalizeFrequency(cat.frequency);
         const itemScheduledHere = isBillScheduledForMonth(cat, activeMonth) || (itemDueCents !== null && itemDueCents !== undefined && itemDueCents > 0);
         let itemDueBadgeHtml = '';
         if (!hasSubs) {
-          if (itemOverdue) {
+          if (itemDueInfo.source === 'card') {
+            // Credit Card Due pill is already displayed right next to Spent on the category card
+            itemDueBadgeHtml = '';
+          } else if (itemOverdue) {
             itemDueBadgeHtml = `<span class="due-pill-badge is-overdue num">Overdue${itemDueCents ? ` ${formatCents(itemDueCents)}` : ''}${itemDueFormatted ? ` • ${itemDueFormatted}` : ''}</span>`;
           } else if (itemIsPaid) {
-            itemDueBadgeHtml = `<span class="due-pill-badge is-paid num">Paid ${formatCents(itemPaidCents)}${itemDueFormatted ? ` • Due ${itemDueFormatted}` : ''}</span>`;
+            itemDueBadgeHtml = `<span class="due-pill-badge is-paid num">Paid ${formatCents(itemPaidCents)}${itemIsAuto ? ' • ⚡ Auto' : ''}${itemDueFormatted ? ` • Due ${itemDueFormatted}` : ''}</span>`;
           } else if (!itemScheduledHere && itemFreq !== 'monthly') {
             const schedSummary = formatBillScheduleSummary(cat, activeYear, activeMonth);
-            itemDueBadgeHtml = `<span class="due-pill-badge is-neutral">${escapeHtml(schedSummary)}</span>`;
+            itemDueBadgeHtml = `<span class="due-pill-badge is-neutral">${itemIsAuto ? '⚡ Auto • ' : ''}${escapeHtml(schedSummary)}</span>`;
           } else if (itemDueCents !== null && itemDueCents !== undefined && itemDueCents > 0) {
-            itemDueBadgeHtml = `<span class="due-pill-badge num">Due ${formatCents(itemDueCents)}${itemDueFormatted ? ` • ${itemDueFormatted}` : ''}</span>`;
-          } else if (itemDueFormatted || itemFreq !== 'monthly') {
-            const mLbl = normalizePaymentMethod(cat.paymentMethod) === 'auto' ? 'Auto' : 'Manual';
+            const schedSuffix = itemDueInfo.source === 'scheduled' ? ' (sched)' : '';
+            const clsMod = itemIsAuto ? ' is-auto' : '';
+            const prefix = itemIsAuto ? '⚡ Auto • ' : '✋ Manual • ';
+            itemDueBadgeHtml = `<span class="due-pill-badge${clsMod} num">${prefix}Due ${formatCents(itemDueCents)}${schedSuffix}${itemDueFormatted ? ` • ${itemDueFormatted}` : ''}</span>`;
+          } else if (itemIsAuto) {
             const schedSummary = formatBillScheduleSummary(cat, activeYear, activeMonth);
-            itemDueBadgeHtml = `<span class="due-pill-badge is-neutral">${mLbl}${schedSummary ? ` • ${escapeHtml(schedSummary)}` : ''}</span>`;
+            itemDueBadgeHtml = `<span class="due-pill-badge is-auto">⚡ Auto${schedSummary ? ` • ${escapeHtml(schedSummary)}` : ''}</span>`;
+          } else if (itemDueFormatted || itemFreq !== 'monthly') {
+            const schedSummary = formatBillScheduleSummary(cat, activeYear, activeMonth);
+            itemDueBadgeHtml = `<span class="due-pill-badge is-neutral">✋ Manual${schedSummary ? ` • ${escapeHtml(schedSummary)}` : ''}</span>`;
           }
         }
 
@@ -6552,6 +6692,7 @@
             frequency: normalizeFrequency(r.sourceCat.frequency),
             billMonth: normalizeBillMonth(r.sourceCat.billMonth),
             dueDay: normalizeDueDay(r.sourceCat.dueDay),
+            defaultDueCents: (r.sourceCat.defaultDueCents && r.sourceCat.defaultDueCents > 0) ? Math.round(Number(r.sourceCat.defaultDueCents)) : null,
             rollover: r.rollover,
             flexiblePacing: Boolean(r.sourceCat.flexiblePacing),
             usePriorReserve: Boolean(r.sourceCat.usePriorReserve || (r.sourceCat.nextYearReserveCents || 0) > 0),
@@ -6597,6 +6738,7 @@
           frequency: normalizeFrequency(r.sourceCat.frequency),
           billMonth: normalizeBillMonth(r.sourceCat.billMonth),
           dueDay: normalizeDueDay(r.sourceCat.dueDay),
+          defaultDueCents: (r.sourceCat.defaultDueCents && r.sourceCat.defaultDueCents > 0) ? Math.round(Number(r.sourceCat.defaultDueCents)) : null,
           rollover: r.rollover,
           flexiblePacing: Boolean(r.sourceCat.flexiblePacing),
           usePriorReserve: Boolean(r.sourceCat.usePriorReserve || (r.sourceCat.nextYearReserveCents || 0) > 0),
@@ -7088,7 +7230,10 @@
     const mLabel = MONTH_NAMES[mIdx];
     const entries = getMonthEntries(cat, activeMonth);
     const existingPaidVal = cat.monthlyActualsCents ? cat.monthlyActualsCents[activeMonth] : null;
-    const dueVal = cat.monthlyDueCents ? cat.monthlyDueCents[activeMonth] : null;
+    const isLoan = isLoanCategory(cat);
+    const hasSubs = getCategorySubItems(cat).length > 0;
+    const dueInfo = getCategoryEffectiveDueInfo(cat, activeMonth);
+    const dueVal = dueInfo.dueCents;
 
     // If a paid balance exists from import/legacy without entry objects yet, materialize it so all rows sum accurately
     if (entries.length === 0 && existingPaidVal !== null && existingPaidVal !== undefined && existingPaidVal !== 0) {
@@ -7107,13 +7252,30 @@
     $('entriesCountBadge').textContent = String(entries.length);
 
     // Populate Item Bill Schedule & Payment inputs
-    $('itemDueAmountInput').value = dueVal !== null && dueVal !== undefined ? (dueVal / 100).toFixed(2) : '';
+    $('itemDueAmountInput').value = (dueInfo.source === 'card' || dueInfo.source === 'override') && dueVal !== null && dueVal !== undefined
+      ? (dueVal / 100).toFixed(2)
+      : '';
+    $('itemDueAmountInput').placeholder = (dueInfo.source === 'scheduled' && dueVal > 0)
+      ? `${(dueVal / 100).toFixed(2)} (sched)`
+      : '0.00';
     $('itemPaidAmountInput').value = totalPaidVal !== null && totalPaidVal !== undefined ? (totalPaidVal / 100).toFixed(2) : '';
 
     const payMode = normalizePaymentMethod(cat.paymentMethod);
     const isAuto = payMode === 'auto';
     $('btnItemPayAuto').classList.toggle('active-auto', isAuto);
     $('btnItemPayManual').classList.toggle('active-manual', !isAuto);
+
+    const schedRow = $('itemSchedAutoDueRow');
+    const defDueInp = $('itemDefaultDueInput');
+    if (schedRow) {
+      schedRow.style.display = (!isLoan && !hasSubs && isAuto) ? 'flex' : 'none';
+    }
+    if (defDueInp) {
+      const defVal = (cat.defaultDueCents !== null && cat.defaultDueCents !== undefined && cat.defaultDueCents > 0)
+        ? Math.round(Number(cat.defaultDueCents))
+        : null;
+      defDueInp.value = defVal !== null ? (defVal / 100).toFixed(2) : '';
+    }
 
     const dueSelect = $('itemDueDaySelect');
     dueSelect.innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
@@ -7141,29 +7303,40 @@
     dueSelect.classList.toggle('is-overdue', overdue);
 
     const badgeEl = $('itemBillStatusBadge');
-    if (overdue) {
+    if (dueInfo.source === 'card') {
+      badgeEl.className = 'subitem-status-pill is-card-due num';
+      badgeEl.textContent = `💳 Card Due ${formatCents(dueInfo.cardUnpaidCents)}`;
+    } else if (overdue) {
       badgeEl.className = 'due-pill-badge is-overdue num';
       badgeEl.textContent = `Overdue${dueVal ? ` • ${formatCents(dueVal)}` : ''}${dueFormatted ? ` due ${dueFormatted}` : ''}`;
     } else if (isPaid) {
       badgeEl.className = 'due-pill-badge is-paid num';
-      badgeEl.textContent = `Paid ${formatCents(totalPaidVal)}${dueFormatted ? ` • Due ${dueFormatted}` : ''}`;
+      badgeEl.textContent = `Paid ${formatCents(totalPaidVal)}${isAuto ? ' • ⚡ Auto' : ''}${dueFormatted ? ` • Due ${dueFormatted}` : ''}`;
     } else if (!scheduledHere && itemFreq !== 'monthly') {
       badgeEl.className = 'due-pill-badge is-neutral';
-      badgeEl.textContent = formatBillScheduleSummary(cat, activeYear, activeMonth);
+      badgeEl.textContent = `${isAuto ? '⚡ Auto • ' : ''}${formatBillScheduleSummary(cat, activeYear, activeMonth)}`;
     } else if (dueVal !== null && dueVal !== undefined && dueVal > 0) {
-      badgeEl.className = 'due-pill-badge num';
-      badgeEl.textContent = `Due ${formatCents(dueVal)}${dueFormatted ? ` on ${dueFormatted}` : ''}`;
+      const schedSuffix = dueInfo.source === 'scheduled' ? ' (sched)' : '';
+      badgeEl.className = `due-pill-badge${isAuto ? ' is-auto' : ''} num`;
+      badgeEl.textContent = `${isAuto ? '⚡ Auto • ' : ''}Due ${formatCents(dueVal)}${schedSuffix}${dueFormatted ? ` on ${dueFormatted}` : ''}`;
+    } else if (isAuto) {
+      badgeEl.className = 'due-pill-badge is-auto';
+      const schedSummary = formatBillScheduleSummary(cat, activeYear, activeMonth);
+      badgeEl.textContent = `⚡ Auto${schedSummary ? ` • ${schedSummary}` : ''}`;
     } else if (dueFormatted || itemFreq !== 'monthly') {
       badgeEl.className = 'due-pill-badge is-neutral';
       const schedSummary = formatBillScheduleSummary(cat, activeYear, activeMonth);
-      badgeEl.textContent = `${isAuto ? 'Auto' : 'Manual'}${schedSummary ? ` • ${schedSummary}` : ''}`;
+      badgeEl.textContent = `✋ Manual${schedSummary ? ` • ${schedSummary}` : ''}`;
     } else {
       badgeEl.className = 'due-pill-badge is-neutral';
       badgeEl.textContent = 'No bill due';
     }
 
     const payDueRow = $('itemPayDueActionRow');
-    if (!isPaid && dueVal !== null && dueVal !== undefined && dueVal > 0) {
+    if (dueInfo.source === 'card' && dueInfo.cardUnpaidCents > 0) {
+      payDueRow.style.display = 'block';
+      $('btnItemPayDue').textContent = `✓ Mark Card Paid (${formatCents(dueInfo.cardUnpaidCents)})`;
+    } else if (!isPaid && dueVal !== null && dueVal !== undefined && dueVal > 0) {
       payDueRow.style.display = 'block';
       $('btnItemPayDue').textContent = `✓ Mark Paid (${formatCents(dueVal)})`;
     } else {
@@ -10352,6 +10525,9 @@
           const cFreq = normalizeFrequency(cat.frequency);
           $('catDefaultPayTypeInput').value = getCategoryDefaultPayType(cat);
           $('catPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
+          if ($('catDefaultDueInput')) {
+            $('catDefaultDueInput').value = (cat.defaultDueCents && cat.defaultDueCents > 0) ? (cat.defaultDueCents / 100).toFixed(2) : '';
+          }
           $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
           $('catFreqInput').value = cFreq;
           if (cFreq === 'monthly' || cFreq === 'as_needed') {
@@ -10360,6 +10536,7 @@
             $('catBillMonthInput').innerHTML = buildBillMonthOptionsHtml(cat.billMonth || activeMonth, cFreq);
             $('catBillMonthWrap').style.display = 'block';
           }
+          syncCategoryAutoDueVisibility(cat);
           $('catFlexiblePacingInput').checked = Boolean(cat.flexiblePacing);
           const hasPriorRes = Boolean(cat.usePriorReserve);
           $('catUsePriorReserveInput').checked = hasPriorRes;
@@ -11201,6 +11378,47 @@
         return;
       }
 
+      const inlSubPayBtn = e.target.closest('[data-inl-sub-pay]');
+      if (inlSubPayBtn) {
+        const editor = inlSubPayBtn.closest('[data-inline-editor="sub"]');
+        if (!editor) return;
+        const nextMode = normalizePaymentMethod(inlSubPayBtn.dataset.inlPayVal);
+        const isAutoNow = nextMode === 'auto';
+        const modeInp = editor.querySelector('[data-inl-sub-paymode]');
+        if (modeInp) modeInp.value = nextMode;
+        editor.querySelectorAll('[data-inl-sub-pay]').forEach((b) => {
+          const bAuto = normalizePaymentMethod(b.dataset.inlPayVal) === 'auto';
+          b.classList.toggle('active-auto', isAutoNow && bAuto);
+          b.classList.toggle('active-manual', !isAutoNow && !bAuto);
+          b.setAttribute('aria-pressed', (isAutoNow === bAuto) ? 'true' : 'false');
+        });
+        const schedWrap = editor.querySelector('[data-inl-sub-sched-wrap]');
+        if (schedWrap) schedWrap.style.display = isAutoNow ? 'flex' : 'none';
+        const banner = editor.querySelector('[data-inl-sub-sched-banner]');
+        const dueLblEl = editor.querySelector('[data-inl-sub-due-lbl]');
+        const dueInpEl = editor.querySelector('[data-inl-sub-due]');
+        const defInpEl = editor.querySelector('[data-inl-sub-default-due]');
+        const isSchedMo = editor.dataset.inlIsSchedMo === '1';
+        let parsedDef = null;
+        if (defInpEl && defInpEl.value.trim() !== '') {
+          const pd = parseMathExpressionToCents(defInpEl.value.trim());
+          if (!pd.error && pd.cents !== null && pd.cents > 0) parsedDef = pd.cents;
+        }
+        const showBanner = isAutoNow && isSchedMo && parsedDef !== null;
+        if (banner) {
+          banner.style.display = showBanner ? 'flex' : 'none';
+          if (showBanner) {
+            const hasOvr = dueInpEl && dueInpEl.value.trim() !== '';
+            banner.innerHTML = hasOvr
+              ? `<span>⚡ Scheduled Auto-Pay: ${formatCents(parsedDef)}</span><span class="inline-pill-sched-hint">Month override active — clear Month Due to revert</span>`
+              : `<span>⚡ Scheduled Due: ${formatCents(parsedDef)}</span><span class="inline-pill-sched-hint">Leave Month Due blank to keep scheduled</span>`;
+          }
+        }
+        if (dueLblEl) dueLblEl.textContent = showBanner ? 'Mo Override' : 'Month Due';
+        if (dueInpEl) dueInpEl.placeholder = showBanner ? 'Override' : 'Due';
+        return;
+      }
+
       const saveSubInlineBtn = e.target.closest('[data-inl-save-sub]');
       if (saveSubInlineBtn) {
         const cat = ensureYearObj(activeYear).categories.find((c) => c.id === saveSubInlineBtn.dataset.inlSaveSub);
@@ -11214,6 +11432,25 @@
           showToast('Sub-item name cannot be blank.');
           return;
         }
+        const modeInp = editor.querySelector('[data-inl-sub-paymode]');
+        const nextPayMode = modeInp ? normalizePaymentMethod(modeInp.value) : normalizePaymentMethod(sub.paymentMethod);
+
+        let nextDefaultDueCents = (sub.defaultDueCents && sub.defaultDueCents > 0) ? Math.round(Number(sub.defaultDueCents)) : null;
+        const defDueInp = editor.querySelector('[data-inl-sub-default-due]');
+        if (nextPayMode === 'auto' && defDueInp) {
+          const rawDef = defDueInp.value.trim();
+          if (rawDef === '') {
+            nextDefaultDueCents = null;
+          } else {
+            const pDef = parseMathExpressionToCents(rawDef);
+            if (pDef.error || pDef.cents === null || pDef.cents < 0) {
+              showToast(pDef.error || 'Enter a valid non-negative Scheduled Auto-Pay amount.');
+              return;
+            }
+            nextDefaultDueCents = pDef.cents > 0 ? pDef.cents : null;
+          }
+        }
+
         const rawDue = editor.querySelector('[data-inl-sub-due]').value.trim();
         const rawPaid = editor.querySelector('[data-inl-sub-paid]').value.trim();
 
@@ -11242,6 +11479,8 @@
         }
 
         sub.name = nextName;
+        sub.paymentMethod = nextPayMode;
+        sub.defaultDueCents = nextDefaultDueCents;
         const subDueDaySel = editor.querySelector('[data-inl-sub-dueday]');
         if (subDueDaySel) sub.dueDay = normalizeDueDay(subDueDaySel.value);
         const subNoteInp = editor.querySelector('[data-inl-sub-note]');
@@ -11450,6 +11689,9 @@
           const cFreq = normalizeFrequency(cat.frequency);
           $('catDefaultPayTypeInput').value = getCategoryDefaultPayType(cat);
           $('catPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
+          if ($('catDefaultDueInput')) {
+            $('catDefaultDueInput').value = (cat.defaultDueCents && cat.defaultDueCents > 0) ? (cat.defaultDueCents / 100).toFixed(2) : '';
+          }
           $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(cat.dueDay, activeYear, activeMonth);
           $('catFreqInput').value = cFreq;
           if (cFreq === 'monthly' || cFreq === 'as_needed') {
@@ -11458,6 +11700,7 @@
             $('catBillMonthInput').innerHTML = buildBillMonthOptionsHtml(cat.billMonth || activeMonth, cFreq);
             $('catBillMonthWrap').style.display = 'block';
           }
+          syncCategoryAutoDueVisibility(cat);
           $('catFlexiblePacingInput').checked = Boolean(cat.flexiblePacing);
           const hasPriorRes = Boolean(cat.usePriorReserve);
           $('catUsePriorReserveInput').checked = hasPriorRes;
@@ -11702,8 +11945,35 @@
       renderEntriesModal(cat);
       renderBudgetView();
       renderLoansView();
-      showToast('Amount Due updated');
+      showToast(raw === '' && normalizePaymentMethod(cat.paymentMethod) === 'auto' && cat.defaultDueCents > 0 && getCategorySubItems(cat).length === 0
+        ? `${cat.name}: reverted to Scheduled Auto-Pay (${formatCents(cat.defaultDueCents)})`
+        : 'Amount Due updated');
     });
+
+    if ($('itemDefaultDueInput')) {
+      $('itemDefaultDueInput').addEventListener('change', async () => {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
+        if (!cat || isLoanCategory(cat) || getCategorySubItems(cat).length > 0) return;
+        const raw = $('itemDefaultDueInput').value.trim();
+        if (raw === '') {
+          cat.defaultDueCents = null;
+        } else {
+          const parsed = parseMathExpressionToCents(raw);
+          if (parsed.error || parsed.cents === null || parsed.cents < 0) {
+            showToast(parsed.error || 'Enter a valid non-negative Scheduled Auto-Pay amount.');
+            renderEntriesModal(cat);
+            return;
+          }
+          cat.defaultDueCents = parsed.cents > 0 ? parsed.cents : null;
+        }
+        await persistState();
+        renderEntriesModal(cat);
+        renderBudgetView();
+        showToast(cat.defaultDueCents
+          ? `${cat.name}: Scheduled Auto-Pay set to ${formatCents(cat.defaultDueCents)}`
+          : `${cat.name}: Scheduled Auto-Pay cleared`);
+      });
+    }
 
     async function setItemDirectPaidCents(cat, paidCents) {
       if (!cat.monthlyActualsCents) cat.monthlyActualsCents = createEmptyMonthMap();
@@ -11764,7 +12034,25 @@
     $('btnItemPayDue').addEventListener('click', async () => {
       const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
       if (!cat) return;
-      const dueVal = cat.monthlyDueCents ? cat.monthlyDueCents[activeMonth] : null;
+      const dueInfo = getCategoryEffectiveDueInfo(cat, activeMonth);
+      if (dueInfo.source === 'card' && dueInfo.cardUnpaidCents > 0) {
+        const entries = getMonthEntries(cat, activeMonth);
+        for (const ent of entries) {
+          if (normalizeEntryPayType(ent.payType) === 'card') {
+            ent.payType = 'paid';
+          }
+        }
+        syncCategoryFromEntries(cat, activeMonth);
+        await persistState();
+        renderEntriesModal(cat);
+        renderBudgetView();
+        renderLoansView();
+        renderIraView();
+        if ($('view-charts').classList.contains('active')) renderChartsView();
+        showToast(`Marked ${formatCents(dueInfo.cardUnpaidCents)} credit card due as paid`);
+        return;
+      }
+      const dueVal = dueInfo.dueCents;
       if (dueVal === null || dueVal === undefined || dueVal <= 0) return;
       await setItemDirectPaidCents(cat, dueVal);
       showToast(`Marked ${formatCents(dueVal)} paid`);
@@ -11843,11 +12131,29 @@
       }
     });
 
+    function syncCategoryAutoDueVisibility(editingCat = null) {
+      const wrap = $('catDefaultDueWrap');
+      const subNote = $('catDefaultDueSubNote');
+      const pmSel = $('catPayMethodInput');
+      const isAuto = Boolean(pmSel && normalizePaymentMethod(pmSel.value) === 'auto');
+      let catObj = editingCat;
+      if (!catObj && $('catEditId') && $('catEditId').value) {
+        catObj = ensureYearObj(activeYear).categories.find((c) => c.id === $('catEditId').value) || null;
+      }
+      const hasSubs = Boolean(catObj && getCategorySubItems(catObj).length > 0);
+      if (wrap) wrap.style.display = (isAuto && !hasSubs) ? 'flex' : 'none';
+      if (subNote) subNote.style.display = (isAuto && hasSubs) ? 'block' : 'none';
+    }
+
+    if ($('catPayMethodInput')) {
+      $('catPayMethodInput').addEventListener('change', () => syncCategoryAutoDueVisibility());
+    }
+
     $('catFreqInput').addEventListener('change', () => {
       const freq = normalizeFrequency($('catFreqInput').value);
       const wrap = $('catBillMonthWrap');
       const bmSel = $('catBillMonthInput');
-      if (freq === 'monthly') {
+      if (freq === 'monthly' || freq === 'as_needed') {
         wrap.style.display = 'none';
       } else {
         bmSel.innerHTML = buildBillMonthOptionsHtml(bmSel.value || activeMonth, freq);
@@ -12273,6 +12579,8 @@
       $('catAnnualInput').value = '';
       $('catDefaultPayTypeInput').value = 'card';
       $('catPayMethodInput').value = 'manual';
+      if ($('catDefaultDueInput')) $('catDefaultDueInput').value = '';
+      syncCategoryAutoDueVisibility(null);
       $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(null, activeYear, activeMonth);
       $('catFreqInput').value = 'monthly';
       $('catBillMonthWrap').style.display = 'none';
@@ -12487,6 +12795,24 @@
       const billMonth = (frequency === 'monthly' || frequency === 'as_needed')
         ? null
         : (normalizeBillMonth($('catBillMonthInput').value) || activeMonth);
+      const existingEditCat = editId ? yearObj.categories.find((c) => c.id === editId) : null;
+      const existingHasSubs = Boolean(existingEditCat && getCategorySubItems(existingEditCat).length > 0);
+      let resolvedDefaultDueCents = (existingEditCat && existingEditCat.defaultDueCents && existingEditCat.defaultDueCents > 0)
+        ? Math.round(Number(existingEditCat.defaultDueCents))
+        : null;
+      if (payMethod === 'auto' && !existingHasSubs && $('catDefaultDueInput')) {
+        const rawDefDue = $('catDefaultDueInput').value.trim();
+        if (rawDefDue === '') {
+          resolvedDefaultDueCents = null;
+        } else {
+          const parsedDef = parseMathExpressionToCents(rawDefDue);
+          if (parsedDef.error || parsedDef.cents === null || parsedDef.cents < 0) {
+            showToast(parsedDef.error || 'Enter a valid non-negative Scheduled Auto-Pay amount.');
+            return;
+          }
+          resolvedDefaultDueCents = parsedDef.cents > 0 ? parsedDef.cents : null;
+        }
+      }
       const rollover = false;
       const usePriorReserve = $('catUsePriorReserveInput').checked;
       const flexiblePacing = usePriorReserve ? false : $('catFlexiblePacingInput').checked;
@@ -12501,7 +12827,7 @@
       }
       const resolvedAnnualCents = annualCents !== null && annualCents >= 0 ? annualCents : 0;
       if (editId) {
-        const cat = yearObj.categories.find((c) => c.id === editId);
+        const cat = existingEditCat;
         if (cat) {
           cat.group = group;
           cat.name = name;
@@ -12512,6 +12838,7 @@
           cat.frequency = frequency;
           cat.billMonth = billMonth;
           cat.dueDay = dueDay;
+          cat.defaultDueCents = resolvedDefaultDueCents;
           cat.rollover = rollover;
           cat.flexiblePacing = flexiblePacing;
           cat.usePriorReserve = usePriorReserve;
@@ -12530,6 +12857,7 @@
           frequency,
           billMonth,
           dueDay,
+          defaultDueCents: payMethod === 'auto' ? resolvedDefaultDueCents : null,
           rollover,
           flexiblePacing,
           usePriorReserve,
