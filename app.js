@@ -1,5 +1,5 @@
 /**
- * Budget Master v84 — Main Application Controller
+ * Budget Master v85 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '84';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '85';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -1475,6 +1475,30 @@
   }
   function isLoanCategory(cat) {
     return Boolean(cat && cat.financePlan && cat.financePlan.principalCents > 0 && cat.financePlan.termMonths > 0);
+  }
+
+  const expandedDetailsLists = new Set();
+
+  function syncCollapsibleList(listId, wrapId, btnId, count) {
+    const listEl = $(listId);
+    const wrapEl = wrapId ? $(wrapId) : null;
+    const btnEl = btnId ? $(btnId) : null;
+    if (!listEl) return;
+    if (count <= 0) {
+      if (wrapEl) wrapEl.style.display = 'none';
+      if (btnEl) btnEl.style.display = 'none';
+      listEl.style.display = 'none';
+      expandedDetailsLists.delete(listId);
+      return;
+    }
+    const isOpen = expandedDetailsLists.has(listId);
+    if (wrapEl) wrapEl.style.display = 'flex';
+    if (btnEl) {
+      btnEl.style.display = 'inline-flex';
+      btnEl.textContent = isOpen ? `Hide Details (${count})` : `Details (${count})`;
+      btnEl.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    }
+    listEl.style.display = isOpen ? '' : 'none';
   }
 
   function isHsaLoanCategory(cat) {
@@ -5794,6 +5818,7 @@
     const savAdjustListEl = $('savAdjustList');
     if (savAdjustListEl) {
       const savAdjusts = Array.isArray(yearObj.savingsBalanceAdjustments) ? yearObj.savingsBalanceAdjustments : [];
+      syncCollapsibleList('savAdjustList', 'savAdjustToggleWrap', 'btnToggleSavAdjust', savAdjusts.length);
       if (savAdjusts.length === 0) {
         savAdjustListEl.innerHTML = '';
       } else {
@@ -5912,6 +5937,7 @@
           return cKey === savTransferFilterKey;
         });
 
+      syncCollapsibleList('savTransfersList', 'savTransfersToggleWrap', 'btnToggleSavTransfers', visibleTransfers.length);
       if (visibleTransfers.length === 0) {
         savListEl.innerHTML = '';
       } else {
@@ -5984,6 +6010,7 @@
     const bufAssignListEl = $('resBufferAssignList');
     if (bufAssignListEl) {
       const bList = Array.isArray(yearObj.priorBufferAssignments) ? yearObj.priorBufferAssignments : [];
+      syncCollapsibleList('resBufferAssignList', 'resBufferAssignToggleWrap', 'btnToggleResBufferAssign', bList.length);
       if (bList.length === 0) {
         bufAssignListEl.innerHTML = '';
       } else {
@@ -6041,6 +6068,7 @@
     }
     const hsaListEl = $('hsaReceiptsList');
     if (hsaListEl) {
+      syncCollapsibleList('hsaReceiptsList', 'hsaReceiptsToggleWrap', 'btnToggleHsaReceipts', hsaSummary.items.length);
       if (hsaSummary.items.length === 0) {
         hsaListEl.innerHTML = '';
       } else {
@@ -7557,7 +7585,9 @@
     }
 
     const listEl = $('entriesListContainer');
+    syncCollapsibleList('entriesListContainer', null, 'btnToggleEntriesList', entries.length);
     if (entries.length === 0) {
+      listEl.style.display = '';
       listEl.innerHTML = `<div class="empty-state" style="padding:12px 8px;">No individual receipts logged for ${mLabel} yet.</div>`;
       return;
     }
@@ -8068,7 +8098,9 @@
     $('iraCoverageLabel').textContent = coverage >= 0 ? 'Monthly Surplus' : 'Monthly Shortfall';
 
     const container = $('fundingSourcesContainer');
+    syncCollapsibleList('fundingSourcesContainer', 'fundingSourcesToggleWrap', 'btnToggleFundingSources', sources.length);
     if (sources.length === 0) {
+      container.style.display = '';
       container.innerHTML = `<div class="panel empty-state"><p>No IRA or retirement funding sources configured for ${escapeHtml(activeYear)}.</p><p>Tap <strong>+ Source</strong> above whenever you are ready to track monthly IRA distributions, tax withholding, and cash-flow coverage.</p></div>`;
       return;
     }
@@ -9173,6 +9205,26 @@
 
   // ---- Event Wiring ----
   function bindEvents() {
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-toggle-details]');
+      if (!btn) return;
+      const listId = btn.dataset.toggleDetails;
+      if (!listId) return;
+      if (expandedDetailsLists.has(listId)) {
+        expandedDetailsLists.delete(listId);
+      } else {
+        expandedDetailsLists.add(listId);
+      }
+      const listEl = $(listId);
+      const isOpen = expandedDetailsLists.has(listId);
+      if (listEl) listEl.style.display = isOpen ? '' : 'none';
+      const curTxt = btn.textContent || '';
+      const m = curTxt.match(/\((\d+)\)/);
+      const countLbl = m ? ` (${m[1]})` : '';
+      btn.textContent = isOpen ? `Hide Details${countLbl}` : `Details${countLbl}`;
+      btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    });
+
     ['click', 'keydown', 'touchstart'].forEach((ev) =>
       document.addEventListener(ev, resetInactivityTimer, { passive: true })
     );

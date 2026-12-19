@@ -1,4 +1,4 @@
-/* Budget Master v84 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v85 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -5724,4 +5724,20 @@ input.is-receipt-locked,
   background: var(--accent-soft);
   border-color: rgba(13, 148, 136, 0.35);
   color: var(--accent);
+}
+
+
+/* ---- v85 Collapsible Details Toggles ---- */
+.details-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.details-toggle-btn {
+  font-size: 12px;
+  padding: 5px 10px;
+  min-height: 32px;
+  border-radius: 999px;
+  font-weight: 600;
 }
