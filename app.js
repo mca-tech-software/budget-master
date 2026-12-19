@@ -1,5 +1,5 @@
 /**
- * Budget Master v89 — Main Application Controller
+ * Budget Master v90 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '89';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '90';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -2336,7 +2336,12 @@
     const ytdPaceVarianceCents = effectiveYtdTargetCents - totalYtdOutflowCents;
     const remainingBudgetCents = effectiveAnnualBudgetCents - totalYtdOutflowCents;
     const unallocatedCents = hasIncomeBudget ? (totalIncomeBudgetCents - totalCommittedAnnualCents) : 0;
-    const priorYearUnusedCents = getPriorYearUnusedBucketCents(yearObj.label ? String(yearObj.label).replace(/\D+/g, '') || activeYear : activeYear);
+    const hasCarryoverOverride = typeof yearObj.priorCarryoverOverrideCents === 'number'
+      && !Number.isNaN(yearObj.priorCarryoverOverrideCents)
+      && yearObj.priorCarryoverOverrideCents >= 0;
+    const priorYearUnusedCents = hasCarryoverOverride
+      ? Math.round(yearObj.priorCarryoverOverrideCents)
+      : getPriorYearUnusedBucketCents(yearObj.label ? String(yearObj.label).replace(/\D+/g, '') || activeYear : activeYear);
     const assignedFromBufferCents = Array.isArray(yearObj.priorBufferAssignments)
       ? yearObj.priorBufferAssignments.reduce((s, a) => s + Math.max(0, Math.round(Number(a && a.amountCents) || 0)), 0)
       : 0;
@@ -5818,7 +5823,7 @@
 
     const savPulledDisp = $('savPulledDisplay');
     if (savPulledDisp) {
-      savPulledDisp.textContent = pulledNextYrCents > 0 ? `−${formatCents(pulledNextYrCents)}` : '$0.00';
+      savPulledDisp.textContent = formatCents(pulledNextYrCents);
       savPulledDisp.className = `v num ${pulledNextYrCents > 0 ? 'text-warn' : ''}`;
     }
     const savPulledNextYrSub = $('savPulledNextYrSub');
@@ -5828,7 +5833,18 @@
 
     const savPriorPoolDisp = $('savPriorPoolDisplay');
     if (savPriorPoolDisp) {
-      savPriorPoolDisp.textContent = priorPoolDeductCents > 0 ? `−${formatCents(priorPoolDeductCents)}` : '$0.00';
+      savPriorPoolDisp.textContent = formatCents(priorPoolDeductCents);
+    }
+    const savFormulaEl = $('savFormulaReadout');
+    if (savFormulaEl) {
+      const parts = [
+        `Starting (${formatCents(savStartCents)})`,
+        `− Pulled YTD (${formatCents(pulledNextYrCents)})`,
+        `− Last-Year Pool (${formatCents(priorPoolDeductCents)})`
+      ];
+      if (priorPoolOverageCents > 0) parts.push(`− Overage (${formatCents(priorPoolOverageCents)})`);
+      if (manualSavPulledCents > 0) parts.push(`− Manual Pulls (${formatCents(manualSavPulledCents)})`);
+      savFormulaEl.innerHTML = `${parts.join(' ')} = <strong>${formatCents(savInvExtraCents)}</strong>`;
       savPriorPoolDisp.className = `v num ${priorPoolDeductCents > 0 ? 'text-warn' : ''}`;
     }
     const savPriorPoolSub = $('savPriorPoolSub');
@@ -6055,6 +6071,15 @@
     // Buffer readout & undoable assignments list inside Assign Buffer / Pull panel
     const bufLabelEl = $('resTabBufferLabel');
     if (bufLabelEl) bufLabelEl.textContent = `Carryover from ${prevYrStr}`;
+    const coOverrideLbl = $('resCarryoverOverrideLabel');
+    if (coOverrideLbl) coOverrideLbl.textContent = `Carryover from ${prevYrStr} Override ($, optional — leave blank for auto)`;
+    const hasCarryoverOverride = typeof yearObj.priorCarryoverOverrideCents === 'number' && !Number.isNaN(yearObj.priorCarryoverOverrideCents) && yearObj.priorCarryoverOverrideCents >= 0;
+    const coOverrideInput = $('resCarryoverOverrideInput');
+    if (coOverrideInput && document.activeElement !== coOverrideInput) {
+      coOverrideInput.value = hasCarryoverOverride ? (yearObj.priorCarryoverOverrideCents / 100).toFixed(2) : '';
+    }
+    const coResetBtn = $('btnResetCarryoverOverride');
+    if (coResetBtn) coResetBtn.style.display = hasCarryoverOverride ? '' : 'none';
     const assignSumEl = $('resPanelAssignSummary');
     if (assignSumEl) assignSumEl.textContent = `Available: ${formatCents(bufAvail)}`;
     const bufReadoutEl = $('resAllocBufferReadout');
@@ -6255,7 +6280,7 @@
     if (nextDescEl) {
       nextDescEl.textContent = `Annual target set aside from ${activeYear}: ${formatCents(totals.nextYearReserveAnnualCents)} (${formatCents(totals.nextYearReserveMonthCents)}/mo) • Reserve Left: ${formatCents(fullYearTotals.priorReserveNetRemainingCents)}`;
     }
-    const sweepUnspentCents = Math.max(0, Math.round((fullYearTotals.effectiveAnnualBudgetCents || 0) - (fullYearTotals.totalFullYearOutflowCents || 0)));
+    const sweepUnspentCents = Math.max(0, Math.round((fullYearTotals.effectiveAnnualBudgetCents || 0) - (fullYearTotals.totalYearSpentCents || 0)));
     const nextBadgeEl = $('resNextYrBadge');
     if (nextBadgeEl) {
       nextBadgeEl.textContent = `${formatCents(totals.nextYearReserveYtdCents)} collected • ${formatCents(sweepUnspentCents)} sweep`;
@@ -9100,6 +9125,9 @@
     onConfirm
   }) {
     resetAllPasswordVisibility();
+    pendingShareExport = null;
+    if ($('passphraseModalForm')) $('passphraseModalForm').style.display = '';
+    if ($('passShareReadyWrap')) $('passShareReadyWrap').style.display = 'none';
     $('passModalTitle').textContent = title;
     $('passModalDesc').textContent = desc;
     $('passLabel1').textContent = label1;
@@ -9114,7 +9142,12 @@
     setTimeout(() => $('passphraseInput').focus(), 80);
   }
 
+  let pendingShareExport = null;
+
   function closePassphraseModal() {
+    pendingShareExport = null;
+    if ($('passphraseModalForm')) $('passphraseModalForm').style.display = '';
+    if ($('passShareReadyWrap')) $('passShareReadyWrap').style.display = 'none';
     resetAllPasswordVisibility();
     $('modalPassphrase').classList.remove('open');
     passModalCallback = null;
@@ -9287,6 +9320,61 @@
 
   // ---- Event Wiring ----
   function bindEvents() {
+    if ($('btnSaveCarryoverOverride')) {
+      $('btnSaveCarryoverOverride').addEventListener('click', () => {
+        const yearObj = ensureYearObj(activeYear);
+        const raw = ($('resCarryoverOverrideInput').value || '').trim();
+        if (!raw) {
+          yearObj.priorCarryoverOverrideCents = null;
+          persistState();
+          renderAll();
+          showToast('Carryover reset to auto');
+          return;
+        }
+        const parsed = parseMathExpressionToCents(raw);
+        if (parsed.error || parsed.cents === null || parsed.cents < 0) {
+          showToast(parsed.error || 'Enter a non-negative dollar amount or leave blank for auto.');
+          return;
+        }
+        yearObj.priorCarryoverOverrideCents = Math.round(parsed.cents);
+        persistState();
+        renderAll();
+        showToast(`Carryover override saved: ${formatCents(yearObj.priorCarryoverOverrideCents)}`);
+      });
+    }
+    if ($('btnResetCarryoverOverride')) {
+      $('btnResetCarryoverOverride').addEventListener('click', () => {
+        const yearObj = ensureYearObj(activeYear);
+        yearObj.priorCarryoverOverrideCents = null;
+        persistState();
+        renderAll();
+        showToast('Carryover reset to auto');
+      });
+    }
+    if ($('passphraseModalForm')) {
+      $('passphraseModalForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (typeof $('btnConfirmPass')?.click === 'function') $('btnConfirmPass').click();
+      });
+    }
+    if ($('btnPassShareNow')) {
+      $('btnPassShareNow').addEventListener('click', () => {
+        if (!pendingShareExport) return;
+        const p = pendingShareExport;
+        closePassphraseModal();
+        shareOrDownloadFile(p.blob, p.fileName, p.mimeType, p.shareTitle, p.fallbackToast);
+      });
+    }
+    if ($('btnPassDownloadFallback')) {
+      $('btnPassDownloadFallback').addEventListener('click', () => {
+        if (!pendingShareExport) return;
+        const p = pendingShareExport;
+        closePassphraseModal();
+        triggerLocalDownload(p.blob, p.fileName);
+        showToast(p.fallbackToast || `${p.fileName} downloaded`);
+      });
+    }
+
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
         runResumeUpdateCheck();
@@ -13796,8 +13884,16 @@
           const env = await CryptoStorage.encryptBackupPayload(state, pass);
           const jsonFileName = `budget-master-encrypted-${activeYear}.vault.json`;
           const blob = new Blob([JSON.stringify(env, null, 2)], { type: 'application/json' });
-          closePassphraseModal();
-          await shareOrDownloadFile(blob, jsonFileName, 'application/json', 'Budget Master Encrypted Backup', 'Encrypted .vault.json exported');
+          pendingShareExport = { blob, fileName: jsonFileName, mimeType: 'application/json', shareTitle: 'Budget Master Encrypted Backup', fallbackToast: 'Encrypted .vault.json downloaded' };
+          const formEl = $('passphraseModalForm');
+          const readyEl = $('passShareReadyWrap');
+          if (formEl && readyEl) {
+            formEl.style.display = 'none';
+            readyEl.style.display = 'block';
+          } else {
+            closePassphraseModal();
+            await shareOrDownloadFile(blob, jsonFileName, 'application/json', 'Budget Master Encrypted Backup', 'Encrypted .vault.json downloaded');
+          }
         }
       });
     });
