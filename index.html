@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="90">
+<html lang="en" data-app-version="91">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="90">
+  <meta id="appBuildId" name="app-build-id" content="91">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=90">
+  <link rel="stylesheet" href="./styles.css?v=91">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v90 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v91 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -98,7 +98,7 @@
       <div class="brand">
         <img class="brand-icon" src="./icon.svg" alt="Budget Master">
         <div>
-          <h1>Budget Master</h1>
+          <h1>Budget Master <span id="headerAppVersion" class="header-ver-tag">v91</span></h1>
           <span id="vaultStatusBadge" class="brand-sub">AES-256-GCM Encrypted • Offline</span>
         </div>
       </div>
@@ -177,7 +177,7 @@
         <!-- Current Month On-Track Status & Over-Budget Categories -->
         <div id="mainMonthStatusBox" class="main-month-status-box">
           <div class="main-month-status-top">
-            <div id="mainMonthStatusTitle" class="main-month-status-title num">December Summary: Loading...</div>
+            <div id="mainMonthStatusTitle" class="main-month-status-title num">All-Categories Overview: Loading...</div>
             <div class="main-month-status-actions">
               <button id="btnOpenAllCategoriesMain" class="btn btn-primary btn-sm" type="button">📂 All Categories</button>
               <button id="btnInspectMonthOver" class="btn btn-outline btn-sm" type="button" style="display:none;">View Over-Budget</button>
@@ -726,8 +726,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v90</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">90</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v91</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">91</code> • Offline-First PWA</span>
         </div>
       </div>
 
@@ -2304,8 +2304,14 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=90"></script>
-  <script src="./xlsx-engine.js?v=90"></script>
-  <script src="./app.js?v=90"></script>
+  <script src="./crypto-storage.js?v=91"></script>
+  <script src="./xlsx-engine.js?v=91"></script>
+  <script src="./app.js?v=91"></script>
+  <!-- Floating Top-Right Stacked Scroll Jump Buttons (Top & Bottom) -->
+  <div id="floatingScrollJump" class="floating-scroll-jump" aria-label="Quick scroll controls" style="display:none;">
+    <button id="btnJumpScrollTop" class="scroll-jump-btn" type="button" title="Jump to top" aria-label="Jump to top">↑</button>
+    <button id="btnJumpScrollBottom" class="scroll-jump-btn" type="button" title="Jump to bottom" aria-label="Jump to bottom">↓</button>
+  </div>
+
 </body>
 </html>

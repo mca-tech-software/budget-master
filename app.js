@@ -1,5 +1,5 @@
 /**
- * Budget Master v90 — Main Application Controller
+ * Budget Master v91 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '90';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '91';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -3486,6 +3486,8 @@
       : 'AES-256-GCM Encrypted • Offline';
     const verEl = $('appVersionDisplay');
     if (verEl) verEl.textContent = `v${APP_VERSION}`;
+    const hdrVerEl = $('headerAppVersion');
+    if (hdrVerEl) hdrVerEl.textContent = `v${APP_VERSION}`;
     const bidEl = $('appBuildIdDisplay');
     if (bidEl) bidEl.textContent = APP_VERSION;
     $('btnEnableBio').style.display = bioEnrolled ? 'none' : 'inline-flex';
@@ -3894,94 +3896,232 @@
     const isOverallAnnualOver = totals.remainingBudgetCents < 0;
     const isSoftWarn = !isOverallAnnualOver && activeSpent > monthlyTarget;
 
+    // 1A. Full-Year All-Categories Overview on Main Budget Tab (v91: no active-month highlight; shows all full-year issues)
+    const fullYearTotals = getYearBudgetTotals(yearObj, '12');
+    const nonLoanCats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    const fullYearIssues = [];
+    let totalIssueOverCents = 0;
+
+    for (const cat of nonLoanCats) {
+      const met12 = computeCategoryMetrics(cat, '12');
+      if (met12.isAnnualOver && met12.uncoveredCents > 0) {
+        totalIssueOverCents += met12.uncoveredCents;
+        fullYearIssues.push({
+          kind: met12.usePriorReserve ? 'reserve-over' : 'cat-over',
+          isHard: true,
+          cat,
+          monthKey: activeMonth,
+          overCents: met12.uncoveredCents,
+          label: `${cat.name}: +${formatCents(met12.uncoveredCents)} ${met12.usePriorReserve ? 'over reserve' : 'over yr'}`
+        });
+      }
+      // Check overdue unpaid scheduled items across all 12 months
+      const overdueMonths = [];
+      for (let mi = 0; mi < MONTHS.length; mi++) {
+        const mk = MONTHS[mi];
+        const mShort = MONTH_SHORT[mi];
+        let hasOverdueInMo = false;
+        const subs = Array.isArray(cat.subItems) ? cat.subItems : [];
+        if (subs.length > 0) {
+          for (const sub of subs) {
+            const paidVal = sub.monthlyActualsCents ? sub.monthlyActualsCents[mk] : null;
+            const dueVal = sub.monthlyDueCents ? sub.monthlyDueCents[mk] : (sub.defaultDueCents || null);
+            if (isBillOverdue({
+              paymentMethod: sub.paymentMethod || cat.paymentMethod,
+              frequency: sub.frequency || cat.frequency,
+              billMonth: sub.billMonth || cat.billMonth,
+              dueDay: sub.dueDay || cat.dueDay,
+              dueCents: dueVal,
+              paidCents: paidVal
+            }, activeYear, mk)) {
+              hasOverdueInMo = true;
+              break;
+            }
+          }
+        } else {
+          const paidVal = cat.monthlyActualsCents ? cat.monthlyActualsCents[mk] : null;
+          const dueVal = cat.monthlyDueCents ? cat.monthlyDueCents[mk] : (cat.defaultDueCents || null);
+          if (isBillOverdue({
+            paymentMethod: cat.paymentMethod,
+            frequency: cat.frequency,
+            billMonth: cat.billMonth,
+            dueDay: cat.dueDay,
+            dueCents: dueVal,
+            paidCents: paidVal
+          }, activeYear, mk)) {
+            hasOverdueInMo = true;
+          }
+        }
+        if (hasOverdueInMo) overdueMonths.push({ mk, mShort });
+      }
+      if (overdueMonths.length > 0) {
+        const moTag = overdueMonths.length === 1
+          ? overdueMonths[0].mShort
+          : `${overdueMonths[0].mShort}–${overdueMonths[overdueMonths.length - 1].mShort} (${overdueMonths.length} mo)`;
+        fullYearIssues.push({
+          kind: 'overdue',
+          isHard: false,
+          cat,
+          monthKey: overdueMonths[0].mk,
+          overCents: 0,
+          label: `${cat.name}: overdue unpaid (${moTag})`
+        });
+      }
+    }
+    fullYearIssues.sort((a, b) => (Number(b.isHard) - Number(a.isHard)) || (b.overCents - a.overCents));
+
+    let ccYearUnpaidCents = 0;
+    for (const mk of MONTHS) {
+      const ccMo = getYearMonthCreditCardSummary(yearObj, mk);
+      ccYearUnpaidCents += (ccMo.totalUnpaidCents || 0);
+    }
+    const hsaYear = getYearHsaSummary(yearObj, '12');
+
+    const hardIssueCount = fullYearIssues.filter((x) => x.isHard).length;
+    const isFullYearOverallOver = fullYearTotals.remainingBudgetCents < 0;
     const statusBox = $('mainMonthStatusBox');
-    statusBox.className = `main-month-status-box ${isOverallAnnualOver ? 'is-over' : isSoftWarn ? 'is-warn' : 'is-on-track'}`;
+    statusBox.className = `main-month-status-box ${(isFullYearOverallOver || hardIssueCount > 0) ? 'is-over' : fullYearIssues.length > 0 ? 'is-warn' : 'is-on-track'}`;
 
-    const catOverNote = annualOverCats.length > 0
-      ? ` • ${annualOverCats.length} ${annualOverCats.length === 1 ? 'cat' : 'cats'} over`
-      : '';
-
-    let statusHeadline = 'Underspent';
-    let statusPillCls = 'v-good';
-    let statusBadgeText = `${formatCents(Math.max(0, activeDiff))} under mo target`;
-    if (isOverallAnnualOver) {
-      statusHeadline = 'Over Annual Budget';
-      statusPillCls = 'v-bad';
-      statusBadgeText = activeDiff < 0
-        ? `+${formatCents(Math.abs(activeDiff))} over mo target`
-        : `${formatCents(Math.abs(totals.remainingBudgetCents))} over yr`;
-    } else if (activeDiff < 0) {
-      statusHeadline = `Overspent for Month • Yr OK${catOverNote}`;
-      statusPillCls = 'v-warn';
-      statusBadgeText = `+${formatCents(Math.abs(activeDiff))} over mo target`;
-    } else if (annualOverCats.length > 0) {
-      statusHeadline = `Under Mo Target • Yr OK${catOverNote}`;
-      statusPillCls = 'v-good';
-      statusBadgeText = `${formatCents(activeDiff)} under mo target`;
-    } else if (paceSpikeCats.length > 0) {
-      statusHeadline = 'Underspent • Yr OK';
-      statusPillCls = 'v-good';
-      statusBadgeText = `${formatCents(activeDiff)} under mo target`;
+    let fyIcon = '✓';
+    let fyPillCls = 'v-good';
+    let fyBadgeText = 'All Categories On Track';
+    if (isFullYearOverallOver) {
+      fyIcon = '⚠️';
+      fyPillCls = 'v-bad';
+      fyBadgeText = `${fullYearIssues.length > 0 ? `${fullYearIssues.length} ${fullYearIssues.length === 1 ? 'Issue' : 'Issues'} • ` : ''}${formatCents(Math.abs(fullYearTotals.remainingBudgetCents))} Over Yr`;
+    } else if (hardIssueCount > 0) {
+      fyIcon = '⚠️';
+      fyPillCls = 'v-bad';
+      fyBadgeText = `${fullYearIssues.length} ${fullYearIssues.length === 1 ? 'Issue' : 'Issues'} • ${formatCents(totalIssueOverCents)} Over`;
+    } else if (fullYearIssues.length > 0) {
+      fyIcon = '📊';
+      fyPillCls = 'v-warn';
+      fyBadgeText = `${fullYearIssues.length} Overdue ${fullYearIssues.length === 1 ? 'Item' : 'Items'}`;
     }
 
     $('mainMonthStatusTitle').innerHTML =
-      `<span>${isOverallAnnualOver ? '⚠️' : activeDiff < 0 ? '📊' : '✓'} ${escapeHtml(mLabel)} ${escapeHtml(activeYear)}: ${statusHeadline}</span>` +
-      `<span class="v-pill ${statusPillCls} num">${escapeHtml(statusBadgeText)}</span>`;
+      `<span>${fyIcon} ${escapeHtml(activeYear)} All-Categories Overview</span>` +
+      `<span class="v-pill ${fyPillCls} num">${escapeHtml(fyBadgeText)}</span>`;
 
-    const ccMain = getYearMonthCreditCardSummary(yearObj, activeMonth);
-    const hsaMain = getYearHsaSummary(yearObj, activeMonth);
-    const nextYrResNote = totals.nextYearReserveMonthCents > 0
-      ? ` • 🌱 Next-Yr Reserve: ${formatCents(totals.nextYearReserveMonthCents)}/mo`
+    const fyNextYrResNote = fullYearTotals.nextYearReserveAnnualCents > 0
+      ? ` • 🌱 Next-Yr Reserve: ${formatCents(fullYearTotals.nextYearReserveAnnualCents)}`
       : '';
-    const loanPaidNote = totals.loanMonthSpentCents > 0
-      ? ` • 💳 Loans Paid: ${formatCents(totals.loanMonthSpentCents)}`
+    const fyLoanPaidNote = fullYearTotals.loanYtdSpentCents > 0
+      ? ` • 💳 Loans Paid: ${formatCents(fullYearTotals.loanYtdSpentCents)}`
       : '';
-    const resDrawNote = totals.priorReserveMonthDrawnCents > 0
-      ? ` • 🏦 Reserve Drawn: ${formatCents(totals.priorReserveMonthDrawnCents)}`
+    const fyResDrawNote = fullYearTotals.priorReserveFullYearDrawnCents > 0
+      ? ` • 🏦 Reserve Drawn: ${formatCents(fullYearTotals.priorReserveFullYearDrawnCents)}`
       : '';
-    const hsaNote = hsaMain.monthCents > 0
-      ? ` • 🏥 HSA: ${formatCents(hsaMain.monthCents)}`
+    const fyHsaNote = hsaYear.fullYearCents > 0
+      ? ` • 🏥 HSA: ${formatCents(hsaYear.fullYearCents)}`
       : '';
-    const ccNote = ccMain.totalCount > 0
-      ? ` • 💳 Card Owed: ${formatCents(ccMain.totalUnpaidCents)}`
+    const fyCcNote = ccYearUnpaidCents > 0
+      ? ` • 💳 Card Owed: ${formatCents(ccYearUnpaidCents)}`
       : '';
-    const rolledSummaryLine = `<div class="muted num" style="font-size:12px; width:100%;">All Categories Rolled Up: <strong>${formatCents(activeSpent)}</strong> spent of <strong>${formatCents(monthlyTarget)}</strong> monthly target (${totals.remainingBudgetCents >= 0 ? `${formatCents(totals.remainingBudgetCents)} left for ${activeYear}` : `${formatCents(Math.abs(totals.remainingBudgetCents))} over ${activeYear}`})${nextYrResNote}${loanPaidNote}${resDrawNote}${hsaNote}${ccNote}</div>`;
+    const fyRolledSummaryLine = `<div class="muted num" style="font-size:12px; width:100%;">Full-Year Totals (${escapeHtml(activeYear)}): <strong>${formatCents(fullYearTotals.totalYearSpentCents)}</strong> spent of <strong>${formatCents(fullYearTotals.effectiveAnnualBudgetCents)}</strong> annual budget (${fullYearTotals.remainingBudgetCents >= 0 ? `${formatCents(fullYearTotals.remainingBudgetCents)} left` : `${formatCents(Math.abs(fullYearTotals.remainingBudgetCents))} over`})${fyNextYrResNote}${fyLoanPaidNote}${fyResDrawNote}${fyHsaNote}${fyCcNote}</div>`;
 
     const inspectBtn = $('btnInspectMonthOver');
     const chipsEl = $('mainMonthOverChips');
-    if (activeAlertList.length > 0) {
+    if (fullYearIssues.length > 0) {
       inspectBtn.style.display = 'inline-flex';
       inspectBtn.textContent = showMainMonthDetails
         ? '▲ Hide Details'
-        : `▼ More Details (${activeAlertList.length})`;
+        : `▼ More Details (${fullYearIssues.length})`;
       if (showMainMonthDetails) {
-        const chipsHtml = activeAlertList
-          .map(({ cat, met, isAnnualOver, overCents }) => isAnnualOver
-            ? `<button type="button" class="over-cat-chip num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)} ${met.usePriorReserve ? 'over reserve' : 'over yr'}</button>`
-            : `<button type="button" class="over-cat-chip is-warn num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)} vs pace (${formatCompact(met.remainingAnnual)} left)</button>`)
+        const fyChipsHtml = fullYearIssues
+          .map((iss) => `<button type="button" class="over-cat-chip ${iss.isHard ? '' : 'is-warn'} num" data-year-issue-cat-id="${escapeHtml(iss.cat.id)}" data-year-issue-month="${escapeHtml(iss.monthKey)}">${escapeHtml(iss.label)}</button>`)
           .join('');
-        chipsEl.innerHTML = rolledSummaryLine + chipsHtml;
+        chipsEl.innerHTML = fyRolledSummaryLine + fyChipsHtml;
       } else {
-        chipsEl.innerHTML = rolledSummaryLine;
+        chipsEl.innerHTML = fyRolledSummaryLine;
       }
     } else {
       inspectBtn.style.display = 'none';
-      chipsEl.innerHTML = rolledSummaryLine;
+      chipsEl.innerHTML = fyRolledSummaryLine;
     }
 
-    // Mirror Month Summary Banner onto the Categories page so users don't have to switch back and forth
+    // 1B. Selected-Month Summary Banner on the All Categories Subpage (remains month-specific)
     const catsStatusBox = $('catsMonthStatusBox');
     if (catsStatusBox) {
-      catsStatusBox.className = statusBox.className;
-      const catsTitleEl = $('catsMonthStatusTitle');
-      if (catsTitleEl) catsTitleEl.innerHTML = $('mainMonthStatusTitle').innerHTML;
-      const catsInspectBtn = $('btnInspectMonthOverCats');
-      if (catsInspectBtn) {
-        catsInspectBtn.style.display = inspectBtn.style.display;
-        catsInspectBtn.textContent = inspectBtn.textContent;
+      const catOverNote = annualOverCats.length > 0
+        ? ` • ${annualOverCats.length} ${annualOverCats.length === 1 ? 'cat' : 'cats'} over`
+        : '';
+
+      let statusHeadline = 'Underspent';
+      let statusPillCls = 'v-good';
+      let statusBadgeText = `${formatCents(Math.max(0, activeDiff))} under mo target`;
+      if (isOverallAnnualOver) {
+        statusHeadline = 'Over Annual Budget';
+        statusPillCls = 'v-bad';
+        statusBadgeText = activeDiff < 0
+          ? `+${formatCents(Math.abs(activeDiff))} over mo target`
+          : `${formatCents(Math.abs(totals.remainingBudgetCents))} over yr`;
+      } else if (activeDiff < 0) {
+        statusHeadline = `Overspent for Month • Yr OK${catOverNote}`;
+        statusPillCls = 'v-warn';
+        statusBadgeText = `+${formatCents(Math.abs(activeDiff))} over mo target`;
+      } else if (annualOverCats.length > 0) {
+        statusHeadline = `Under Mo Target • Yr OK${catOverNote}`;
+        statusPillCls = 'v-good';
+        statusBadgeText = `${formatCents(activeDiff)} under mo target`;
+      } else if (paceSpikeCats.length > 0) {
+        statusHeadline = 'Underspent • Yr OK';
+        statusPillCls = 'v-good';
+        statusBadgeText = `${formatCents(activeDiff)} under mo target`;
       }
+
+      catsStatusBox.className = `main-month-status-box ${isOverallAnnualOver ? 'is-over' : isSoftWarn ? 'is-warn' : 'is-on-track'}`;
+      const catsTitleEl = $('catsMonthStatusTitle');
+      if (catsTitleEl) {
+        catsTitleEl.innerHTML =
+          `<span>${isOverallAnnualOver ? '⚠️' : activeDiff < 0 ? '📊' : '✓'} ${escapeHtml(mLabel)} ${escapeHtml(activeYear)}: ${statusHeadline}</span>` +
+          `<span class="v-pill ${statusPillCls} num">${escapeHtml(statusBadgeText)}</span>`;
+      }
+
+      const ccMain = getYearMonthCreditCardSummary(yearObj, activeMonth);
+      const hsaMain = getYearHsaSummary(yearObj, activeMonth);
+      const nextYrResNote = totals.nextYearReserveMonthCents > 0
+        ? ` • 🌱 Next-Yr Reserve: ${formatCents(totals.nextYearReserveMonthCents)}/mo`
+        : '';
+      const loanPaidNote = totals.loanMonthSpentCents > 0
+        ? ` • 💳 Loans Paid: ${formatCents(totals.loanMonthSpentCents)}`
+        : '';
+      const resDrawNote = totals.priorReserveMonthDrawnCents > 0
+        ? ` • 🏦 Reserve Drawn: ${formatCents(totals.priorReserveMonthDrawnCents)}`
+        : '';
+      const hsaNote = hsaMain.monthCents > 0
+        ? ` • 🏥 HSA: ${formatCents(hsaMain.monthCents)}`
+        : '';
+      const ccNote = ccMain.totalCount > 0
+        ? ` • 💳 Card Owed: ${formatCents(ccMain.totalUnpaidCents)}`
+        : '';
+      const rolledSummaryLine = `<div class="muted num" style="font-size:12px; width:100%;">All Categories Rolled Up: <strong>${formatCents(activeSpent)}</strong> spent of <strong>${formatCents(monthlyTarget)}</strong> monthly target (${totals.remainingBudgetCents >= 0 ? `${formatCents(totals.remainingBudgetCents)} left for ${activeYear}` : `${formatCents(Math.abs(totals.remainingBudgetCents))} over ${activeYear}`})${nextYrResNote}${loanPaidNote}${resDrawNote}${hsaNote}${ccNote}</div>`;
+
+      const catsInspectBtn = $('btnInspectMonthOverCats');
       const catsChipsEl = $('catsMonthOverChips');
-      if (catsChipsEl) catsChipsEl.innerHTML = chipsEl.innerHTML;
+      if (activeAlertList.length > 0) {
+        if (catsInspectBtn) {
+          catsInspectBtn.style.display = 'inline-flex';
+          catsInspectBtn.textContent = showMainMonthDetails
+            ? '▲ Hide Details'
+            : `▼ More Details (${activeAlertList.length})`;
+        }
+        if (catsChipsEl) {
+          if (showMainMonthDetails) {
+            const chipsHtml = activeAlertList
+              .map(({ cat, met, isAnnualOver, overCents }) => isAnnualOver
+                ? `<button type="button" class="over-cat-chip num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)} ${met.usePriorReserve ? 'over reserve' : 'over yr'}</button>`
+                : `<button type="button" class="over-cat-chip is-warn num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)} vs pace (${formatCompact(met.remainingAnnual)} left)</button>`)
+              .join('');
+            catsChipsEl.innerHTML = rolledSummaryLine + chipsHtml;
+          } else {
+            catsChipsEl.innerHTML = rolledSummaryLine;
+          }
+        }
+      } else {
+        if (catsInspectBtn) catsInspectBtn.style.display = 'none';
+        if (catsChipsEl) catsChipsEl.innerHTML = rolledSummaryLine;
+      }
     }
 
     // 2. Full-Year Trajectory Chart & 12-Month Grid (direct regular category spending only — matches Excel column sum)
@@ -9319,6 +9459,49 @@
   }
 
   // ---- Event Wiring ----
+  // ---- v91: Floating Top-Right Stacked Up/Down Scroll Jump Controls ----
+  let scrollJumpRaf = null;
+  function getActiveScrollTarget() {
+    const openBackdrops = Array.from(document.querySelectorAll('.modal-backdrop.open'));
+    if (openBackdrops.length > 0) {
+      const topBackdrop = openBackdrops[openBackdrops.length - 1];
+      const card = topBackdrop.querySelector('.modal-card');
+      if (card) {
+        return {
+          type: 'element',
+          el: card,
+          scrollable: card.scrollHeight > card.clientHeight + 80
+        };
+      }
+    }
+    const docEl = document.documentElement;
+    return {
+      type: 'window',
+      el: window,
+      scrollable: docEl.scrollHeight > window.innerHeight + 140
+    };
+  }
+
+  function updateFloatingScrollJumpVisibility() {
+    const wrap = $('floatingScrollJump');
+    if (!wrap) return;
+    const gate = $('authGate');
+    if (gate && gate.style.display !== 'none' && getComputedStyle(gate).display !== 'none') {
+      wrap.style.display = 'none';
+      return;
+    }
+    const target = getActiveScrollTarget();
+    wrap.style.display = target.scrollable ? 'flex' : 'none';
+  }
+
+  function scheduleScrollJumpCheck() {
+    if (scrollJumpRaf) cancelAnimationFrame(scrollJumpRaf);
+    scrollJumpRaf = requestAnimationFrame(() => {
+      scrollJumpRaf = null;
+      updateFloatingScrollJumpVisibility();
+    });
+  }
+
   function bindEvents() {
     if ($('btnSaveCarryoverOverride')) {
       $('btnSaveCarryoverOverride').addEventListener('click', () => {
@@ -9373,6 +9556,38 @@
         triggerLocalDownload(p.blob, p.fileName);
         showToast(p.fallbackToast || `${p.fileName} downloaded`);
       });
+    }
+
+    if ($('btnJumpScrollTop')) {
+      $('btnJumpScrollTop').addEventListener('click', () => {
+        const target = getActiveScrollTarget();
+        if (target.type === 'element' && target.el) {
+          target.el.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      });
+    }
+    if ($('btnJumpScrollBottom')) {
+      $('btnJumpScrollBottom').addEventListener('click', () => {
+        const target = getActiveScrollTarget();
+        if (target.type === 'element' && target.el) {
+          target.el.scrollTo({ top: target.el.scrollHeight, behavior: 'smooth' });
+        } else {
+          window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+        }
+      });
+    }
+    window.addEventListener('resize', scheduleScrollJumpCheck);
+    window.addEventListener('scroll', scheduleScrollJumpCheck, { passive: true });
+    document.addEventListener('click', () => {
+      setTimeout(updateFloatingScrollJumpVisibility, 60);
+    }, true);
+    if (typeof MutationObserver === 'function') {
+      const modalObs = new MutationObserver(() => {
+        scheduleScrollJumpCheck();
+      });
+      modalObs.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'style', 'open'] });
     }
 
     document.addEventListener('visibilitychange', () => {
@@ -11193,6 +11408,21 @@
     });
 
     $('mainMonthOverChips').addEventListener('click', (e) => {
+      const fyIssueChip = e.target.closest('[data-year-issue-cat-id]');
+      if (fyIssueChip) {
+        const catId = fyIssueChip.dataset.yearIssueCatId;
+        const mKey = fyIssueChip.dataset.yearIssueMonth;
+        if (mKey && MONTHS.includes(mKey)) {
+          activeMonth = mKey;
+          if ($('selectMonth')) $('selectMonth').value = activeMonth;
+          if ($('selectMonthCategoriesPage')) $('selectMonthCategoriesPage').value = activeMonth;
+        }
+        selectedCategoryDetailId = catId || null;
+        if (typeof switchTab === 'function') switchTab('categories');
+        renderBudgetView();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
       const chip = e.target.closest('[data-over-chip-month]');
       if (!chip) return;
       const mKey = chip.dataset.overChipMonth;
@@ -14044,6 +14274,8 @@
     }
     const verEl = $('appVersionDisplay');
     if (verEl) verEl.textContent = `v${APP_VERSION}`;
+    const hdrVerEl = $('headerAppVersion');
+    if (hdrVerEl) hdrVerEl.textContent = `v${APP_VERSION}`;
     const bidEl = $('appBuildIdDisplay');
     if (bidEl) bidEl.textContent = APP_VERSION;
 
