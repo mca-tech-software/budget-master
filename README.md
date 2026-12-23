@@ -1,14 +1,13 @@
-# Budget Master v92 — Encrypted Offline Budget PWA
+# Budget Master v93 — Encrypted Offline Budget PWA
 
 **Budget Master** is a zero-dependency, completely offline budget application built for iPadOS/iOS, Android, and desktop browsers, ready to host as a static site on **GitHub Pages**.
 
-## What's New in v92
-- **Bottom-Right Floating `↑` / `↓` Scroll Jump Buttons:** Relocated the stacked floating Top/Bottom scroll jump controls from the top-right to the bottom-right corner (`bottom: calc(74px + var(--safe-bottom)); right: 12px;`) so they stay cleanly clear of upper controls and the bottom navigation bar.
-- **Adjustable All-Categories Overview Alert Threshold (`⚙️ Settings`):** Added a configurable **All-Categories Overview Alert Threshold ($)** setting (default **$100**, saved inside your encrypted vault and `.vault.json` backups; enter `0` to flag any overage) so minor line-item overages don't clutter the overview.
-- **Calmer All-Categories Overview Colors:** The **All-Categories Overview** card now turns red **only** when total full-year spending exceeds your overall annual budget (`remainingBudgetCents < 0`). Otherwise it stays calm with a softer amber status pill (`Yr OK • X Notes`) and amber detail chips.
-- **Whole-Dollar Rounding in Year-End Evaluations:** Rounded all displayed totals, variances, comparisons, and suggested next-year budget adjustments to the nearest whole dollar in **Prior-Year Review & Adjust**, **Compare Years**, and the **Year-End Review & Planning** summary hint (while keeping exact cents in daily ledgers and receipts).
+## What's New in v93
+- **Per-Tile `🧾 + Receipt` Buttons with Auto-Fill:** Removed the global `+ Receipt` button from the top of the **All Categories** page and placed `🧾 + Receipt` directly at the top of each category tile and sub-item tile. Tapping it automatically pre-fills the exact category (or `Category → Sub-Item`) on the receipt form, and returns you right back to the sub-items window when launched from a sub-item.
+- **Decluttered Category Tiles with Collapsible `▸ Summary` Shelf:** Removed the duplicate `Prior-Yr Reserve` text and moved detailed budget metadata, notes, and variance/pace/remaining pills into a collapsible **▸ Summary** shelf on each category tile.
+- **Cleaner Sub-Item Tiles with Collapsible `▸ Summary` Shelf:** Kept each sub-item tile focused on its name, status badge, Due/Paid fields, and auto-filled `🧾 + Receipt` button, tucking YTD totals, notes, Auto-Pay/Manual toggle, due day, and billing frequency controls into a collapsible **▸ Summary** shelf.
 
 ## Deploying to GitHub Pages (Static ZIP)
-1. Extract `budget-master-v92.zip`.
+1. Extract `budget-master-v93.zip`.
 2. Upload all 12 files (`index.html`, `styles.css`, `app.js`, `crypto-storage.js`, `xlsx-engine.js`, `sw.js`, `manifest.json`, `icon.svg`, `icon-192.png`, `icon-512.png`, `.nojekyll`, `README.md`) to the root of your GitHub repository.
-3. Open your live `https://<username>.github.io/<repo-name>/` URL in Safari or Chrome and tap **Update Now** (verifying **`v92`** right beside **Budget Master** in the header and under **⚙️ Settings**).
+3. Open your live `https://<username>.github.io/<repo-name>/` URL in Safari or Chrome and tap **Update Now** (verifying **`v93`** right beside **Budget Master** in the header and under **⚙️ Settings**).

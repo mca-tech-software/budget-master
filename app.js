@@ -1,5 +1,5 @@
 /**
- * Budget Master v92 — Main Application Controller
+ * Budget Master v93 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '92';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '93';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -5167,21 +5167,39 @@
             </div>
             ${receiptPillsHtml}`;
 
+        const catSummaryMetaText = met.usePriorReserve
+          ? `Starting: ${formatCents(met.priorReserveCents)} • Drawn YTD: ${formatCents(met.ytdActual)}`
+          : `Annual: ${formatCents(met.annual)} • Mo target: ${formatCents(met.monthlyTarget)} • YTD Paid: ${formatCents(met.ytdActual)}`;
+        const catSummaryHint = met.usePriorReserve
+          ? `Drawn YTD: ${formatCents(met.ytdActual)}`
+          : `YTD: ${formatCents(met.ytdActual)} / ${formatCents(met.annual)}`;
+
         html += `
           <div class="cat-card">
             <div class="cat-top">
               <div class="cat-title-wrap">
                 <h3 class="cat-name">${escapeHtml(cat.name)}${met.usePriorReserve ? ' <span class="badge-reserve">Prior-Yr Reserve</span>' : ''}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${cat.flexiblePacing ? ' <span class="badge-mini">Annual Pace</span>' : ''}${hasSubs ? ` <span class="badge-mini${hasOverdueSub ? ' is-overdue' : ''}">${subs.length} sub-items</span>` : ''}${hasOverdueSub ? ` <span class="badge-manual-overdue">${overdueSubCount} overdue</span>` : (itemOverdue ? ` <span class="badge-manual-overdue">Overdue</span>` : (unpaidManualCount > 0 ? ` <span class="badge-manual-due">${unpaidManualCount} manual due</span>` : ''))}</h3>
-                <div class="cat-meta num">${met.usePriorReserve ? `Prior Reserve: ${formatCents(met.priorReserveCents)} • Drawn YTD: ${formatCents(met.ytdActual)}` : `Annual: ${formatCents(met.annual)} • Mo target: ${formatCents(met.monthlyTarget)} • YTD Paid: ${formatCents(met.ytdActual)}`}${met.nextYearReserveCents > 0 ? ` • Next-Yr Set-Aside: ${formatCents(met.nextYearReserveCents)}/yr` : ''}</div>
-                ${cat.description ? `<div class="cat-desc-note">📝 ${escapeHtml(cat.description)}</div>` : ''}
               </div>
-              <button type="button" class="icon-btn" data-toggle-drawer="${cat.id}" aria-label="Toggle 12-month audit">${isOpen ? '▲' : '▼'}</button>
+              <div class="cat-top-actions">
+                <button type="button" class="btn btn-primary btn-sm cat-receipt-btn" data-cat-add-receipt="${cat.id}" title="Log receipt for ${escapeHtml(cat.name)}">🧾 + Receipt</button>
+                <button type="button" class="icon-btn" data-toggle-drawer="${cat.id}" aria-label="Toggle 12-month audit">${isOpen ? '▲' : '▼'}</button>
+              </div>
             </div>
             ${entryControlsHtml}
             <div class="progress-track">
               <div class="progress-fill ${fillClass}" style="width:${barW}%;"></div>
             </div>
-            <div class="variance-row">${moPill}${ytdPill}${remPill}${uncoveredPill}${savCoverPill}${nextResPill}${adjPill}</div>
+            <details class="tile-summary-shelf">
+              <summary class="tile-summary-toggle">
+                <span class="tile-summary-label"><span class="tile-summary-caret">▸</span> Summary</span>
+                <span class="tile-summary-hint num">${catSummaryHint}</span>
+              </summary>
+              <div class="tile-summary-body">
+                <div class="cat-meta num">${catSummaryMetaText}${met.nextYearReserveCents > 0 ? ` • Next-Yr Set-Aside: ${formatCents(met.nextYearReserveCents)}/yr` : ''}</div>
+                ${cat.description ? `<div class="cat-desc-note">📝 ${escapeHtml(cat.description)}</div>` : ''}
+                <div class="variance-row">${moPill}${ytdPill}${remPill}${uncoveredPill}${savCoverPill}${nextResPill}${adjPill}</div>
+              </div>
+            </details>
             ${drawerHtml}
           </div>`;
       }
@@ -5848,7 +5866,9 @@
     }
   }
 
-  function openGlobalReceiptModal(preferredCatId = null) {
+  let globalReceiptReturnSubItemsCatId = null;
+
+  function openGlobalReceiptModal(preferredCatId = null, preferredSubId = null, opts = {}) {
     try {
     const yearObj = ensureYearObj(activeYear);
     const stdCats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
@@ -5858,6 +5878,7 @@
     }
 
     editingReceiptContext = null;
+    globalReceiptReturnSubItemsCatId = (opts && opts.returnToSubItemsCatId) ? opts.returnToSubItemsCatId : null;
     const modeSwitch = $('grModeSwitch');
     if (modeSwitch) modeSwitch.style.display = 'grid';
     const delBtn = $('btnDeleteGlobalReceipt');
@@ -5866,7 +5887,14 @@
     populateGrMonthSelect(activeMonth);
     updateGlobalReceiptHeaderText();
 
-    const preTarget = getFirstReceiptTargetValue(preferredCatId || selectedCategoryDetailId);
+    let preTarget = '';
+    if (preferredCatId && preferredSubId) {
+      const candidate = composeReceiptTargetVal(preferredCatId, preferredSubId);
+      if (resolveReceiptTarget(candidate)) preTarget = candidate;
+    }
+    if (!preTarget) {
+      preTarget = getFirstReceiptTargetValue(preferredCatId || selectedCategoryDetailId);
+    }
     globalSingleTargetVal = preTarget;
     globalSplitRemTargetVal = preTarget;
     syncGlobalSingleTargetButton();
@@ -8069,14 +8097,21 @@
           ? `<button type="button" class="btn-pay-due" data-sub-pay-due="${sub.id}" title="Copy Amount Due into Paid">✓ Pay Due</button>`
           : '';
 
+        const subSummaryHint = `YTD: ${formatCents(stats.ytd)} • ${isAuto ? 'Auto-Pay' : 'Manual'}`;
         return `
           <div class="subitem-row${isOverdue ? ' is-overdue' : ''}" data-subitem-row-id="${escapeHtml(sub.id)}">
             <div class="subitem-header-top">
               <input type="text" class="subitem-name-input" data-sub-name="${sub.id}" value="${escapeHtml(sub.name)}" aria-label="Sub-item name" placeholder="Sub-item name">
+              <button type="button" class="subitem-receipt-btn" data-sub-add-receipt="${cat.id}" data-sub-id="${sub.id}" title="Log receipt for ${escapeHtml(sub.name)}">🧾 + Receipt</button>
               <button type="button" class="subitem-header-audit-btn${expandedSubItemAudits.has(sub.id) ? ' is-open' : ''}" data-toggle-sub-audit="${sub.id}" title="Show or hide 12-month paid audit trail">${expandedSubItemAudits.has(sub.id) ? '📅 12-Mo ▲' : '📅 12-Mo ▼'}</button>
               <button type="button" class="subitem-del-btn" data-sub-del="${sub.id}" title="Delete sub-item">🗑</button>
             </div>
-            <input type="text" class="subitem-note-input" data-sub-note="${sub.id}" value="${escapeHtml(sub.note || '')}" aria-label="${escapeHtml(sub.name)} note" placeholder="Note / purchase description (optional)">
+            <div class="subitem-status-strip num">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                ${statusBadgeHtml}
+                ${payDueBtnHtml}
+              </div>
+            </div>
             <div class="subitem-amounts-grid">
               <div class="mini-field-box">
                 <label class="mini-field-label${isOverdue ? ' is-overdue' : ''}">${subLock.isLocked ? (subLock.cardCount > 0 ? 'Card Due ($) 🔒' : 'Amount Due ($) 🔒') : 'Amount Due ($)'}</label>
@@ -8094,29 +8129,35 @@
               </div>
             </div>
             ${subLockNoticeHtml}
-            <div class="subitem-schedule-row">
-              <div class="pay-mode-switch" role="group" aria-label="${escapeHtml(sub.name)} payment method">
-                <button type="button" class="pay-mode-opt${isAuto ? ' active-auto' : ''}" data-sub-pay="${sub.id}" data-pay-val="auto" aria-pressed="${isAuto}">⚡ Auto-Pay</button>
-                <button type="button" class="pay-mode-opt${!isAuto ? ' active-manual' : ''}" data-sub-pay="${sub.id}" data-pay-val="manual" aria-pressed="${!isAuto}">✋ Manual</button>
+            <details class="tile-summary-shelf is-subitem">
+              <summary class="tile-summary-toggle">
+                <span class="tile-summary-label"><span class="tile-summary-caret">▸</span> Summary</span>
+                <span class="tile-summary-hint num">${subSummaryHint}</span>
+              </summary>
+              <div class="tile-summary-body">
+                <div class="subitem-meta num" style="margin-top:0;">
+                  <span>YTD Paid (${MONTH_SHORT[mIdx]}): <strong>${formatCents(stats.ytd)}</strong></span>
+                  <span>Full Year: <strong>${formatCents(stats.total)}</strong></span>
+                </div>
+                <input type="text" class="subitem-note-input" style="margin-bottom:0;" data-sub-note="${sub.id}" value="${escapeHtml(sub.note || '')}" aria-label="${escapeHtml(sub.name)} note" placeholder="Note / purchase description (optional)">
+                <div class="subitem-schedule-row">
+                  <div class="pay-mode-switch" role="group" aria-label="${escapeHtml(sub.name)} payment method">
+                    <button type="button" class="pay-mode-opt${isAuto ? ' active-auto' : ''}" data-sub-pay="${sub.id}" data-pay-val="auto" aria-pressed="${isAuto}">⚡ Auto-Pay</button>
+                    <button type="button" class="pay-mode-opt${!isAuto ? ' active-manual' : ''}" data-sub-pay="${sub.id}" data-pay-val="manual" aria-pressed="${!isAuto}">✋ Manual</button>
+                  </div>
+                  <select class="subitem-dueday-select${isOverdue ? ' is-overdue' : ''}" data-sub-dueday="${sub.id}" aria-label="${escapeHtml(sub.name)} due date">
+                    ${dueDayOptions}
+                  </select>
+                </div>
+                ${schedAutoRowHtml}
+                <div class="subitem-freq-row${(subFreq === 'monthly' || subFreq === 'as_needed') ? ' is-monthly' : ''}">
+                  <select class="subitem-freq-select" data-sub-freq="${sub.id}" aria-label="${escapeHtml(sub.name)} billing frequency">
+                    ${freqOptions}
+                  </select>
+                  ${(subFreq !== 'monthly' && subFreq !== 'as_needed') ? `<select class="subitem-freq-select" data-sub-billmo="${sub.id}" aria-label="${escapeHtml(sub.name)} starting or billing month">${billMoOptions}</select>` : ''}
+                </div>
               </div>
-              <select class="subitem-dueday-select${isOverdue ? ' is-overdue' : ''}" data-sub-dueday="${sub.id}" aria-label="${escapeHtml(sub.name)} due date">
-                ${dueDayOptions}
-              </select>
-            </div>
-            ${schedAutoRowHtml}
-            <div class="subitem-freq-row${(subFreq === 'monthly' || subFreq === 'as_needed') ? ' is-monthly' : ''}">
-              <select class="subitem-freq-select" data-sub-freq="${sub.id}" aria-label="${escapeHtml(sub.name)} billing frequency">
-                ${freqOptions}
-              </select>
-              ${(subFreq !== 'monthly' && subFreq !== 'as_needed') ? `<select class="subitem-freq-select" data-sub-billmo="${sub.id}" aria-label="${escapeHtml(sub.name)} starting or billing month">${billMoOptions}</select>` : ''}
-            </div>
-            <div class="subitem-meta num" style="align-items:center;">
-              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                ${statusBadgeHtml}
-                ${payDueBtnHtml}
-              </div>
-              <span>YTD Paid (${MONTH_SHORT[mIdx]}): ${formatCents(stats.ytd)}</span>
-            </div>
+            </details>
             ${(() => {
               const isAuditExpanded = expandedSubItemAudits.has(sub.id);
               if (!isAuditExpanded) return '';
@@ -10232,11 +10273,15 @@
     // ---- Global Receipt & Split Receipt Modal Events ----
     const btnGrMain = $('btnOpenGlobalReceiptMain');
     if (btnGrMain) btnGrMain.addEventListener('click', () => openGlobalReceiptModal(null));
-    $('btnOpenGlobalReceiptCats').addEventListener('click', () => openGlobalReceiptModal(selectedCategoryDetailId));
+    if ($('btnOpenGlobalReceiptCats')) {
+      $('btnOpenGlobalReceiptCats').addEventListener('click', () => openGlobalReceiptModal(selectedCategoryDetailId));
+    }
 
     const closeGlobalReceipt = (reopenCaller = true) => {
       const prevEdit = editingReceiptContext;
+      const returnSubCatId = globalReceiptReturnSubItemsCatId;
       editingReceiptContext = null;
+      globalReceiptReturnSubItemsCatId = null;
       closeReceiptTargetPicker();
       managingGlobalStores = false;
       managingGlobalCards = false;
@@ -10257,6 +10302,12 @@
             renderSubItemsModal(callerCat);
             $('modalSubItems').classList.add('open');
           }
+        }
+      } else if (reopenCaller && returnSubCatId) {
+        const callerCat = ensureYearObj(activeYear).categories.find((c) => c.id === returnSubCatId);
+        if (callerCat) {
+          renderSubItemsModal(callerCat);
+          $('modalSubItems').classList.add('open');
         }
       }
     };
@@ -12535,6 +12586,12 @@
         return;
       }
 
+      const catRcptBtn = e.target.closest('[data-cat-add-receipt]');
+      if (catRcptBtn) {
+        openGlobalReceiptModal(catRcptBtn.dataset.catAddReceipt, null);
+        return;
+      }
+
       const subBtn = e.target.closest('[data-open-subitems]');
       if (subBtn) {
         openSubItemsModal(subBtn.dataset.openSubitems);
@@ -13370,6 +13427,16 @@
     });
 
     $('subItemsListContainer').addEventListener('click', async (e) => {
+      const addSubRcptBtn = e.target.closest('[data-sub-add-receipt]');
+      if (addSubRcptBtn) {
+        const catId = addSubRcptBtn.dataset.subAddReceipt;
+        const subId = addSubRcptBtn.dataset.subId || null;
+        closeSubItemsJumpDropdown();
+        $('modalSubItems').classList.remove('open');
+        openGlobalReceiptModal(catId, subId, { returnToSubItemsCatId: catId });
+        return;
+      }
+
       const editRcptBtn = e.target.closest('[data-submodal-edit-rcpt]');
       if (editRcptBtn) {
         const catId = editRcptBtn.dataset.submodalEditRcpt;
