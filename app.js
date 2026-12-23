@@ -1,5 +1,5 @@
 /**
- * Budget Master v93 — Main Application Controller
+ * Budget Master v94 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '93';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '94';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -711,11 +711,22 @@
     }
 
     const listEl = $('ccSummaryCardsList');
+    const ccQ = ($('ccSummaryFindInput') ? $('ccSummaryFindInput').value : '').trim().toLowerCase();
+    if ($('btnClearCcFind')) $('btnClearCcFind').style.display = ccQ ? 'inline-flex' : 'none';
     const visibleGroups = data.groups
       .map((g) => {
-        const filteredItems = ccSummaryFilter === 'unpaid'
+        let filteredItems = ccSummaryFilter === 'unpaid'
           ? g.items.filter((it) => it.isUnpaid)
           : g.items;
+        if (ccQ) {
+          const cardMatches = (g.cardName || '').toLowerCase().includes(ccQ);
+          if (!cardMatches) {
+            filteredItems = filteredItems.filter((it) => {
+              const hay = `${it.store || ''} ${it.catName || ''} ${it.subName || ''} ${it.note || ''} ${it.cardName || ''}`.toLowerCase();
+              return hay.includes(ccQ);
+            });
+          }
+        }
         return { ...g, filteredItems };
       })
       .filter((g) => g.filteredItems.length > 0);
@@ -2062,6 +2073,12 @@
     if (!sel || !state) return;
     const yearObj = ensureYearObj(activeYear);
     const seen = new Set(['Essential Living', 'Housing', 'Health & Insurance', 'Discretionary']);
+    if (Array.isArray(yearObj.customGroups)) {
+      for (const cg of yearObj.customGroups) {
+        const g = String(cg || '').trim();
+        if (g) seen.add(g);
+      }
+    }
     for (const c of yearObj.categories) {
       const g = (c.group || '').trim();
       if (g) seen.add(g);
@@ -4272,6 +4289,130 @@
     }
   }
 
+  // ---- v94: Persistent Category Sort, Live Find Helpers, Custom Groups & Most Spent ----
+  let mainMostSpentScope = 'year';
+  let allocDraftGroupMap = new Map();
+  let allocDraftCustomGroups = [];
+
+  function getCategorySortMode() {
+    const mode = state && state.categorySortMode;
+    if (mode === 'group_az' || mode === 'alpha_az' || mode === 'most_spent') return mode;
+    return 'group_default';
+  }
+
+  function getSortedCategoriesAndGroups(cats, monthKey) {
+    const mode = getCategorySortMode();
+    if (mode === 'alpha_az') {
+      const sorted = [...cats].sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+      return { flat: true, flatTitle: 'All Categories (A–Z)', list: sorted, groups: null };
+    }
+    if (mode === 'most_spent') {
+      const sorted = [...cats].sort((a, b) => {
+        const mA = computeCategoryMetrics(a, monthKey);
+        const mB = computeCategoryMetrics(b, monthKey);
+        const moA = (mA.monthActual !== null && mA.monthActual !== undefined) ? mA.monthActual : 0;
+        const moB = (mB.monthActual !== null && mB.monthActual !== undefined) ? mB.monthActual : 0;
+        if (moB !== moA) return moB - moA;
+        if (mB.totalYearActual !== mA.totalYearActual) return mB.totalYearActual - mA.totalYearActual;
+        return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+      });
+      const mShort = MONTH_SHORT[MONTHS.indexOf(monthKey)] || monthKey;
+      return { flat: true, flatTitle: `Most Spent (${mShort} • High → Low)`, list: sorted, groups: null };
+    }
+    const groups = new Map();
+    for (const cat of cats) {
+      const g = (cat.group || 'General').trim() || 'General';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(cat);
+    }
+    if (mode === 'group_az') {
+      const sortedGroups = new Map();
+      const groupKeys = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+      for (const gk of groupKeys) {
+        const gList = [...groups.get(gk)].sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+        sortedGroups.set(gk, gList);
+      }
+      return { flat: false, flatTitle: '', list: cats, groups: sortedGroups };
+    }
+    return { flat: false, flatTitle: '', list: cats, groups };
+  }
+
+  function matchesCategoryFind(cat, rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return true;
+    if ((cat.name || '').toLowerCase().includes(q)) return true;
+    if ((cat.group || '').toLowerCase().includes(q)) return true;
+    const subs = getCategorySubItems(cat);
+    return subs.some((s) => (s.name || '').toLowerCase().includes(q));
+  }
+
+  function renderMainMostSpentShelf(yearObj) {
+    const listEl = $('mainMostSpentList');
+    const hintEl = $('mainMostSpentHint');
+    if (!listEl) return;
+    const cats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    const isMonth = mainMostSpentScope === 'month';
+    const mIdx = Math.max(0, MONTHS.indexOf(activeMonth));
+    const mShort = MONTH_SHORT[mIdx] || activeMonth;
+
+    if ($('btnMostSpentYear')) $('btnMostSpentYear').classList.toggle('active', !isMonth);
+    if ($('btnMostSpentMonth')) $('btnMostSpentMonth').classList.toggle('active', isMonth);
+
+    const ranked = cats.map((cat) => {
+      const met = computeCategoryMetrics(cat, isMonth ? activeMonth : '12');
+      const spent = isMonth
+        ? ((met.monthActual !== null && met.monthActual !== undefined) ? met.monthActual : 0)
+        : (met.totalYearActual || 0);
+      return { cat, spent, group: (cat.group || 'General').trim() || 'General' };
+    }).filter((x) => x.spent > 0)
+      .sort((a, b) => b.spent - a.spent || (a.cat.name || '').localeCompare(b.cat.name || '', undefined, { sensitivity: 'base' }));
+
+    const totalSpent = ranked.reduce((s, x) => s + x.spent, 0);
+    if (ranked.length === 0) {
+      if (hintEl) hintEl.textContent = isMonth ? `No ${mShort} spending yet` : `No ${activeYear} spending yet`;
+      listEl.innerHTML = `<div class="muted" style="font-size:12px; padding:4px 2px;">No category spending recorded for ${isMonth ? `${escapeHtml(MONTH_NAMES[mIdx] || activeMonth)} ${escapeHtml(activeYear)}` : escapeHtml(activeYear)} yet.</div>`;
+      return;
+    }
+
+    const top1 = ranked[0];
+    if (hintEl) {
+      hintEl.textContent = `Top (${isMonth ? mShort : activeYear}): ${top1.cat.name} (${formatCents(top1.spent)})`;
+    }
+
+    const topSlice = ranked.slice(0, 8);
+    listEl.innerHTML = topSlice.map((item, idx) => {
+      const pct = totalSpent > 0 ? Math.round((item.spent / totalSpent) * 100) : 0;
+      return `
+        <button type="button" class="most-spent-row" data-most-spent-cat-id="${escapeHtml(item.cat.id)}">
+          <div class="most-spent-left">
+            <span class="most-spent-rank num">${idx + 1}</span>
+            <span class="most-spent-name">${escapeHtml(item.cat.name)}</span>
+            <span class="most-spent-group">${escapeHtml(item.group)}</span>
+          </div>
+          <div class="most-spent-right num">
+            <span>${formatCents(item.spent)}</span>
+            <span class="most-spent-pct">(${pct}%)</span>
+          </div>
+        </button>`;
+    }).join('');
+  }
+
+  function filterHelpGuideSections() {
+    const inp = $('helpGuideFindInput');
+    const clearBtn = $('btnClearHelpFind');
+    const emptyEl = $('helpGuideFindEmpty');
+    const q = (inp ? inp.value : '').trim().toLowerCase();
+    if (clearBtn) clearBtn.style.display = q ? 'inline-flex' : 'none';
+    const cards = document.querySelectorAll('#modalHelpGuide .help-section-card');
+    let visibleCount = 0;
+    cards.forEach((card) => {
+      const match = !q || (card.textContent || '').toLowerCase().includes(q);
+      card.style.display = match ? '' : 'none';
+      if (match) visibleCount++;
+    });
+    if (emptyEl) emptyEl.style.display = (q && visibleCount === 0) ? 'block' : 'none';
+  }
+
   function renderCategoryJumpDropdown(targetId = 'catJumpDropdown') {
     const dd = $(targetId);
     if (!dd) return;
@@ -4282,33 +4423,48 @@
       return;
     }
 
-    const groups = new Map();
-    for (const c of stdCats) {
-      const g = (c.group || 'General').trim() || 'General';
-      if (!groups.has(g)) groups.set(g, []);
-      groups.get(g).push(c);
-    }
-
+    const sortedInfo = getSortedCategoriesAndGroups(stdCats, activeMonth);
     const mShort = MONTH_SHORT[MONTHS.indexOf(activeMonth)] || activeMonth;
-    let html = `<button type="button" class="cat-jump-item is-all${!selectedCategoryDetailId ? ' is-active' : ''}" data-jump-cat-id="__ALL__"><span>📋 All Categories (${stdCats.length})</span><span class="cat-jump-item-sub">Grid</span></button>`;
+    const findInputId = `${targetId}FindInput`;
 
-    for (const [gName, gCats] of groups.entries()) {
-      html += `<div class="cat-jump-group-lbl">${escapeHtml(gName)}</div>`;
-      for (const c of gCats) {
-        const met = computeCategoryMetrics(c, activeMonth);
-        const hasAct = met.monthActual !== null && met.monthActual !== undefined;
-        const moVal = hasAct ? formatCents(met.monthActual) : '$0.00';
-        let jumpSubText = `${mShort}: ${moVal}`;
-        if (!hasAct && getCategorySubItems(c).length === 0) {
-          const cDueInfo = getCategoryEffectiveDueInfo(c, activeMonth);
-          if (cDueInfo.source === 'scheduled' && cDueInfo.dueCents > 0) {
-            jumpSubText = `⚡ Due ${formatCents(cDueInfo.dueCents)}`;
-          } else if (cDueInfo.source === 'override' && cDueInfo.dueCents > 0) {
-            jumpSubText = `Due ${formatCents(cDueInfo.dueCents)}`;
-          }
+    const buildCatItemHtml = (c, showGroupTag = false) => {
+      const met = computeCategoryMetrics(c, activeMonth);
+      const hasAct = met.monthActual !== null && met.monthActual !== undefined;
+      const moVal = hasAct ? formatCents(met.monthActual) : '$0.00';
+      let jumpSubText = `${mShort}: ${moVal}`;
+      if (!hasAct && getCategorySubItems(c).length === 0) {
+        const cDueInfo = getCategoryEffectiveDueInfo(c, activeMonth);
+        if (cDueInfo.source === 'scheduled' && cDueInfo.dueCents > 0) {
+          jumpSubText = `⚡ Due ${formatCents(cDueInfo.dueCents)}`;
+        } else if (cDueInfo.source === 'override' && cDueInfo.dueCents > 0) {
+          jumpSubText = `Due ${formatCents(cDueInfo.dueCents)}`;
         }
-        const isAct = selectedCategoryDetailId === c.id ? ' is-active' : '';
-        html += `<button type="button" class="cat-jump-item${isAct}" data-jump-cat-id="${escapeHtml(c.id)}"><span>${escapeHtml(c.name)}</span><span class="cat-jump-item-sub num">${escapeHtml(jumpSubText)}</span></button>`;
+      }
+      const isAct = selectedCategoryDetailId === c.id ? ' is-active' : '';
+      const grpName = (c.group || 'General').trim() || 'General';
+      const searchText = `${c.name} ${grpName} ${getCategorySubItems(c).map((s) => s.name).join(' ')}`.toLowerCase();
+      return `<button type="button" class="cat-jump-item${isAct}" data-jump-cat-id="${escapeHtml(c.id)}" data-jump-search="${escapeHtml(searchText)}"><span>${escapeHtml(c.name)}${showGroupTag ? ` <small class="muted">(${escapeHtml(grpName)})</small>` : ''}</span><span class="cat-jump-item-sub num">${escapeHtml(jumpSubText)}</span></button>`;
+    };
+
+    let html = `
+      <div class="dropdown-find-bar">
+        <div class="find-input-wrap">
+          <input id="${escapeHtml(findInputId)}" class="find-input" data-dropdown-find="${escapeHtml(targetId)}" type="search" placeholder="🔍 Find category..." aria-label="Find category" autocomplete="off">
+        </div>
+      </div>
+      <button type="button" class="cat-jump-item is-all${!selectedCategoryDetailId ? ' is-active' : ''}" data-jump-cat-id="__ALL__"><span>📋 All Categories (${stdCats.length})</span><span class="cat-jump-item-sub">Grid</span></button>`;
+
+    if (sortedInfo.flat) {
+      html += `<div class="cat-jump-group-lbl" data-jump-group-lbl="1">${escapeHtml(sortedInfo.flatTitle)}</div>`;
+      for (const c of sortedInfo.list) {
+        html += buildCatItemHtml(c, true);
+      }
+    } else {
+      for (const [gName, gCats] of sortedInfo.groups.entries()) {
+        html += `<div class="cat-jump-group-lbl" data-jump-group-lbl="1">${escapeHtml(gName)}</div>`;
+        for (const c of gCats) {
+          html += buildCatItemHtml(c, false);
+        }
       }
     }
     dd.innerHTML = html;
@@ -4370,6 +4526,10 @@
 
     updateFiscalReviewBar();
     renderMainPageMonthSummaries(yearObj, totals);
+    renderMainMostSpentShelf(yearObj);
+    if ($('selectCategorySort')) {
+      $('selectCategorySort').value = getCategorySortMode();
+    }
 
     const allocBtn = $('btnOpenAllocatedBudget');
     if (allocBtn) {
@@ -4467,17 +4627,23 @@
       selectedCategoryDetailId = null;
     }
 
-    const groups = new Map();
-    for (const cat of cats) {
-      const g = (cat.group || 'General').trim() || 'General';
-      if (!groups.has(g)) groups.set(g, []);
-      groups.get(g).push(cat);
+    const catFindQuery = ($('catPageFindInput') ? $('catPageFindInput').value : '').trim();
+    if ($('btnClearCatPageFind')) {
+      $('btnClearCatPageFind').style.display = catFindQuery ? 'inline-flex' : 'none';
     }
+    const filteredCatsForGrid = catFindQuery ? cats.filter((c) => matchesCategoryFind(c, catFindQuery)) : cats;
+    const sortedGridInfo = getSortedCategoriesAndGroups(filteredCatsForGrid, activeMonth);
+    const gridSections = sortedGridInfo.flat
+      ? new Map([[sortedGridInfo.flatTitle, sortedGridInfo.list]])
+      : sortedGridInfo.groups;
 
     // Build compact top summary grid (shown when no single category is opened in detail)
     if (summaryGridEl) {
       let sumHtml = '';
-      for (const [groupName, groupCats] of groups.entries()) {
+      if (filteredCatsForGrid.length === 0) {
+        sumHtml = `<div class="empty-state" style="padding:18px;">No categories match "<strong>${escapeHtml(catFindQuery)}</strong>".</div>`;
+      }
+      for (const [groupName, groupCats] of gridSections.entries()) {
         const gAnnual = groupCats.reduce((s, c) => s + (c.annualBudgetCents || 0), 0);
         sumHtml += `<div class="group-heading"><span>${escapeHtml(groupName)}</span><span class="num">${formatCents(gAnnual)} / yr</span></div><div class="cat-summary-grid">`;
         for (const cat of groupCats) {
@@ -5334,8 +5500,16 @@
     const currentVal = getCurrentTargetValForRtpContext();
     const { catId: curCatId, subId: curSubId } = splitReceiptTargetVal(currentVal);
 
+    const rtpQ = ($('rtpFindInput') ? $('rtpFindInput').value : '').trim();
+    if ($('btnClearRtpFind')) $('btnClearRtpFind').style.display = rtpQ ? 'inline-flex' : 'none';
+    const filteredRtpCats = rtpQ ? stdCats.filter((c) => matchesCategoryFind(c, rtpQ)) : stdCats;
+    if (filteredRtpCats.length === 0) {
+      bodyEl.innerHTML = `<div class="muted" style="font-size:13px; padding:12px 4px;">No categories match "<strong>${escapeHtml(rtpQ)}</strong>".</div>`;
+      return;
+    }
+
     const groups = new Map();
-    for (const c of stdCats) {
+    for (const c of filteredRtpCats) {
       const g = (c.group || 'General').trim() || 'General';
       if (!groups.has(g)) groups.set(g, []);
       groups.get(g).push(c);
@@ -5390,8 +5564,17 @@
     if (backBtn) backBtn.style.display = 'inline-flex';
 
     const { catId: curCatId, subId: curSubId } = splitReceiptTargetVal(getCurrentTargetValForRtpContext());
+    const rtpQ = ($('rtpFindInput') ? $('rtpFindInput').value : '').trim().toLowerCase();
+    if ($('btnClearRtpFind')) $('btnClearRtpFind').style.display = rtpQ ? 'inline-flex' : 'none';
+    const filteredSubs = rtpQ
+      ? subs.filter((s) => (s.name || '').toLowerCase().includes(rtpQ) || (s.note || s.description || '').toLowerCase().includes(rtpQ))
+      : subs;
+    if (filteredSubs.length === 0) {
+      bodyEl.innerHTML = `<div class="muted" style="font-size:13px; padding:12px 4px;">No sub-items match "<strong>${escapeHtml(rtpQ)}</strong>".</div>`;
+      return;
+    }
 
-    bodyEl.innerHTML = subs.map((sub) => {
+    bodyEl.innerHTML = filteredSubs.map((sub) => {
       const isSelected = curCatId === cat.id && curSubId === sub.id;
       const noteText = (sub.note || sub.description || '').trim();
       return `
@@ -5409,6 +5592,8 @@
   function openReceiptTargetPicker(ctx) {
     rtpClosing = false;
     rtpContext = { ...ctx, activeCatId: null };
+    if ($('rtpFindInput')) $('rtpFindInput').value = '';
+    if ($('btnClearRtpFind')) $('btnClearRtpFind').style.display = 'none';
     setRtpTriggerExpanded(rtpContext, true);
     renderRtpCategoriesStep();
     const modal = $('modalReceiptTargetPicker');
@@ -6512,8 +6697,18 @@
       return;
     }
 
+    const resQ = ($('reserveModalFindInput') ? $('reserveModalFindInput').value : '').trim().toLowerCase();
+    if ($('btnClearReserveFind')) $('btnClearReserveFind').style.display = resQ ? 'inline-flex' : 'none';
+    const filteredReserveCats = resQ
+      ? reserveCats.filter((c) => (c.name || '').toLowerCase().includes(resQ) || (c.group || '').toLowerCase().includes(resQ))
+      : reserveCats;
+    if (filteredReserveCats.length === 0) {
+      container.innerHTML = `<div class="panel empty-state" style="padding:16px;">No reserve categories match "<strong>${escapeHtml(resQ)}</strong>".</div>`;
+      return;
+    }
+
     const groups = new Map();
-    for (const cat of reserveCats) {
+    for (const cat of filteredReserveCats) {
       const g = (cat.group || 'Reserve Bucket').trim() || 'Reserve Bucket';
       if (!groups.has(g)) groups.set(g, []);
       groups.get(g).push(cat);
@@ -7066,8 +7261,18 @@
       return;
     }
 
-    listEl.innerHTML = analysisRows
-      .map((r, idx) => {
+    const anQ = ($('analysisFindInput') ? $('analysisFindInput').value : '').trim().toLowerCase();
+    if ($('btnClearAnalysisFind')) $('btnClearAnalysisFind').style.display = anQ ? 'inline-flex' : 'none';
+    const indexedAnRows = analysisRows
+      .map((r, idx) => ({ r, idx }))
+      .filter(({ r }) => !anQ || (r.name || '').toLowerCase().includes(anQ) || (r.group || '').toLowerCase().includes(anQ));
+    if (indexedAnRows.length === 0) {
+      listEl.innerHTML = `<div class="empty-state" style="padding:16px;">No categories match "<strong>${escapeHtml(anQ)}</strong>".</div>`;
+      return;
+    }
+
+    listEl.innerHTML = indexedAnRows
+      .map(({ r, idx }) => {
         const diff = r.varianceCents;
         const pctDiff = r.priorBudgetCents > 0
           ? Math.abs(((r.priorSpentCents - r.priorBudgetCents) / r.priorBudgetCents) * 100)
@@ -7519,6 +7724,15 @@
     const activeGroupFilter = groupSel.value;
     if (activeGroupFilter !== '__ALL__') {
       rows = rows.filter((r) => r.group === activeGroupFilter);
+    }
+    const cmpQ = ($('compareFindInput') ? $('compareFindInput').value : '').trim().toLowerCase();
+    if ($('btnClearCompareFind')) $('btnClearCompareFind').style.display = cmpQ ? 'inline-flex' : 'none';
+    if (cmpQ) {
+      rows = rows.filter((r) => {
+        if ((r.name || '').toLowerCase().includes(cmpQ)) return true;
+        if ((r.group || '').toLowerCase().includes(cmpQ)) return true;
+        return (r.subComparisons || []).some((sc) => (sc.name || '').toLowerCase().includes(cmpQ));
+      });
     }
 
     const sortMode = $('compareSortSelect').value || 'default';
@@ -7981,7 +8195,12 @@
       if (subs.length > 0) {
         subJumpWrap.style.display = 'inline-block';
         if (subJumpBtn) subJumpBtn.textContent = `📂 Sub-Items (${subs.length}) ▾`;
-        subJumpDd.innerHTML = subs.map((s) => {
+        subJumpDd.innerHTML = `
+          <div class="dropdown-find-bar">
+            <div class="find-input-wrap">
+              <input id="subItemsJumpFindInput" class="find-input" data-dropdown-find="subItemsJumpDropdown" type="search" placeholder="🔍 Find sub-item..." aria-label="Find sub-item" autocomplete="off">
+            </div>
+          </div>` + subs.map((s) => {
           const sDueInfo = getSubItemEffectiveDueInfo(s, activeMonth);
           const sPaid = s.monthlyActualsCents ? s.monthlyActualsCents[activeMonth] : null;
           const sDue = sDueInfo.dueCents;
@@ -7989,7 +8208,8 @@
           if (sDueInfo.source === 'card') statusStr = `💳 ${formatCents(sDueInfo.cardUnpaidCents)}`;
           else if (sPaid !== null && sPaid !== undefined) statusStr = `✓ ${formatCents(sPaid)}`;
           else if (sDue !== null && sDue !== undefined && sDue > 0) statusStr = `Due ${formatCents(sDue)}`;
-          return `<button type="button" class="cat-jump-item" data-jump-sub-id="${escapeHtml(s.id)}" role="menuitem"><span>${escapeHtml(s.name)}</span><span class="cat-jump-item-sub num">${statusStr}</span></button>`;
+          const sSearch = `${s.name || ''} ${s.note || ''}`.toLowerCase();
+          return `<button type="button" class="cat-jump-item" data-jump-sub-id="${escapeHtml(s.id)}" data-jump-search="${escapeHtml(sSearch)}" role="menuitem"><span>${escapeHtml(s.name)}</span><span class="cat-jump-item-sub num">${statusStr}</span></button>`;
         }).join('');
       } else {
         subJumpWrap.style.display = 'none';
@@ -9428,25 +9648,62 @@
     updateAllocatedBudgetSummaryTiles();
 
     const listEl = $('allocModalCatList');
-    if (cats.length === 0) {
-      listEl.innerHTML = `<div class="empty-state">No budget categories in ${escapeHtml(activeYear)} yet. Tap <strong>+ Category</strong> on the main page to add categories.</div>`;
-      return;
-    }
+    const findQ = ($('allocModalFindInput') ? $('allocModalFindInput').value : '').trim().toLowerCase();
+    if ($('btnClearAllocFind')) $('btnClearAllocFind').style.display = findQ ? 'inline-flex' : 'none';
 
     const groups = new Map();
     for (const cat of cats) {
-      const g = (cat.group || 'General').trim() || 'General';
+      const g = (allocDraftGroupMap.has(cat.id) ? allocDraftGroupMap.get(cat.id) : (cat.group || 'General')).trim() || 'General';
       if (!groups.has(g)) groups.set(g, []);
       groups.get(g).push(cat);
     }
+    for (const cg of allocDraftCustomGroups) {
+      const clean = String(cg || '').trim();
+      if (clean && !groups.has(clean)) groups.set(clean, []);
+    }
 
+    if (groups.size === 0) {
+      listEl.innerHTML = `<div class="empty-state">No budget categories in ${escapeHtml(activeYear)} yet. Add a group above or tap <strong>+ Category</strong> on the main page.</div>`;
+      return;
+    }
+
+    const allGroupNames = Array.from(groups.keys());
     let html = '';
+    let renderedGroups = 0;
+
     for (const [groupName, groupCats] of groups.entries()) {
-      html += `<div class="group-heading" style="margin-top:6px;"><span>${escapeHtml(groupName)}</span></div>`;
-      for (const cat of groupCats) {
+      const groupMatches = !findQ || groupName.toLowerCase().includes(findQ);
+      const visibleCats = groupMatches
+        ? groupCats
+        : groupCats.filter((c) => (c.name || '').toLowerCase().includes(findQ));
+
+      if (findQ && !groupMatches && visibleCats.length === 0) continue;
+      renderedGroups++;
+
+      html += `
+        <div class="alloc-group-heading">
+          <input type="text" class="alloc-group-name-input" data-alloc-group-orig="${escapeHtml(groupName)}" value="${escapeHtml(groupName)}" aria-label="Edit group name ${escapeHtml(groupName)}" title="Tap to rename this group">
+          <span class="alloc-group-count num">(${groupCats.length})</span>
+        </div>`;
+
+      if (groupCats.length === 0) {
+        html += `
+          <div class="alloc-empty-group-note">
+            <span>No categories assigned yet — move a category here using its Group menu.</span>
+            <button type="button" class="btn btn-outline btn-sm" data-alloc-remove-group="${escapeHtml(groupName)}" title="Remove empty group">🗑 Remove</button>
+          </div>`;
+        continue;
+      }
+
+      for (const cat of visibleCats) {
         const curCents = allocDraftCentsMap.has(cat.id) ? allocDraftCentsMap.get(cat.id) : (cat.annualBudgetCents || 0);
         const moCents = Math.round(curCents / 12);
         const valStr = (curCents / 100).toFixed(2);
+        const curGrp = (allocDraftGroupMap.has(cat.id) ? allocDraftGroupMap.get(cat.id) : (cat.group || 'General')).trim() || 'General';
+        const grpOptsHtml = allGroupNames
+          .map((gn) => `<option value="${escapeHtml(gn)}"${gn === curGrp ? ' selected' : ''}>${escapeHtml(gn)}</option>`)
+          .join('');
+
         html += `
           <div class="analysis-cat-card" data-alloc-row="${cat.id}">
             <div class="analysis-cat-top">
@@ -9464,15 +9721,25 @@
                 <button type="button" class="alloc-step-btn is-plus num" data-alloc-step="5000" data-alloc-cat="${cat.id}">+$50</button>
               </div>
             </div>
-            <div class="analysis-cat-edit-row">
-              <span style="font-size:12px; font-weight:700; color:var(--text-muted);">Annual Allocation:</span>
-              <div class="analysis-amt-wrap">
-                <span class="entry-prefix">$</span>
-                <input type="text" class="num" inputmode="decimal" data-alloc-input="${cat.id}" value="${escapeHtml(valStr)}" aria-label="${escapeHtml(cat.name)} annual allocation">
+            <div class="analysis-cat-edit-row" style="flex-wrap:wrap; gap:8px;">
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span style="font-size:12px; font-weight:700; color:var(--text-muted);">Group:</span>
+                <select class="alloc-cat-group-select" data-alloc-cat-group="${cat.id}" aria-label="${escapeHtml(cat.name)} group">${grpOptsHtml}</select>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; margin-left:auto;">
+                <span style="font-size:12px; font-weight:700; color:var(--text-muted);">Annual:</span>
+                <div class="analysis-amt-wrap">
+                  <span class="entry-prefix">$</span>
+                  <input type="text" class="num" inputmode="decimal" data-alloc-input="${cat.id}" value="${escapeHtml(valStr)}" aria-label="${escapeHtml(cat.name)} annual allocation">
+                </div>
               </div>
             </div>
           </div>`;
       }
+    }
+
+    if (renderedGroups === 0) {
+      html = `<div class="empty-state" style="padding:16px;">No categories or groups match "<strong>${escapeHtml(findQ)}</strong>".</div>`;
     }
     listEl.innerHTML = html;
   }
@@ -9480,11 +9747,19 @@
   function openAllocatedBudgetModal() {
     const yearObj = ensureYearObj(activeYear);
     allocDraftCentsMap = new Map();
+    allocDraftGroupMap = new Map();
+    allocDraftCustomGroups = Array.isArray(yearObj.customGroups)
+      ? Array.from(new Set(yearObj.customGroups.map((g) => String(g || '').trim()).filter(Boolean)))
+      : [];
     for (const cat of (yearObj.categories || [])) {
       if (!isLoanCategory(cat)) {
         allocDraftCentsMap.set(cat.id, cat.annualBudgetCents || 0);
+        allocDraftGroupMap.set(cat.id, (cat.group || 'General').trim() || 'General');
       }
     }
+    if ($('allocModalFindInput')) $('allocModalFindInput').value = '';
+    if ($('btnClearAllocFind')) $('btnClearAllocFind').style.display = 'none';
+    if ($('allocAddGroupInput')) $('allocAddGroupInput').value = '';
     renderAllocatedBudgetModal();
     $('modalAllocatedBudget').classList.add('open');
   }
@@ -9631,6 +9906,268 @@
         closePassphraseModal();
         triggerLocalDownload(p.blob, p.fileName);
         showToast(p.fallbackToast || `${p.fileName} downloaded`);
+      });
+    }
+
+    // ---- v94: Sort, Live Find across 10 lists/menus, Inline Group Management & Most Spent ----
+    if ($('selectCategorySort')) {
+      $('selectCategorySort').addEventListener('change', async (e) => {
+        state.categorySortMode = e.target.value || 'group_default';
+        await persistState();
+        renderBudgetView();
+        renderCategoryJumpDropdown();
+      });
+    }
+
+    // 1. All Categories Page Find + Enter jump
+    if ($('catPageFindInput')) {
+      $('catPageFindInput').addEventListener('input', () => {
+        renderBudgetView();
+      });
+      $('catPageFindInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const firstCard = document.querySelector('#categorySummaryGrid [data-open-cat-detail]');
+          if (firstCard) {
+            e.preventDefault();
+            firstCard.click();
+          }
+        }
+      });
+    }
+    if ($('btnClearCatPageFind')) {
+      $('btnClearCatPageFind').addEventListener('click', () => {
+        if ($('catPageFindInput')) $('catPageFindInput').value = '';
+        renderBudgetView();
+      });
+    }
+
+    // 2 & 3. Pinned Dropdown Find for Categories Jump Menu & Sub-Items Jump Menu
+    document.addEventListener('input', (e) => {
+      const inp = e.target.closest('[data-dropdown-find]');
+      if (!inp) return;
+      const ddId = inp.dataset.dropdownFind;
+      const dd = $(ddId);
+      if (!dd) return;
+      const q = (inp.value || '').trim().toLowerCase();
+      const items = dd.querySelectorAll('.cat-jump-item:not(.is-all)');
+      items.forEach((btn) => {
+        const hay = btn.dataset.jumpSearch || (btn.textContent || '').toLowerCase();
+        btn.style.display = (!q || hay.includes(q)) ? '' : 'none';
+      });
+      // Hide empty group headers
+      const children = Array.from(dd.children);
+      let currentLbl = null;
+      let groupHasVisible = false;
+      for (const el of children) {
+        if (el.hasAttribute('data-jump-group-lbl')) {
+          if (currentLbl) currentLbl.style.display = groupHasVisible ? '' : 'none';
+          currentLbl = el;
+          groupHasVisible = false;
+        } else if (el.classList.contains('cat-jump-item') && !el.classList.contains('is-all')) {
+          if (el.style.display !== 'none') groupHasVisible = true;
+        }
+      }
+      if (currentLbl) currentLbl.style.display = groupHasVisible ? '' : 'none';
+    });
+
+    document.addEventListener('keydown', (e) => {
+      const inp = e.target.closest('[data-dropdown-find]');
+      if (!inp || e.key !== 'Enter') return;
+      const dd = $(inp.dataset.dropdownFind);
+      if (!dd) return;
+      const firstVisible = Array.from(dd.querySelectorAll('.cat-jump-item:not(.is-all)')).find((b) => b.style.display !== 'none');
+      if (firstVisible) {
+        e.preventDefault();
+        firstVisible.click();
+      }
+    });
+
+    // 4. Allocated Budget: Find, + Add Group, Inline Group Rename, Remove Empty Group, Category Group Dropdown
+    if ($('allocModalFindInput')) {
+      $('allocModalFindInput').addEventListener('input', () => renderAllocatedBudgetModal());
+    }
+    if ($('btnClearAllocFind')) {
+      $('btnClearAllocFind').addEventListener('click', () => {
+        if ($('allocModalFindInput')) $('allocModalFindInput').value = '';
+        renderAllocatedBudgetModal();
+      });
+    }
+    const handleAddAllocGroup = () => {
+      const inp = $('allocAddGroupInput');
+      const name = (inp ? inp.value : '').trim();
+      if (!name) {
+        showToast('Enter a group name first.');
+        return;
+      }
+      const lower = name.toLowerCase();
+      const existsInCustom = allocDraftCustomGroups.some((g) => g.toLowerCase() === lower);
+      const existsInCats = Array.from(allocDraftGroupMap.values()).some((g) => g.toLowerCase() === lower);
+      if (existsInCustom || existsInCats) {
+        showToast(`Group "${name}" already exists.`);
+        return;
+      }
+      allocDraftCustomGroups.push(name);
+      if (inp) inp.value = '';
+      renderAllocatedBudgetModal();
+      showToast(`Added group "${name}"`);
+    };
+    if ($('btnAllocAddGroup')) $('btnAllocAddGroup').addEventListener('click', handleAddAllocGroup);
+    if ($('allocAddGroupInput')) {
+      $('allocAddGroupInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleAddAllocGroup();
+        }
+      });
+    }
+    if ($('allocModalCatList')) {
+      $('allocModalCatList').addEventListener('change', (e) => {
+        const grpInp = e.target.closest('[data-alloc-group-orig]');
+        if (grpInp) {
+          const oldName = grpInp.dataset.allocGroupOrig;
+          const newName = (grpInp.value || '').trim();
+          if (!newName) {
+            grpInp.value = oldName;
+            showToast('Group name cannot be empty.');
+            return;
+          }
+          if (newName === oldName) return;
+          for (const [cid, gval] of allocDraftGroupMap.entries()) {
+            if (gval === oldName) allocDraftGroupMap.set(cid, newName);
+          }
+          allocDraftCustomGroups = allocDraftCustomGroups.map((g) => (g === oldName ? newName : g));
+          allocDraftCustomGroups = Array.from(new Set(allocDraftCustomGroups));
+          renderAllocatedBudgetModal();
+          showToast(`Renamed "${oldName}" → "${newName}"`);
+          return;
+        }
+        const catGrpSel = e.target.closest('[data-alloc-cat-group]');
+        if (catGrpSel) {
+          const cid = catGrpSel.dataset.allocCatGroup;
+          const nextGrp = (catGrpSel.value || '').trim() || 'General';
+          allocDraftGroupMap.set(cid, nextGrp);
+          renderAllocatedBudgetModal();
+        }
+      });
+      $('allocModalCatList').addEventListener('click', (e) => {
+        const rmBtn = e.target.closest('[data-alloc-remove-group]');
+        if (rmBtn) {
+          const gName = rmBtn.dataset.allocRemoveGroup;
+          allocDraftCustomGroups = allocDraftCustomGroups.filter((g) => g !== gName);
+          renderAllocatedBudgetModal();
+          showToast(`Removed empty group "${gName}"`);
+        }
+      });
+    }
+
+    // 5. Receipt Target Picker Find + Enter jump
+    if ($('rtpFindInput')) {
+      $('rtpFindInput').addEventListener('input', () => {
+        if (rtpContext && rtpContext.activeCatId) {
+          renderRtpSubItemsStep(rtpContext.activeCatId);
+        } else {
+          renderRtpCategoriesStep();
+        }
+      });
+      $('rtpFindInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const firstChoice = document.querySelector('#rtpBody button, #rtpBody label');
+          if (firstChoice) {
+            e.preventDefault();
+            firstChoice.click();
+          }
+        }
+      });
+    }
+    if ($('btnClearRtpFind')) {
+      $('btnClearRtpFind').addEventListener('click', () => {
+        if ($('rtpFindInput')) $('rtpFindInput').value = '';
+        if (rtpContext && rtpContext.activeCatId) {
+          renderRtpSubItemsStep(rtpContext.activeCatId);
+        } else {
+          renderRtpCategoriesStep();
+        }
+      });
+    }
+
+    // 6. Credit Card Summary Find
+    if ($('ccSummaryFindInput')) {
+      $('ccSummaryFindInput').addEventListener('input', () => renderCreditCardSummaryModal());
+    }
+    if ($('btnClearCcFind')) {
+      $('btnClearCcFind').addEventListener('click', () => {
+        if ($('ccSummaryFindInput')) $('ccSummaryFindInput').value = '';
+        renderCreditCardSummaryModal();
+      });
+    }
+
+    // 7. Prior-Year Analysis Find
+    if ($('analysisFindInput')) {
+      $('analysisFindInput').addEventListener('input', () => renderYearAnalysisModal());
+    }
+    if ($('btnClearAnalysisFind')) {
+      $('btnClearAnalysisFind').addEventListener('click', () => {
+        if ($('analysisFindInput')) $('analysisFindInput').value = '';
+        renderYearAnalysisModal();
+      });
+    }
+
+    // 8. Year-vs-Year Comparison Find
+    if ($('compareFindInput')) {
+      $('compareFindInput').addEventListener('input', () => renderYearCompareModal());
+    }
+    if ($('btnClearCompareFind')) {
+      $('btnClearCompareFind').addEventListener('click', () => {
+        if ($('compareFindInput')) $('compareFindInput').value = '';
+        renderYearCompareModal();
+      });
+    }
+
+    // 9. Prior-Year Reserve Categories Find
+    if ($('reserveModalFindInput')) {
+      $('reserveModalFindInput').addEventListener('input', () => renderReserveBucketView());
+    }
+    if ($('btnClearReserveFind')) {
+      $('btnClearReserveFind').addEventListener('click', () => {
+        if ($('reserveModalFindInput')) $('reserveModalFindInput').value = '';
+        renderReserveBucketView();
+      });
+    }
+
+    // 10. User's Guide Find
+    if ($('helpGuideFindInput')) {
+      $('helpGuideFindInput').addEventListener('input', filterHelpGuideSections);
+    }
+    if ($('btnClearHelpFind')) {
+      $('btnClearHelpFind').addEventListener('click', () => {
+        if ($('helpGuideFindInput')) $('helpGuideFindInput').value = '';
+        filterHelpGuideSections();
+      });
+    }
+
+    // Most Spent Shelf (Main Budget Page) Scope Toggle & Tap-to-Jump
+    if ($('btnMostSpentYear')) {
+      $('btnMostSpentYear').addEventListener('click', () => {
+        mainMostSpentScope = 'year';
+        renderMainMostSpentShelf(ensureYearObj(activeYear));
+      });
+    }
+    if ($('btnMostSpentMonth')) {
+      $('btnMostSpentMonth').addEventListener('click', () => {
+        mainMostSpentScope = 'month';
+        renderMainMostSpentShelf(ensureYearObj(activeYear));
+      });
+    }
+    if ($('mainMostSpentList')) {
+      $('mainMostSpentList').addEventListener('click', (e) => {
+        const row = e.target.closest('[data-most-spent-cat-id]');
+        if (!row) return;
+        selectedCategoryDetailId = row.dataset.mostSpentCatId;
+        activeInlinePill = null;
+        openReceiptsMenuCatId = null;
+        switchView('view-categories');
+        renderBudgetView();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       });
     }
 
@@ -14216,14 +14753,20 @@
     $('btnSaveAllocatedBudget').addEventListener('click', async () => {
       const yearObj = ensureYearObj(activeYear);
       for (const cat of (yearObj.categories || [])) {
-        if (!isLoanCategory(cat) && allocDraftCentsMap.has(cat.id)) {
-          cat.annualBudgetCents = allocDraftCentsMap.get(cat.id);
+        if (!isLoanCategory(cat)) {
+          if (allocDraftCentsMap.has(cat.id)) {
+            cat.annualBudgetCents = allocDraftCentsMap.get(cat.id);
+          }
+          if (allocDraftGroupMap.has(cat.id)) {
+            cat.group = allocDraftGroupMap.get(cat.id);
+          }
         }
       }
+      yearObj.customGroups = Array.from(new Set(allocDraftCustomGroups.map((g) => String(g || '').trim()).filter(Boolean)));
       $('modalAllocatedBudget').classList.remove('open');
       await persistState();
       renderAll();
-      showToast(`Saved ${activeYear} category allocations`);
+      showToast(`Saved ${activeYear} allocations & groups`);
     });
 
     // ---- Vault: Encrypted-Only .vault.json Export & Import ----

@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="93">
+<html lang="en" data-app-version="94">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="93">
+  <meta id="appBuildId" name="app-build-id" content="94">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=93">
+  <link rel="stylesheet" href="./styles.css?v=94">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v93 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v94 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -98,7 +98,7 @@
       <div class="brand">
         <img class="brand-icon" src="./icon.svg" alt="Budget Master">
         <div>
-          <h1>Budget Master <span id="headerAppVersion" class="header-ver-tag">v93</span></h1>
+          <h1>Budget Master <span id="headerAppVersion" class="header-ver-tag">v94</span></h1>
           <span id="vaultStatusBadge" class="brand-sub">AES-256-GCM Encrypted • Offline</span>
         </div>
       </div>
@@ -186,6 +186,24 @@
           <div id="mainMonthOverChips" class="main-month-over-chips"></div>
         </div>
 
+        <!-- Most Spent Summary Shelf (Collapsible, Full Year / Active Month toggle) -->
+        <details id="mainMostSpentShelf" class="tile-summary-shelf main-most-spent-shelf">
+          <summary class="tile-summary-toggle">
+            <span class="tile-summary-label"><span class="tile-summary-caret">▸</span> 🔥 Most Spent</span>
+            <span id="mainMostSpentHint" class="tile-summary-hint num">Tap to view top categories</span>
+          </summary>
+          <div class="tile-summary-body">
+            <div class="most-spent-toolbar">
+              <span class="muted" style="font-size:11.5px;">Tap any category to open it</span>
+              <div class="most-spent-scope-switch" role="group" aria-label="Most spent scope">
+                <button id="btnMostSpentYear" type="button" class="most-spent-scope-btn active" data-most-spent-scope="year">Full Year</button>
+                <button id="btnMostSpentMonth" type="button" class="most-spent-scope-btn" data-most-spent-scope="month">Active Month</button>
+              </div>
+            </div>
+            <div id="mainMostSpentList" class="most-spent-list"></div>
+          </div>
+        </details>
+
         <!-- All 12 Months Summary Strip (Tap any month to select & inspect over-budget categories) -->
         <div id="yearMonthsGrid12" class="year-months-grid-12"></div>
 
@@ -238,6 +256,19 @@
           <div class="select-wrap">
             <label for="selectMonthCategoriesPage">Active Month</label>
             <select id="selectMonthCategoriesPage"></select>
+          </div>
+          <div class="select-wrap">
+            <label for="selectCategorySort">Sort</label>
+            <select id="selectCategorySort" aria-label="Sort categories">
+              <option value="group_default">By Group (Default)</option>
+              <option value="group_az">By Group (A–Z)</option>
+              <option value="alpha_az">Alphabetical (A–Z)</option>
+              <option value="most_spent">Most Spent (High → Low)</option>
+            </select>
+          </div>
+          <div class="find-input-wrap cat-page-find-wrap">
+            <input id="catPageFindInput" class="find-input" type="search" placeholder="🔍 Find category, group, or sub-item..." aria-label="Find category" autocomplete="off">
+            <button id="btnClearCatPageFind" class="find-clear-btn" type="button" aria-label="Clear search" style="display:none;">✕</button>
           </div>
           <div id="categoriesPageCountBadge" class="muted num" style="font-size:12px; padding-bottom:8px;">0 categories</div>
         </div>
@@ -725,8 +756,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v93</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">93</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v94</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">94</code> • Offline-First PWA</span>
         </div>
         <div class="sav-balance-edit-row" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
           <div class="form-field" style="margin-bottom:0; flex:1;">
@@ -1722,6 +1753,10 @@
       </div>
 
       <!-- Per-Category Full-Year Breakdown & New-Year Budget Inputs -->
+      <div class="find-input-wrap" style="margin-bottom:10px;">
+        <input id="analysisFindInput" class="find-input" type="search" placeholder="🔍 Find category or group..." aria-label="Find in prior-year analysis" autocomplete="off">
+        <button id="btnClearAnalysisFind" class="find-clear-btn" type="button" aria-label="Clear search" style="display:none;">✕</button>
+      </div>
       <div id="analysisCatList" class="analysis-cat-list"></div>
 
       <div class="btn-row">
@@ -1769,6 +1804,10 @@
             <option value="dec_desc">Sort: Largest $ Decrease</option>
             <option value="spend_desc">Sort: Highest Year B Spend</option>
           </select>
+        </div>
+        <div class="find-input-wrap" style="margin-top:8px;">
+          <input id="compareFindInput" class="find-input" type="search" placeholder="🔍 Find category, group, or sub-item..." aria-label="Find in year comparison" autocomplete="off">
+          <button id="btnClearCompareFind" class="find-clear-btn" type="button" aria-label="Clear search" style="display:none;">✕</button>
         </div>
       </div>
 
@@ -1830,6 +1869,17 @@
           <span class="k">Unallocated / Diff</span>
           <span id="allocRemainingVal" class="v num">$0.00</span>
           <span id="allocRemainingSub" class="sub num">Buffer</span>
+        </div>
+      </div>
+
+      <div class="alloc-tools-bar">
+        <div class="find-input-wrap" style="flex:1; min-width:170px;">
+          <input id="allocModalFindInput" class="find-input" type="search" placeholder="🔍 Find category or group..." aria-label="Find in Allocated Budget" autocomplete="off">
+          <button id="btnClearAllocFind" class="find-clear-btn" type="button" aria-label="Clear search" style="display:none;">✕</button>
+        </div>
+        <div class="alloc-add-group-wrap">
+          <input id="allocAddGroupInput" class="find-input" type="text" placeholder="New group name..." aria-label="New group name" autocomplete="off">
+          <button id="btnAllocAddGroup" class="btn btn-outline btn-sm" type="button">+ Add Group</button>
         </div>
       </div>
 
@@ -1939,6 +1989,11 @@
         <a href="#help-sec-import-sync" class="preset-chip" style="text-decoration:none;">7. Excel &amp; Device Sync</a>
       </div>
 
+      <div class="find-input-wrap" style="margin:8px 0 10px;">
+        <input id="helpGuideFindInput" class="find-input" type="search" placeholder="🔍 Find topic in User's Guide (e.g. HSA, rollover, backup)..." aria-label="Find in User's Guide" autocomplete="off">
+        <button id="btnClearHelpFind" class="find-clear-btn" type="button" aria-label="Clear search" style="display:none;">✕</button>
+      </div>
+      <div id="helpGuideFindEmpty" class="empty-state" style="display:none; padding:14px;">No matching User's Guide sections found.</div>
       <div class="help-guide-body">
         <div id="help-sec-start" class="help-section-card">
           <h4>1. Encrypted Vault, Master Password &amp; Fingerprint / Face ID</h4>
@@ -2236,6 +2291,10 @@
         <button id="btnCloseRtpTop" class="btn btn-outline btn-sm" type="button" aria-label="Close picker">✕</button>
       </div>
 
+      <div class="find-input-wrap" style="margin-bottom:8px;">
+        <input id="rtpFindInput" class="find-input" type="search" placeholder="🔍 Find category or sub-item..." aria-label="Find receipt category" autocomplete="off">
+        <button id="btnClearRtpFind" class="find-clear-btn" type="button" aria-label="Clear search" style="display:none;">✕</button>
+      </div>
       <div id="rtpBody" class="rtp-body"></div>
 
       <div class="btn-row" style="margin-top:12px;">
@@ -2279,6 +2338,10 @@
         <button type="button" id="btnCcFilterUnpaid" class="preset-chip" data-cc-sum-filter="unpaid">Unpaid Only</button>
       </div>
 
+      <div class="find-input-wrap" style="margin-bottom:10px;">
+        <input id="ccSummaryFindInput" class="find-input" type="search" placeholder="🔍 Find store, category, sub-item, or card..." aria-label="Find credit card charge" autocomplete="off">
+        <button id="btnClearCcFind" class="find-clear-btn" type="button" aria-label="Clear search" style="display:none;">✕</button>
+      </div>
       <div id="ccSummaryCardsList" class="cc-summary-cards-list"></div>
 
       <div class="btn-row" style="margin-top:12px;">
@@ -2300,6 +2363,10 @@
       </div>
 
       <div id="resModalAlertBox" class="reserve-empty-alert" style="display:none; margin-top:0; margin-bottom:10px;"></div>
+      <div class="find-input-wrap" style="margin-bottom:10px;">
+        <input id="reserveModalFindInput" class="find-input" type="search" placeholder="🔍 Find reserve category or group..." aria-label="Find reserve category" autocomplete="off">
+        <button id="btnClearReserveFind" class="find-clear-btn" type="button" aria-label="Clear search" style="display:none;">✕</button>
+      </div>
       <div id="reserveBucketListContainer"></div>
 
       <div class="btn-row" style="margin-top:12px;">
@@ -2311,9 +2378,9 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=93"></script>
-  <script src="./xlsx-engine.js?v=93"></script>
-  <script src="./app.js?v=93"></script>
+  <script src="./crypto-storage.js?v=94"></script>
+  <script src="./xlsx-engine.js?v=94"></script>
+  <script src="./app.js?v=94"></script>
   <!-- Floating Bottom-Right Stacked Scroll Jump Buttons (Top & Bottom) -->
   <div id="floatingScrollJump" class="floating-scroll-jump" aria-label="Quick scroll controls" style="display:none;">
     <button id="btnJumpScrollTop" class="scroll-jump-btn" type="button" title="Jump to top" aria-label="Jump to top">↑</button>
