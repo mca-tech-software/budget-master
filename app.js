@@ -1,5 +1,5 @@
 /**
- * Budget Master v91 — Main Application Controller
+ * Budget Master v92 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '91';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '92';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -104,6 +104,31 @@
     if (neg) return `-${formatted}`;
     if (showPlus && cents > 0) return `+${formatted}`;
     return formatted;
+  }
+
+  function formatWholeDollars(cents, showPlus = false) {
+    if (cents === null || cents === undefined || Number.isNaN(cents)) return '—';
+    const roundedDollars = Math.round(cents / 100);
+    if (roundedDollars === 0) return '$0';
+    const neg = roundedDollars < 0;
+    const abs = Math.abs(roundedDollars);
+    const formatted = abs.toLocaleString('en-US', {
+      style: 'currency',
+      currency: state?.currency || 'USD',
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0
+    });
+    if (neg) return `-${formatted}`;
+    if (showPlus && roundedDollars > 0) return `+${formatted}`;
+    return formatted;
+  }
+
+  function getOverviewAlertThresholdCents() {
+    const v = state && state.overviewAlertThresholdCents;
+    if (typeof v === 'number' && !Number.isNaN(v) && v >= 0) {
+      return Math.round(v);
+    }
+    return 10000; // Default $100.00
   }
 
   function formatCompact(cents) {
@@ -3488,6 +3513,11 @@
     if (verEl) verEl.textContent = `v${APP_VERSION}`;
     const hdrVerEl = $('headerAppVersion');
     if (hdrVerEl) hdrVerEl.textContent = `v${APP_VERSION}`;
+    const thrInp = $('settingsOverviewThresholdInput');
+    if (thrInp && document.activeElement !== thrInp) {
+      const thrCents = getOverviewAlertThresholdCents();
+      thrInp.value = (thrCents % 100 === 0) ? String(thrCents / 100) : (thrCents / 100).toFixed(2);
+    }
     const bidEl = $('appBuildIdDisplay');
     if (bidEl) bidEl.textContent = APP_VERSION;
     $('btnEnableBio').style.display = bioEnrolled ? 'none' : 'inline-flex';
@@ -3655,12 +3685,12 @@
     if (prevObj && Array.isArray(prevObj.categories) && prevObj.categories.length > 0) {
       const prevTotals = getYearBudgetTotals(prevObj, '12');
       const diff = prevTotals.remainingBudgetCents;
-      if (diff > 0) {
-        hintEl.innerHTML = `<strong>${escapeHtml(prevYr)} Full Year:</strong> <span class="text-good num">Under budget by ${formatCents(diff)}</span>`;
-      } else if (diff < 0) {
-        hintEl.innerHTML = `<strong>${escapeHtml(prevYr)} Full Year:</strong> <span class="text-bad num">Over budget by ${formatCents(Math.abs(diff))}</span>`;
+      if (Math.round(diff / 100) > 0) {
+        hintEl.innerHTML = `<strong>${escapeHtml(prevYr)} Full Year:</strong> <span class="text-good num">Under budget by ${formatWholeDollars(diff)}</span>`;
+      } else if (Math.round(diff / 100) < 0) {
+        hintEl.innerHTML = `<strong>${escapeHtml(prevYr)} Full Year:</strong> <span class="text-bad num">Over budget by ${formatWholeDollars(Math.abs(diff))}</span>`;
       } else {
-        hintEl.innerHTML = `<strong>${escapeHtml(prevYr)} Full Year:</strong> On budget (${formatCents(prevTotals.effectiveAnnualBudgetCents)})`;
+        hintEl.innerHTML = `<strong>${escapeHtml(prevYr)} Full Year:</strong> On budget (${formatWholeDollars(prevTotals.effectiveAnnualBudgetCents)})`;
       }
       btnEl.textContent = `📊 Analyze ${prevYr} & Adjust ${activeYear}`;
       btnEl.dataset.sourceYear = prevYr;
@@ -3899,12 +3929,13 @@
     // 1A. Full-Year All-Categories Overview on Main Budget Tab (v91: no active-month highlight; shows all full-year issues)
     const fullYearTotals = getYearBudgetTotals(yearObj, '12');
     const nonLoanCats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    const overviewThresholdCents = getOverviewAlertThresholdCents();
     const fullYearIssues = [];
     let totalIssueOverCents = 0;
 
     for (const cat of nonLoanCats) {
       const met12 = computeCategoryMetrics(cat, '12');
-      if (met12.isAnnualOver && met12.uncoveredCents > 0) {
+      if (met12.isAnnualOver && met12.uncoveredCents > overviewThresholdCents) {
         totalIssueOverCents += met12.uncoveredCents;
         fullYearIssues.push({
           kind: met12.usePriorReserve ? 'reserve-over' : 'cat-over',
@@ -3980,7 +4011,7 @@
     const hardIssueCount = fullYearIssues.filter((x) => x.isHard).length;
     const isFullYearOverallOver = fullYearTotals.remainingBudgetCents < 0;
     const statusBox = $('mainMonthStatusBox');
-    statusBox.className = `main-month-status-box ${(isFullYearOverallOver || hardIssueCount > 0) ? 'is-over' : fullYearIssues.length > 0 ? 'is-warn' : 'is-on-track'}`;
+    statusBox.className = `main-month-status-box ${isFullYearOverallOver ? 'is-over' : 'is-on-track'}`;
 
     let fyIcon = '✓';
     let fyPillCls = 'v-good';
@@ -3990,13 +4021,13 @@
       fyPillCls = 'v-bad';
       fyBadgeText = `${fullYearIssues.length > 0 ? `${fullYearIssues.length} ${fullYearIssues.length === 1 ? 'Issue' : 'Issues'} • ` : ''}${formatCents(Math.abs(fullYearTotals.remainingBudgetCents))} Over Yr`;
     } else if (hardIssueCount > 0) {
-      fyIcon = '⚠️';
-      fyPillCls = 'v-bad';
-      fyBadgeText = `${fullYearIssues.length} ${fullYearIssues.length === 1 ? 'Issue' : 'Issues'} • ${formatCents(totalIssueOverCents)} Over`;
+      fyIcon = '📊';
+      fyPillCls = 'v-warn';
+      fyBadgeText = `Yr OK • ${fullYearIssues.length} ${fullYearIssues.length === 1 ? 'Note' : 'Notes'}`;
     } else if (fullYearIssues.length > 0) {
       fyIcon = '📊';
       fyPillCls = 'v-warn';
-      fyBadgeText = `${fullYearIssues.length} Overdue ${fullYearIssues.length === 1 ? 'Item' : 'Items'}`;
+      fyBadgeText = `Yr OK • ${fullYearIssues.length} Overdue`;
     }
 
     $('mainMonthStatusTitle').innerHTML =
@@ -4029,7 +4060,7 @@
         : `▼ More Details (${fullYearIssues.length})`;
       if (showMainMonthDetails) {
         const fyChipsHtml = fullYearIssues
-          .map((iss) => `<button type="button" class="over-cat-chip ${iss.isHard ? '' : 'is-warn'} num" data-year-issue-cat-id="${escapeHtml(iss.cat.id)}" data-year-issue-month="${escapeHtml(iss.monthKey)}">${escapeHtml(iss.label)}</button>`)
+          .map((iss) => `<button type="button" class="over-cat-chip ${(isFullYearOverallOver && iss.isHard) ? '' : 'is-warn'} num" data-year-issue-cat-id="${escapeHtml(iss.cat.id)}" data-year-issue-month="${escapeHtml(iss.monthKey)}">${escapeHtml(iss.label)}</button>`)
           .join('');
         chipsEl.innerHTML = fyRolledSummaryLine + fyChipsHtml;
       } else {
@@ -6868,9 +6899,10 @@
       const baseCents = existingTarget
         ? (existingTarget.annualBudgetCents || 0)
         : priorBudgetCents;
-      const proposedCents = existingTarget
+      const rawProposedCents = existingTarget
         ? baseCents
         : baseCents + (includeRollover ? rolloverCarryCents : 0);
+      const proposedCents = Math.round(rawProposedCents / 100) * 100;
 
       return {
         sourceCat: cat,
@@ -6912,7 +6944,7 @@
       } else if (preset === 'pct') {
         baseCents = Math.round(row.priorBudgetCents * mult);
       }
-      row.proposedCents = baseCents + (includeRollover ? row.rolloverCarryCents : 0);
+      row.proposedCents = Math.round((baseCents + (includeRollover ? row.rolloverCarryCents : 0)) / 100) * 100;
     }
 
     renderYearAnalysisModal();
@@ -6941,36 +6973,37 @@
 
     $('yearAnalysisTitle').textContent = `📊 ${srcYr} Full-Year Analysis & ${targetYr} Adjustments`;
     $('anPrevBudgetLabel').textContent = srcTotals.hasIncomeBudget ? `${srcYr} Income Budget` : `${srcYr} Budget`;
-    $('anPrevBudget').textContent = formatCents(totalPrevBudget);
+    $('anPrevBudget').textContent = formatWholeDollars(totalPrevBudget);
     $('anMonthsEntered').textContent = `${maxMonthsEntered} of 12 mos entered`;
 
     $('anPrevSpentLabel').textContent = `${srcYr} Full-Year Spent`;
-    $('anPrevSpent').textContent = formatCents(totalPrevSpent);
+    $('anPrevSpent').textContent = formatWholeDollars(totalPrevSpent);
     $('anPrevPctUsed').textContent = `${pctUsed.toFixed(1)}% of budget used`;
 
     const varEl = $('anPrevVariance');
     const statusEl = $('anPrevStatus');
-    if (variance > 0) {
-      varEl.textContent = formatCents(variance);
+    const roundedVar = Math.round(variance / 100);
+    if (roundedVar > 0) {
+      varEl.textContent = formatWholeDollars(variance);
       varEl.className = 'v num text-good';
       statusEl.textContent = 'Under budget for year';
       statusEl.className = 'sub text-good';
-    } else if (variance < 0) {
-      varEl.textContent = formatCents(Math.abs(variance));
+    } else if (roundedVar < 0) {
+      varEl.textContent = formatWholeDollars(Math.abs(variance));
       varEl.className = 'v num text-bad';
       statusEl.textContent = 'Over budget for year';
       statusEl.className = 'sub text-bad';
     } else {
-      varEl.textContent = '$0.00';
+      varEl.textContent = '$0';
       varEl.className = 'v num';
-      statusEl.textContent = 'Exact on budget';
+      statusEl.textContent = 'On budget';
       statusEl.className = 'sub';
     }
 
     $('anNewTotalLabel').textContent = `${targetYr} Category Total`;
-    $('anNewTotal').textContent = formatCents(totalNewBudget);
+    $('anNewTotal').textContent = formatWholeDollars(totalNewBudget);
     const deltaEl = $('anNewDelta');
-    deltaEl.textContent = `${formatCents(newDelta, true)} vs ${srcYr}`;
+    deltaEl.textContent = `${formatWholeDollars(newDelta, true)} vs ${srcYr}`;
     deltaEl.className = `sub num ${newDelta > 0 ? 'text-warn' : newDelta < 0 ? 'text-good' : ''}`;
 
     const surplusHintEl = $('analysisSurplusAvailHint');
@@ -6983,7 +7016,7 @@
           releasedPreviewCents += Math.max(0, mPrev.remainingReserveCents || 0);
         }
       }
-      surplusHintEl.textContent = `Regular surplus: ${formatCents(availSurplus)} • Released reserve unspent: ${formatCents(releasedPreviewCents)} (both go to ${targetYr} Investment / Extra Expenses)`;
+      surplusHintEl.textContent = `Regular surplus: ${formatWholeDollars(availSurplus)} • Released reserve unspent: ${formatWholeDollars(releasedPreviewCents)} (both go to ${targetYr} Investment / Extra Expenses)`;
     }
 
     const targetExists = Boolean(state.years && state.years[targetYr] && state.years[targetYr].categories.length > 0);
@@ -7012,23 +7045,24 @@
           ? Math.abs(((r.priorSpentCents - r.priorBudgetCents) / r.priorBudgetCents) * 100)
           : 0;
 
-        let badgeHtml = `<span class="v-pill v-neutral num">On budget ($0.00)</span>`;
-        if (diff < 0) {
-          badgeHtml = `<span class="v-pill v-bad num">Over by ${formatCents(Math.abs(diff))} (+${pctDiff.toFixed(0)}%)</span>`;
-        } else if (diff > 0) {
-          badgeHtml = `<span class="v-pill v-good num">Under by ${formatCents(diff)} (-${pctDiff.toFixed(0)}%)</span>`;
+        const roundedDiff = Math.round(diff / 100);
+        let badgeHtml = `<span class="v-pill v-neutral num">On budget ($0)</span>`;
+        if (roundedDiff < 0) {
+          badgeHtml = `<span class="v-pill v-bad num">Over by ${formatWholeDollars(Math.abs(diff))} (+${pctDiff.toFixed(0)}%)</span>`;
+        } else if (roundedDiff > 0) {
+          badgeHtml = `<span class="v-pill v-good num">Under by ${formatWholeDollars(diff)} (-${pctDiff.toFixed(0)}%)</span>`;
         }
 
         const rolloverNote = (includeRollover && r.rolloverCarryCents > 0)
-          ? ` • Includes +${formatCents(r.rolloverCarryCents)} rollover`
+          ? ` • Includes +${formatWholeDollars(r.rolloverCarryCents)} rollover`
           : '';
         const savCoverBadge = r.savingsCoverCents > 0
-          ? ` <span class="badge-savings-cover num">🏦 ${formatCents(r.savingsCoverCents)} covered from Savings</span>`
+          ? ` <span class="badge-savings-cover num">🏦 ${formatWholeDollars(r.savingsCoverCents)} covered from Savings</span>`
           : '';
         const reserveShortfallNote = (r.usePriorReserve && r.originalReserveShortfallCents > 0)
-          ? ` • Reserve exceeded by ${formatCents(r.originalReserveShortfallCents)}`
+          ? ` • Reserve exceeded by ${formatWholeDollars(r.originalReserveShortfallCents)}`
           : '';
-        const inputVal = (r.proposedCents / 100).toFixed(2);
+        const inputVal = String(Math.round(r.proposedCents / 100));
 
         return `
           <div class="analysis-cat-card">
@@ -7042,7 +7076,7 @@
                   ${savCoverBadge}
                 </div>
                 <div class="analysis-cat-stats num">
-                  ${r.usePriorReserve ? `${escapeHtml(srcYr)} Starting Reserve: ${formatCents(r.priorReserveCents)}` : `${escapeHtml(srcYr)} Orig. Budget: ${formatCents(r.priorBudgetCents)}`} • Full-Year Spent: ${formatCents(r.priorSpentCents)}${reserveShortfallNote}${rolloverNote}
+                  ${r.usePriorReserve ? `${escapeHtml(srcYr)} Starting Reserve: ${formatWholeDollars(r.priorReserveCents)}` : `${escapeHtml(srcYr)} Orig. Budget: ${formatWholeDollars(r.priorBudgetCents)}`} • Full-Year Spent: ${formatWholeDollars(r.priorSpentCents)}${reserveShortfallNote}${rolloverNote}
                 </div>
               </div>
               ${badgeHtml}
@@ -7323,36 +7357,36 @@
 
     // 1. Spending Summary Tile
     $('cmpSpendHeader').textContent = `Spending (${scopeText})`;
-    $('cmpSpendValues').textContent = `${yrA}: ${formatCents(totA.spentCents)}  →  ${yrB}: ${formatCents(totB.spentCents)}`;
+    $('cmpSpendValues').textContent = `${yrA}: ${formatWholeDollars(totA.spentCents)}  →  ${yrB}: ${formatWholeDollars(totB.spentCents)}`;
     const spendDiff = totB.spentCents - totA.spentCents;
     const spendPct = formatPctChange(totA.spentCents, totB.spentCents);
     const spendDeltaEl = $('cmpSpendDelta');
-    spendDeltaEl.textContent = `${formatCents(spendDiff, true)} (${spendPct})`;
+    spendDeltaEl.textContent = `${formatWholeDollars(spendDiff, true)} (${spendPct})`;
     spendDeltaEl.className = `compare-tile-delta num ${spendDiff > 0 ? 'text-bad' : spendDiff < 0 ? 'text-good' : ''}`;
 
     // 2. Income / Budget Summary Tile
     $('cmpIncomeHeader').textContent = (totA.hasIncomeBudget || totB.hasIncomeBudget) ? 'Total Income Budget' : 'Total Annual Budget';
-    $('cmpIncomeValues').textContent = `${yrA}: ${formatCents(totA.incomeCents)}  →  ${yrB}: ${formatCents(totB.incomeCents)}`;
+    $('cmpIncomeValues').textContent = `${yrA}: ${formatWholeDollars(totA.incomeCents)}  →  ${yrB}: ${formatWholeDollars(totB.incomeCents)}`;
     const incDiff = totB.incomeCents - totA.incomeCents;
     const incPct = formatPctChange(totA.incomeCents, totB.incomeCents);
     const incDeltaEl = $('cmpIncomeDelta');
-    incDeltaEl.textContent = `${formatCents(incDiff, true)} (${incPct})`;
+    incDeltaEl.textContent = `${formatWholeDollars(incDiff, true)} (${incPct})`;
     incDeltaEl.className = `compare-tile-delta num ${incDiff > 0 ? 'text-good' : incDiff < 0 ? 'text-bad' : ''}`;
 
     // 3. Net Cushion Summary Tile
     $('cmpNetHeader').textContent = `Net Remaining (${scopeText})`;
-    $('cmpNetValues').textContent = `${yrA}: ${formatCents(totA.netCents)}  →  ${yrB}: ${formatCents(totB.netCents)}`;
+    $('cmpNetValues').textContent = `${yrA}: ${formatWholeDollars(totA.netCents)}  →  ${yrB}: ${formatWholeDollars(totB.netCents)}`;
     const netDiff = totB.netCents - totA.netCents;
     const netDeltaEl = $('cmpNetDelta');
-    netDeltaEl.textContent = `${formatCents(netDiff, true)} change`;
+    netDeltaEl.textContent = `${formatWholeDollars(netDiff, true)} change`;
     netDeltaEl.className = `compare-tile-delta num ${netDiff > 0 ? 'text-good' : netDiff < 0 ? 'text-bad' : ''}`;
 
     // 4. Category Allocations Summary Tile
-    $('cmpAllocValues').textContent = `${yrA}: ${formatCents(totA.allocCents)}  →  ${yrB}: ${formatCents(totB.allocCents)}`;
+    $('cmpAllocValues').textContent = `${yrA}: ${formatWholeDollars(totA.allocCents)}  →  ${yrB}: ${formatWholeDollars(totB.allocCents)}`;
     const allocDiff = totB.allocCents - totA.allocCents;
     const allocPct = formatPctChange(totA.allocCents, totB.allocCents);
     const allocDeltaEl = $('cmpAllocDelta');
-    allocDeltaEl.textContent = `${formatCents(allocDiff, true)} (${allocPct})`;
+    allocDeltaEl.textContent = `${formatWholeDollars(allocDiff, true)} (${allocPct})`;
     allocDeltaEl.className = `compare-tile-delta num ${allocDiff > 0 ? 'text-warn' : allocDiff < 0 ? 'text-good' : ''}`;
 
     // Match categories across Year A and Year B by normalized category name
@@ -7477,11 +7511,12 @@
     listEl.innerHTML = rows
       .map((r) => {
         const pctStr = formatPctChange(r.spentA, r.spentB);
-        let deltaBadge = `<span class="v-pill v-neutral num">No change ($0.00)</span>`;
-        if (r.diffCents > 0) {
-          deltaBadge = `<span class="v-pill v-bad num">+${formatCents(r.diffCents)} (${pctStr})</span>`;
-        } else if (r.diffCents < 0) {
-          deltaBadge = `<span class="v-pill v-good num">-${formatCents(Math.abs(r.diffCents))} (${pctStr})</span>`;
+        const roundedDiff = Math.round(r.diffCents / 100);
+        let deltaBadge = `<span class="v-pill v-neutral num">No change ($0)</span>`;
+        if (roundedDiff > 0) {
+          deltaBadge = `<span class="v-pill v-bad num">+${formatWholeDollars(r.diffCents)} (${pctStr})</span>`;
+        } else if (roundedDiff < 0) {
+          deltaBadge = `<span class="v-pill v-good num">-${formatWholeDollars(Math.abs(r.diffCents))} (${pctStr})</span>`;
         }
 
         const presenceBadge = !r.catA
@@ -7497,7 +7532,7 @@
                 const sCls = sc.diff > 0 ? 'text-bad' : sc.diff < 0 ? 'text-good' : '';
                 return `<div class="compare-sub-row num">
                   <span class="compare-sub-name">• ${escapeHtml(sc.name)}</span>
-                  <span>${escapeHtml(yrA)}: ${formatCents(sc.valA)} → ${escapeHtml(yrB)}: ${formatCents(sc.valB)} <strong class="${sCls}">(${formatCents(sc.diff, true)} / ${sPct})</strong></span>
+                  <span>${escapeHtml(yrA)}: ${formatWholeDollars(sc.valA)} → ${escapeHtml(yrB)}: ${formatWholeDollars(sc.valB)} <strong class="${sCls}">(${formatWholeDollars(sc.diff, true)} / ${sPct})</strong></span>
                 </div>`;
               })
               .join('')}</div>`
@@ -7516,13 +7551,13 @@
             <div class="compare-cat-cols num">
               <div class="compare-yr-box">
                 <span class="compare-yr-label">${escapeHtml(yrA)} (${scopeText})</span>
-                <span class="compare-yr-spent">${r.catA ? formatCents(r.spentA) : '—'}</span>
-                <span class="compare-yr-budget">Budget: ${r.catA ? formatCents(r.budgetA) : '—'}</span>
+                <span class="compare-yr-spent">${r.catA ? formatWholeDollars(r.spentA) : '—'}</span>
+                <span class="compare-yr-budget">Budget: ${r.catA ? formatWholeDollars(r.budgetA) : '—'}</span>
               </div>
               <div class="compare-yr-box">
                 <span class="compare-yr-label">${escapeHtml(yrB)} (${scopeText})</span>
-                <span class="compare-yr-spent">${r.catB ? formatCents(r.spentB) : '—'}</span>
-                <span class="compare-yr-budget">Budget: ${r.catB ? formatCents(r.budgetB) : '—'}</span>
+                <span class="compare-yr-spent">${r.catB ? formatWholeDollars(r.spentB) : '—'}</span>
+                <span class="compare-yr-budget">Budget: ${r.catB ? formatWholeDollars(r.budgetB) : '—'}</span>
               </div>
             </div>
             ${subHtml}
@@ -9558,6 +9593,27 @@
       });
     }
 
+    if ($('btnSaveOverviewThreshold')) {
+      $('btnSaveOverviewThreshold').addEventListener('click', () => {
+        const raw = ($('settingsOverviewThresholdInput')?.value || '').trim();
+        if (!raw) {
+          state.overviewAlertThresholdCents = 10000;
+          persistState();
+          renderAll();
+          showToast('Overview alert threshold reset to $100');
+          return;
+        }
+        const parsed = parseMathExpressionToCents(raw);
+        if (parsed.error || parsed.cents === null || parsed.cents < 0) {
+          showToast(parsed.error || 'Enter a non-negative dollar amount (e.g., 100 or 0).');
+          return;
+        }
+        state.overviewAlertThresholdCents = Math.round(parsed.cents);
+        persistState();
+        renderAll();
+        showToast(`Overview alert threshold saved: ${formatWholeDollars(state.overviewAlertThresholdCents)}`);
+      });
+    }
     if ($('btnJumpScrollTop')) {
       $('btnJumpScrollTop').addEventListener('click', () => {
         const target = getActiveScrollTarget();
@@ -11754,11 +11810,11 @@
       const parsed = parseMathExpressionToCents(inp.value);
       if (parsed.error || parsed.cents === null || parsed.cents < 0) {
         showToast(parsed.error || 'Enter a valid non-negative dollar amount.');
-        inp.value = (row.proposedCents / 100).toFixed(2);
+        inp.value = String(Math.round(row.proposedCents / 100));
         return;
       }
-      row.proposedCents = parsed.cents;
-      inp.value = (row.proposedCents / 100).toFixed(2);
+      row.proposedCents = Math.round(parsed.cents / 100) * 100;
+      inp.value = String(Math.round(row.proposedCents / 100));
       updateYearAnalysisSummaryTiles();
     });
 
@@ -14276,6 +14332,11 @@
     if (verEl) verEl.textContent = `v${APP_VERSION}`;
     const hdrVerEl = $('headerAppVersion');
     if (hdrVerEl) hdrVerEl.textContent = `v${APP_VERSION}`;
+    const thrInp = $('settingsOverviewThresholdInput');
+    if (thrInp && document.activeElement !== thrInp) {
+      const thrCents = getOverviewAlertThresholdCents();
+      thrInp.value = (thrCents % 100 === 0) ? String(thrCents / 100) : (thrCents / 100).toFixed(2);
+    }
     const bidEl = $('appBuildIdDisplay');
     if (bidEl) bidEl.textContent = APP_VERSION;
 

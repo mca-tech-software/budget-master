@@ -1,4 +1,4 @@
-/* Budget Master v91 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v92 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -5809,7 +5809,7 @@ input.is-receipt-locked,
 
 .floating-scroll-jump {
   position: fixed;
-  top: 72px;
+  bottom: calc(74px + var(--safe-bottom));
   right: 12px;
   z-index: 250;
   display: flex;

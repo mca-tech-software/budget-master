@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="91">
+<html lang="en" data-app-version="92">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="91">
+  <meta id="appBuildId" name="app-build-id" content="92">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=91">
+  <link rel="stylesheet" href="./styles.css?v=92">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v91 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v92 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -98,7 +98,7 @@
       <div class="brand">
         <img class="brand-icon" src="./icon.svg" alt="Budget Master">
         <div>
-          <h1>Budget Master <span id="headerAppVersion" class="header-ver-tag">v91</span></h1>
+          <h1>Budget Master <span id="headerAppVersion" class="header-ver-tag">v92</span></h1>
           <span id="vaultStatusBadge" class="brand-sub">AES-256-GCM Encrypted • Offline</span>
         </div>
       </div>
@@ -726,9 +726,17 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v91</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">91</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v92</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">92</code> • Offline-First PWA</span>
         </div>
+        <div class="sav-balance-edit-row" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
+          <div class="form-field" style="margin-bottom:0; flex:1;">
+            <label for="settingsOverviewThresholdInput">All-Categories Overview Alert Threshold ($)</label>
+            <input id="settingsOverviewThresholdInput" type="text" class="num" inputmode="decimal" value="100" placeholder="100">
+          </div>
+          <button id="btnSaveOverviewThreshold" class="btn btn-outline btn-sm" type="button">Save Threshold</button>
+        </div>
+        <p class="muted" style="margin:6px 0 0; font-size:12px;">Only flag individual categories in the All-Categories Overview when they exceed their annual budget or reserve by more than this amount (default $100; enter 0 to flag any overage).</p>
       </div>
 
       <!-- 2b. Diagnostics (Excel Reconciliation & App Health — Collapsed When OFF) -->
@@ -2304,10 +2312,10 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=91"></script>
-  <script src="./xlsx-engine.js?v=91"></script>
-  <script src="./app.js?v=91"></script>
-  <!-- Floating Top-Right Stacked Scroll Jump Buttons (Top & Bottom) -->
+  <script src="./crypto-storage.js?v=92"></script>
+  <script src="./xlsx-engine.js?v=92"></script>
+  <script src="./app.js?v=92"></script>
+  <!-- Floating Bottom-Right Stacked Scroll Jump Buttons (Top & Bottom) -->
   <div id="floatingScrollJump" class="floating-scroll-jump" aria-label="Quick scroll controls" style="display:none;">
     <button id="btnJumpScrollTop" class="scroll-jump-btn" type="button" title="Jump to top" aria-label="Jump to top">↑</button>
     <button id="btnJumpScrollBottom" class="scroll-jump-btn" type="button" title="Jump to bottom" aria-label="Jump to bottom">↓</button>
