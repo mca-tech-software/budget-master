@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="96">
+<html lang="en" data-app-version="97">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="96">
+  <meta id="appBuildId" name="app-build-id" content="97">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=96">
+  <link rel="stylesheet" href="./styles.css?v=97">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v96 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v97 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -98,7 +98,7 @@
       <div class="brand">
         <img class="brand-icon" src="./icon.svg" alt="Budget Master">
         <div>
-          <h1>Budget Master <span id="headerAppVersion" class="header-ver-tag">v96</span></h1>
+          <h1>Budget Master <span id="headerAppVersion" class="header-ver-tag">v97</span></h1>
           <span id="vaultStatusBadge" class="brand-sub">AES-256-GCM Encrypted • Offline</span>
         </div>
       </div>
@@ -756,8 +756,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v96</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">96</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v97</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">97</code> • Offline-First PWA</span>
         </div>
         <div class="sav-balance-edit-row" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
           <div class="form-field" style="margin-bottom:0; flex:1;">
@@ -1452,6 +1452,15 @@
             <input id="itemDefaultDueInput" type="text" class="subitem-amt-input num" inputmode="decimal" placeholder="Not set" aria-label="Category scheduled auto-pay amount">
           </div>
         </div>
+        <div id="itemAutoFundedRow" class="subitem-funded-row" style="display:none; margin-top:6px;">
+          <span class="subitem-funded-label">Funded By:</span>
+          <select id="itemAutoFundedBySelect" class="subitem-funded-select" aria-label="Item auto-pay funding source">
+            <option value="bank">🏦 Bank Withdrawal</option>
+            <option value="card">💳 Credit Card</option>
+            <option value="hsa">🏥 HSA</option>
+          </select>
+          <input id="itemAutoFundedCardInput" type="text" class="subitem-funded-card-inp" placeholder="Card name (optional)" aria-label="Item auto-pay credit card name" style="display:none;">
+        </div>
         <div id="itemFreqRow" class="subitem-freq-row is-monthly">
           <select id="itemFreqSelect" class="subitem-freq-select" aria-label="Item billing frequency">
             <option value="monthly">🔄 Monthly (Every Mo)</option>
@@ -1553,6 +1562,15 @@
             <option value="auto">⚡ Auto</option>
           </select>
           <select id="newSubItemDueDay" aria-label="Due date"></select>
+        </div>
+        <div id="newSubItemAutoFundedWrap" class="subitem-funded-row" style="display:none; margin-bottom:6px;">
+          <span class="subitem-funded-label">Funded By:</span>
+          <select id="newSubItemAutoFundedBy" class="subitem-funded-select" aria-label="New sub-item auto-pay funding source">
+            <option value="bank">🏦 Bank Withdrawal</option>
+            <option value="card">💳 Credit Card</option>
+            <option value="hsa">🏥 HSA</option>
+          </select>
+          <input id="newSubItemAutoFundedCard" type="text" class="subitem-funded-card-inp" placeholder="Card name (optional)" aria-label="New sub-item credit card name" style="display:none;">
         </div>
         <div class="add-subitem-schedule-grid">
           <select id="newSubItemFreq" aria-label="Billing frequency">
@@ -2392,9 +2410,9 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=96"></script>
-  <script src="./xlsx-engine.js?v=96"></script>
-  <script src="./app.js?v=96"></script>
+  <script src="./crypto-storage.js?v=97"></script>
+  <script src="./xlsx-engine.js?v=97"></script>
+  <script src="./app.js?v=97"></script>
   <!-- Floating Bottom-Right Stacked Scroll Jump Buttons (Top & Bottom) -->
   <div id="floatingScrollJump" class="floating-scroll-jump" aria-label="Quick scroll controls" style="display:none;">
     <button id="btnJumpScrollTop" class="scroll-jump-btn" type="button" title="Jump to top" aria-label="Jump to top">↑</button>
