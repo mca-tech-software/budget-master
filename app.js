@@ -9916,6 +9916,51 @@
       });
     }
 
+    // ---- v96: Auto-Pay Funded By (Bank / Credit Card / HSA) ----
+    function syncCatAutoFundedByUI() {
+      const pmSel = $('catPayMethodInput');
+      const wrap = $('catAutoFundedByWrap');
+      const srcSel = $('catAutoFundedByInput');
+      const cardWrap = $('catAutoFundedCardWrap');
+      if (!pmSel || !wrap) return;
+      const isAuto = normalizePaymentMethod(pmSel.value) === 'auto';
+      wrap.style.display = isAuto ? 'grid' : 'none';
+      if (cardWrap && srcSel) {
+        cardWrap.style.display = (isAuto && normalizeAutoFundedBy(srcSel.value) === 'card') ? 'block' : 'none';
+      }
+    }
+    if ($('catPayMethodInput')) {
+      $('catPayMethodInput').addEventListener('change', syncCatAutoFundedByUI);
+    }
+    if ($('catAutoFundedByInput')) {
+      $('catAutoFundedByInput').addEventListener('change', syncCatAutoFundedByUI);
+    }
+    if ($('subItemsListContainer')) {
+      $('subItemsListContainer').addEventListener('change', async (e) => {
+        const fundedSel = e.target.closest('[data-sub-funded-by]');
+        if (fundedSel) {
+          const cat = ensureYearObj(activeYear).categories.find((c) => c.id === activeSubItemsCatId);
+          const sub = cat ? getCategorySubItems(cat).find((s) => s.id === fundedSel.dataset.subFundedBy) : null;
+          if (!sub) return;
+          sub.autoFundedBy = normalizeAutoFundedBy(fundedSel.value);
+          if (sub.autoFundedBy !== 'card') sub.autoFundedCard = '';
+          await persistState();
+          renderSubItemsModal(cat);
+          renderBudgetView();
+          return;
+        }
+        const cardInp = e.target.closest('[data-sub-funded-card]');
+        if (cardInp) {
+          const cat = ensureYearObj(activeYear).categories.find((c) => c.id === activeSubItemsCatId);
+          const sub = cat ? getCategorySubItems(cat).find((s) => s.id === cardInp.dataset.subFundedCard) : null;
+          if (!sub) return;
+          sub.autoFundedCard = cardInp.value.trim();
+          await persistState();
+          renderBudgetView();
+        }
+      });
+    }
+
     // ---- v94: Sort, Live Find across 10 lists/menus, Inline Group Management & Most Spent ----
     if ($('selectCategorySort')) {
       $('selectCategorySort').addEventListener('change', async (e) => {
@@ -11944,6 +11989,9 @@
           const cFreq = normalizeFrequency(cat.frequency);
           $('catDefaultPayTypeInput').value = getCategoryDefaultPayType(cat);
           $('catPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
+          if ($('catAutoFundedByInput')) $('catAutoFundedByInput').value = normalizeAutoFundedBy(cat.autoFundedBy);
+          if ($('catAutoFundedCardInput')) $('catAutoFundedCardInput').value = String(cat.autoFundedCard || '').trim();
+          syncCatAutoFundedByUI();
           if ($('catDefaultDueInput')) {
             $('catDefaultDueInput').value = (cat.defaultDueCents && cat.defaultDueCents > 0) ? (cat.defaultDueCents / 100).toFixed(2) : '';
           }
@@ -13189,6 +13237,9 @@
           const cFreq = normalizeFrequency(cat.frequency);
           $('catDefaultPayTypeInput').value = getCategoryDefaultPayType(cat);
           $('catPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
+          if ($('catAutoFundedByInput')) $('catAutoFundedByInput').value = normalizeAutoFundedBy(cat.autoFundedBy);
+          if ($('catAutoFundedCardInput')) $('catAutoFundedCardInput').value = String(cat.autoFundedCard || '').trim();
+          syncCatAutoFundedByUI();
           if ($('catDefaultDueInput')) {
             $('catDefaultDueInput').value = (cat.defaultDueCents && cat.defaultDueCents > 0) ? (cat.defaultDueCents / 100).toFixed(2) : '';
           }
@@ -13775,6 +13826,8 @@
         name,
         note: subNote,
         paymentMethod: payMethod,
+          autoFundedBy,
+          autoFundedCard,
         frequency,
         billMonth,
         dueDay,
@@ -14345,6 +14398,8 @@
             cat.description = catDescription;
             cat.annualBudgetCents = annualCents;
             cat.paymentMethod = payMethod;
+        cat.autoFundedBy = autoFundedBy;
+        cat.autoFundedCard = autoFundedCard;
             cat.dueDay = dueDay;
             cat.financePlan = plan;
             if (finStatus && !finStatus.isBeforeStart && !finStatus.isCompletedAfterEnd && finStatus.currentRow.paymentCents > 0) {
@@ -14368,6 +14423,8 @@
             group,
             annualBudgetCents: annualCents,
             paymentMethod: payMethod,
+          autoFundedBy,
+          autoFundedCard,
             frequency: 'monthly',
             billMonth: null,
             dueDay,
@@ -14392,6 +14449,8 @@
       const annualCents = XlsxEngine.parseCurrencyToCents($('catAnnualInput').value);
       const defaultPayType = normalizeEntryPayType($('catDefaultPayTypeInput').value);
       const payMethod = normalizePaymentMethod($('catPayMethodInput').value);
+      const autoFundedBy = payMethod === 'auto' ? normalizeAutoFundedBy($('catAutoFundedByInput') ? $('catAutoFundedByInput').value : 'bank') : 'bank';
+      const autoFundedCard = (payMethod === 'auto' && autoFundedBy === 'card' && $('catAutoFundedCardInput')) ? $('catAutoFundedCardInput').value.trim() : '';
       const dueDay = normalizeDueDay($('catDueDayInput').value);
       const frequency = normalizeFrequency($('catFreqInput').value);
       const billMonth = (frequency === 'monthly' || frequency === 'as_needed')
@@ -14438,6 +14497,8 @@
           cat.annualBudgetCents = resolvedAnnualCents;
           cat.defaultPayType = defaultPayType;
           cat.paymentMethod = payMethod;
+        cat.autoFundedBy = autoFundedBy;
+        cat.autoFundedCard = autoFundedCard;
           cat.frequency = frequency;
           cat.billMonth = billMonth;
           cat.dueDay = dueDay;
@@ -14458,6 +14519,8 @@
           annualBudgetCents: resolvedAnnualCents,
           defaultPayType,
           paymentMethod: payMethod,
+          autoFundedBy,
+          autoFundedCard,
           frequency,
           billMonth,
           dueDay,
