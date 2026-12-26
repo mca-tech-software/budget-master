@@ -1,5 +1,5 @@
 /**
- * Budget Master v97 — Main Application Controller
+ * Budget Master v98 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '97';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '98';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -1154,9 +1154,13 @@
         const yrObj = state.years[yrKey];
         if (!yrObj || !Array.isArray(yrObj.categories)) continue;
         for (const c of yrObj.categories) {
+          if (c && c.autoFundedCard) addCard(c.autoFundedCard);
           scanEntries(c);
           if (Array.isArray(c.subItems)) {
-            for (const sub of c.subItems) scanEntries(sub);
+            for (const sub of c.subItems) {
+              if (sub && sub.autoFundedCard) addCard(sub.autoFundedCard);
+              scanEntries(sub);
+            }
           }
         }
       }
@@ -1199,9 +1203,19 @@
         const yrObj = state.years[yrKey];
         if (!yrObj || !Array.isArray(yrObj.categories)) continue;
         for (const c of yrObj.categories) {
+          if (c && String(c.autoFundedCard || '').trim().toLowerCase() === oldKey) {
+            c.autoFundedCard = cleanedNew;
+            updatedCount++;
+          }
           scanEntries(c);
           if (Array.isArray(c.subItems)) {
-            for (const sub of c.subItems) scanEntries(sub);
+            for (const sub of c.subItems) {
+              if (sub && String(sub.autoFundedCard || '').trim().toLowerCase() === oldKey) {
+                sub.autoFundedCard = cleanedNew;
+                updatedCount++;
+              }
+              scanEntries(sub);
+            }
           }
         }
       }
@@ -1325,6 +1339,148 @@
     const src = normalizeAutoFundedBy(item.autoFundedBy);
     const label = formatAutoFundedByLabel(item);
     return `<span class="badge-funded${src === 'card' ? ' is-card' : ''}" title="Auto-Pay Funded By: ${escapeHtml(label)}">${escapeHtml(label)}</span>`;
+  }
+
+  function buildCreditCardOptionsHtml(selectedCard = '') {
+    const cards = getCreditCardList();
+    const selClean = String(selectedCard || '').trim();
+    const selLower = selClean.toLowerCase();
+    const hasMatch = selClean && cards.some((c) => c.toLowerCase() === selLower);
+    let html = `<option value="">Choose credit card...</option>`;
+    for (const c of cards) {
+      const isSel = selClean && c.toLowerCase() === selLower;
+      html += `<option value="${escapeHtml(c)}"${isSel ? ' selected' : ''}>💳 ${escapeHtml(c)}</option>`;
+    }
+    if (selClean && !hasMatch) {
+      html += `<option value="${escapeHtml(selClean)}" selected>💳 ${escapeHtml(selClean)}</option>`;
+    }
+    html += `<option value="__ADD_NEW__">+ Add New Card...</option>`;
+    return html;
+  }
+
+  function resolveCardSelectChange(selEl, fallbackVal = '') {
+    if (!selEl) return '';
+    const val = String(selEl.value || '').trim();
+    if (val === '__ADD_NEW__') {
+      const entered = window.prompt('Enter new credit card name (e.g. Chase Sapphire):', '');
+      const cleaned = String(entered || '').trim();
+      if (cleaned) {
+        rememberCreditCard(cleaned);
+        selEl.innerHTML = buildCreditCardOptionsHtml(cleaned);
+        selEl.value = cleaned;
+        return cleaned;
+      }
+      const prev = String(fallbackVal || '').trim();
+      selEl.innerHTML = buildCreditCardOptionsHtml(prev);
+      selEl.value = prev;
+      return prev;
+    }
+    return val;
+  }
+
+  function syncAutoPostedEntryFunding(targetObj, isSub, parentCat, monthKey) {
+    if (!targetObj || !monthKey) return false;
+    const entries = isSub ? getSubItemMonthEntries(targetObj, monthKey) : getMonthEntries(targetObj, monthKey);
+    const autoEnt = entries.find((e) => e && e.isAutoPosted);
+    if (!autoEnt) return false;
+    const fundedBy = normalizeAutoFundedBy(targetObj.autoFundedBy);
+    const cardName = fundedBy === 'card' ? String(targetObj.autoFundedCard || '').trim() : '';
+    const nextPayType = fundedBy === 'card' ? 'card' : (fundedBy === 'hsa' ? 'hsa' : 'paid');
+    let changed = false;
+    if (autoEnt.payType !== nextPayType) {
+      if (!(autoEnt.wasCard && autoEnt.payType === 'paid' && nextPayType === 'card')) {
+        autoEnt.payType = nextPayType;
+        changed = true;
+      }
+    }
+    if (autoEnt.cardName !== cardName) {
+      autoEnt.cardName = cardName;
+      changed = true;
+    }
+    const nextWasCard = fundedBy === 'card';
+    if (Boolean(autoEnt.wasCard) !== nextWasCard) {
+      autoEnt.wasCard = nextWasCard;
+      changed = true;
+    }
+    if (changed) {
+      if (isSub) {
+        syncSubItemFromEntries(targetObj, monthKey);
+        if (parentCat) syncCategoryFromSubItems(parentCat);
+      } else {
+        syncCategoryFromEntries(targetObj, monthKey);
+      }
+    }
+    return changed;
+  }
+
+  function processScheduledAutoPays(yearKey = activeYear) {
+    if (!state) return false;
+    const yrNum = parseInt(String(yearKey), 10);
+    const now = new Date();
+    const curYear = now.getFullYear();
+    if (Number.isNaN(yrNum) || yrNum !== curYear) return false;
+
+    const curMonthNum = now.getMonth() + 1;
+    const curDay = now.getDate();
+    const curMonthKey = String(curMonthNum).padStart(2, '0');
+    const daysInCurMonth = new Date(curYear, curMonthNum, 0).getDate();
+
+    const yearObj = ensureYearObj(String(yearKey));
+    const cats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+    let anyChanged = false;
+
+    const tryAutoPost = (targetObj, isSub, parentCat) => {
+      if (!targetObj || normalizePaymentMethod(targetObj.paymentMethod) !== 'auto') return;
+      const defDue = Math.round(Number(targetObj.defaultDueCents) || 0);
+      const explicitDue = targetObj.monthlyDueCents ? targetObj.monthlyDueCents[curMonthKey] : null;
+      const postCents = (explicitDue !== null && explicitDue !== undefined && explicitDue > 0)
+        ? Math.round(Number(explicitDue))
+        : defDue;
+      if (!postCents || postCents <= 0) return;
+      if (!isBillScheduledForMonth(targetObj, curMonthKey)) return;
+      if (targetObj.autoPostSuppressedMonths && targetObj.autoPostSuppressedMonths[curMonthKey]) return;
+
+      const dueDay = normalizeDueDay(targetObj.dueDay) || 1;
+      const clampedDay = Math.min(dueDay, daysInCurMonth);
+      if (curDay < clampedDay) return;
+
+      const entries = isSub ? getSubItemMonthEntries(targetObj, curMonthKey) : getMonthEntries(targetObj, curMonthKey);
+      if (entries.length > 0) return;
+
+      const existingPaid = targetObj.monthlyActualsCents ? targetObj.monthlyActualsCents[curMonthKey] : null;
+      if (existingPaid !== null && existingPaid !== undefined) return;
+
+      const fundedBy = normalizeAutoFundedBy(targetObj.autoFundedBy);
+      const cardName = fundedBy === 'card' ? String(targetObj.autoFundedCard || '').trim() : '';
+      const payType = fundedBy === 'card' ? 'card' : (fundedBy === 'hsa' ? 'hsa' : 'paid');
+
+      entries.push({
+        id: uid('ent'),
+        amountCents: postCents,
+        label: '⚡ Auto-Pay',
+        payType,
+        cardName,
+        wasCard: payType === 'card',
+        isAutoPosted: true
+      });
+      if (isSub) {
+        syncSubItemFromEntries(targetObj, curMonthKey);
+        if (parentCat) syncCategoryFromSubItems(parentCat);
+      } else {
+        syncCategoryFromEntries(targetObj, curMonthKey);
+      }
+      anyChanged = true;
+    };
+
+    for (const cat of cats) {
+      const subs = getCategorySubItems(cat);
+      if (subs.length > 0) {
+        for (const sub of subs) tryAutoPost(sub, true, cat);
+      } else {
+        tryAutoPost(cat, false, null);
+      }
+    }
+    return anyChanged;
   }
 
   const FREQ_LABELS = {
@@ -2693,6 +2849,9 @@
     diagSelectedYear = activeYear;
     diagSelectedMonth = activeMonth;
     $('vaultGateScreen').classList.add('hidden');
+    if (processScheduledAutoPays(activeYear)) {
+      persistState();
+    }
     renderAll();
     resetInactivityTimer();
   }
@@ -5007,7 +5166,7 @@
                         <option value="card"${normalizeAutoFundedBy(s.autoFundedBy) === 'card' ? ' selected' : ''}>💳 Credit Card</option>
                         <option value="hsa"${normalizeAutoFundedBy(s.autoFundedBy) === 'hsa' ? ' selected' : ''}>🏥 HSA</option>
                       </select>
-                      <input type="text" class="subitem-funded-card-inp" data-inl-sub-funded-card value="${escapeHtml(String(s.autoFundedCard || '').trim())}" placeholder="Card name (optional)" aria-label="${escapeHtml(s.name)} credit card name" style="display:${normalizeAutoFundedBy(s.autoFundedBy) === 'card' ? 'block' : 'none'};">
+                      <select class="subitem-funded-card-inp" data-inl-sub-funded-card aria-label="${escapeHtml(s.name)} credit card" style="display:${normalizeAutoFundedBy(s.autoFundedBy) === 'card' ? 'block' : 'none'};">${buildCreditCardOptionsHtml(String(s.autoFundedCard || '').trim())}</select>
                     </div>
                     <input type="text" class="inline-pill-name-inp" data-inl-sub-note value="${escapeHtml(s.note || '')}" placeholder="Note / purchase description (optional)" aria-label="Sub-item note">
                     <div class="inline-pill-editor-actions">
@@ -6124,13 +6283,21 @@
     syncGlobalSingleTargetButton();
     syncGlobalSplitRemTargetButton();
 
-    // Default payment type from pre-selected category (defaults to 'card')
+    // Default payment type from pre-selected category or Auto-Pay funding source
     const resolvedPre = resolveReceiptTarget(preTarget);
-    setGlobalReceiptPayTypeUI(resolvedPre ? getCategoryDefaultPayType(resolvedPre.cat) : 'card');
+    const preAutoItem = resolvedPre ? (resolvedPre.sub || resolvedPre.cat) : null;
+    let initialGrPayType = resolvedPre ? getCategoryDefaultPayType(resolvedPre.cat) : 'card';
+    let initialGrCard = '';
+    if (preAutoItem && normalizePaymentMethod(preAutoItem.paymentMethod) === 'auto') {
+      const fSrc = normalizeAutoFundedBy(preAutoItem.autoFundedBy);
+      initialGrPayType = fSrc === 'card' ? 'card' : (fSrc === 'hsa' ? 'hsa' : 'paid');
+      if (fSrc === 'card') initialGrCard = String(preAutoItem.autoFundedCard || '').trim();
+    }
+    setGlobalReceiptPayTypeUI(initialGrPayType);
 
     $('grStoreInput').value = '';
     if ($('grNoteInput')) $('grNoteInput').value = '';
-    if ($('grCardInput')) $('grCardInput').value = '';
+    if ($('grCardInput')) $('grCardInput').value = initialGrCard;
     managingGlobalCards = false;
     $('grSingleAmountInput').value = '';
     $('grSingleMathPreview').textContent = '';
@@ -8085,7 +8252,9 @@
       const fSrc = normalizeAutoFundedBy(cat.autoFundedBy);
       itemFundedSel.value = fSrc;
       if (itemFundedCardInp) {
-        itemFundedCardInp.value = String(cat.autoFundedCard || '').trim();
+        const curItemCard = String(cat.autoFundedCard || '').trim();
+        itemFundedCardInp.innerHTML = buildCreditCardOptionsHtml(curItemCard);
+        itemFundedCardInp.value = curItemCard;
         itemFundedCardInp.style.display = (showItemAuto && fSrc === 'card') ? 'block' : 'none';
       }
     }
@@ -8207,7 +8376,10 @@
     $('newSubItemAmount').value = '';
     $('newSubItemPayMethod').value = 'manual';
     if ($('newSubItemAutoFundedBy')) $('newSubItemAutoFundedBy').value = 'bank';
-    if ($('newSubItemAutoFundedCard')) $('newSubItemAutoFundedCard').value = '';
+    if ($('newSubItemAutoFundedCard')) {
+      $('newSubItemAutoFundedCard').innerHTML = buildCreditCardOptionsHtml('');
+      $('newSubItemAutoFundedCard').value = '';
+    }
     syncNewSubItemAutoDueUI();
     $('newSubItemDueDay').innerHTML = buildDueDayOptionsHtml(null, activeYear, activeMonth);
     $('newSubItemFreq').value = 'monthly';
@@ -8383,7 +8555,7 @@
                 <option value="card"${subFundedBy === 'card' ? ' selected' : ''}>💳 Credit Card</option>
                 <option value="hsa"${subFundedBy === 'hsa' ? ' selected' : ''}>🏥 HSA</option>
               </select>
-              ${subFundedBy === 'card' ? `<input type="text" class="subitem-funded-card-inp" data-sub-funded-card="${sub.id}" value="${escapeHtml(subFundedCard)}" placeholder="Card name (optional)" aria-label="${escapeHtml(sub.name)} credit card name">` : ''}
+              ${subFundedBy === 'card' ? `<select class="subitem-funded-card-inp" data-sub-funded-card="${sub.id}" aria-label="${escapeHtml(sub.name)} credit card">${buildCreditCardOptionsHtml(subFundedCard)}</select>` : ''}
             </div>`
           : '';
 
@@ -10000,7 +10172,17 @@
       $('catPayMethodInput').addEventListener('change', syncCatAutoFundedByUI);
     }
     if ($('catAutoFundedByInput')) {
-      $('catAutoFundedByInput').addEventListener('change', syncCatAutoFundedByUI);
+      $('catAutoFundedByInput').addEventListener('change', () => {
+        if ($('catAutoFundedCardInput') && !$('catAutoFundedCardInput').options.length) {
+          $('catAutoFundedCardInput').innerHTML = buildCreditCardOptionsHtml('');
+        }
+        syncCatAutoFundedByUI();
+      });
+    }
+    if ($('catAutoFundedCardInput')) {
+      $('catAutoFundedCardInput').addEventListener('change', () => {
+        resolveCardSelectChange($('catAutoFundedCardInput'), '');
+      });
     }
     if ($('subItemsListContainer')) {
       $('subItemsListContainer').addEventListener('change', async (e) => {
@@ -10011,17 +10193,21 @@
           if (!sub) return;
           sub.autoFundedBy = normalizeAutoFundedBy(fundedSel.value);
           if (sub.autoFundedBy !== 'card') sub.autoFundedCard = '';
+          syncAutoPostedEntryFunding(sub, true, cat, activeMonth);
+          processScheduledAutoPays(activeYear);
           await persistState();
           renderSubItemsModal(cat);
           renderBudgetView();
           return;
         }
-        const cardInp = e.target.closest('[data-sub-funded-card]');
-        if (cardInp) {
+        const cardSel = e.target.closest('[data-sub-funded-card]');
+        if (cardSel) {
           const cat = ensureYearObj(activeYear).categories.find((c) => c.id === activeSubItemsCatId);
-          const sub = cat ? getCategorySubItems(cat).find((s) => s.id === cardInp.dataset.subFundedCard) : null;
+          const sub = cat ? getCategorySubItems(cat).find((s) => s.id === cardSel.dataset.subFundedCard) : null;
           if (!sub) return;
-          sub.autoFundedCard = cardInp.value.trim();
+          sub.autoFundedCard = resolveCardSelectChange(cardSel, sub.autoFundedCard || '');
+          syncAutoPostedEntryFunding(sub, true, cat, activeMonth);
+          processScheduledAutoPays(activeYear);
           await persistState();
           renderSubItemsModal(cat);
           renderBudgetView();
@@ -10029,17 +10215,33 @@
       });
     }
     if ($('newSubItemAutoFundedBy')) {
-      $('newSubItemAutoFundedBy').addEventListener('change', syncNewSubItemAutoDueUI);
+      $('newSubItemAutoFundedBy').addEventListener('change', () => {
+        if ($('newSubItemAutoFundedCard') && !$('newSubItemAutoFundedCard').options.length) {
+          $('newSubItemAutoFundedCard').innerHTML = buildCreditCardOptionsHtml('');
+        }
+        syncNewSubItemAutoDueUI();
+      });
+    }
+    if ($('newSubItemAutoFundedCard')) {
+      $('newSubItemAutoFundedCard').addEventListener('change', () => {
+        resolveCardSelectChange($('newSubItemAutoFundedCard'), '');
+      });
     }
     if ($('categoryListContainer')) {
       $('categoryListContainer').addEventListener('change', (e) => {
         const inlFundedSel = e.target.closest('[data-inl-sub-funded-by]');
-        if (!inlFundedSel) return;
-        const editor = inlFundedSel.closest('[data-inline-editor="sub"]');
-        if (!editor) return;
-        const cardInp = editor.querySelector('[data-inl-sub-funded-card]');
-        if (cardInp) {
-          cardInp.style.display = normalizeAutoFundedBy(inlFundedSel.value) === 'card' ? 'block' : 'none';
+        if (inlFundedSel) {
+          const editor = inlFundedSel.closest('[data-inline-editor="sub"]');
+          if (!editor) return;
+          const cardSel = editor.querySelector('[data-inl-sub-funded-card]');
+          if (cardSel) {
+            cardSel.style.display = normalizeAutoFundedBy(inlFundedSel.value) === 'card' ? 'block' : 'none';
+          }
+          return;
+        }
+        const inlCardSel = e.target.closest('[data-inl-sub-funded-card]');
+        if (inlCardSel) {
+          resolveCardSelectChange(inlCardSel, '');
         }
       });
     }
@@ -10050,10 +10252,14 @@
         cat.autoFundedBy = normalizeAutoFundedBy($('itemAutoFundedBySelect').value);
         if (cat.autoFundedBy !== 'card') cat.autoFundedCard = '';
         if ($('itemAutoFundedCardInput')) {
+          $('itemAutoFundedCardInput').innerHTML = buildCreditCardOptionsHtml(cat.autoFundedCard || '');
           $('itemAutoFundedCardInput').value = cat.autoFundedCard || '';
           $('itemAutoFundedCardInput').style.display = cat.autoFundedBy === 'card' ? 'block' : 'none';
         }
+        syncAutoPostedEntryFunding(cat, false, null, activeMonth);
+        processScheduledAutoPays(activeYear);
         await persistState();
+        renderEntriesModal(cat);
         renderBudgetView();
       });
     }
@@ -10061,8 +10267,11 @@
       $('itemAutoFundedCardInput').addEventListener('change', async () => {
         const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
         if (!cat) return;
-        cat.autoFundedCard = $('itemAutoFundedCardInput').value.trim();
+        cat.autoFundedCard = resolveCardSelectChange($('itemAutoFundedCardInput'), cat.autoFundedCard || '');
+        syncAutoPostedEntryFunding(cat, false, null, activeMonth);
+        processScheduledAutoPays(activeYear);
         await persistState();
+        renderEntriesModal(cat);
         renderBudgetView();
       });
     }
@@ -11288,10 +11497,18 @@
         const desc = (ent.label || '').trim() || 'this receipt';
         if (!confirm(`Delete "${desc}" (${formatCents(ent.amountCents || 0)}) from ${MONTH_NAMES[Math.max(0, MONTHS.indexOf(origMonthKey))]}?`)) return;
         if (origSub) {
+          if (ent.isAutoPosted) {
+            if (!origSub.autoPostSuppressedMonths) origSub.autoPostSuppressedMonths = {};
+            origSub.autoPostSuppressedMonths[origMonthKey] = true;
+          }
           origSub.monthlyEntries[origMonthKey] = origEntries.filter((x) => x.id !== origEntryId);
           syncSubItemFromEntries(origSub, origMonthKey);
           syncCategoryFromSubItems(origCat);
         } else {
+          if (ent.isAutoPosted) {
+            if (!origCat.autoPostSuppressedMonths) origCat.autoPostSuppressedMonths = {};
+            origCat.autoPostSuppressedMonths[origMonthKey] = true;
+          }
           origCat.monthlyEntries[origMonthKey] = origEntries.filter((x) => x.id !== origEntryId);
           if (getCategorySubItems(origCat).length > 0) syncCategoryFromSubItems(origCat);
           else syncCategoryFromEntries(origCat, origMonthKey);
@@ -12096,7 +12313,11 @@
           $('catDefaultPayTypeInput').value = getCategoryDefaultPayType(cat);
           $('catPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
           if ($('catAutoFundedByInput')) $('catAutoFundedByInput').value = normalizeAutoFundedBy(cat.autoFundedBy);
-          if ($('catAutoFundedCardInput')) $('catAutoFundedCardInput').value = String(cat.autoFundedCard || '').trim();
+          if ($('catAutoFundedCardInput')) {
+            const curCatCard = String(cat.autoFundedCard || '').trim();
+            $('catAutoFundedCardInput').innerHTML = buildCreditCardOptionsHtml(curCatCard);
+            $('catAutoFundedCardInput').value = curCatCard;
+          }
           syncCatAutoFundedByUI();
           if ($('catDefaultDueInput')) {
             $('catDefaultDueInput').value = (cat.defaultDueCents && cat.defaultDueCents > 0) ? (cat.defaultDueCents / 100).toFixed(2) : '';
@@ -13085,10 +13306,13 @@
         sub.autoFundedBy = nextPayMode === 'auto'
           ? normalizeAutoFundedBy(inlFundedSel ? inlFundedSel.value : sub.autoFundedBy)
           : 'bank';
-        sub.autoFundedCard = (nextPayMode === 'auto' && sub.autoFundedBy === 'card' && inlFundedCardInp)
-          ? inlFundedCardInp.value.trim()
+        const rawInlCard = (nextPayMode === 'auto' && sub.autoFundedBy === 'card' && inlFundedCardInp)
+          ? String(inlFundedCardInp.value || '').trim()
           : '';
+        sub.autoFundedCard = rawInlCard === '__ADD_NEW__' ? '' : rawInlCard;
         sub.defaultDueCents = nextDefaultDueCents;
+        syncAutoPostedEntryFunding(sub, true, cat, activeMonth);
+        processScheduledAutoPays(activeYear);
         const subDueDaySel = editor.querySelector('[data-inl-sub-dueday]');
         if (subDueDaySel) sub.dueDay = normalizeDueDay(subDueDaySel.value);
         const subNoteInp = editor.querySelector('[data-inl-sub-note]');
@@ -13354,7 +13578,11 @@
           $('catDefaultPayTypeInput').value = getCategoryDefaultPayType(cat);
           $('catPayMethodInput').value = normalizePaymentMethod(cat.paymentMethod);
           if ($('catAutoFundedByInput')) $('catAutoFundedByInput').value = normalizeAutoFundedBy(cat.autoFundedBy);
-          if ($('catAutoFundedCardInput')) $('catAutoFundedCardInput').value = String(cat.autoFundedCard || '').trim();
+          if ($('catAutoFundedCardInput')) {
+            const curCatCard = String(cat.autoFundedCard || '').trim();
+            $('catAutoFundedCardInput').innerHTML = buildCreditCardOptionsHtml(curCatCard);
+            $('catAutoFundedCardInput').value = curCatCard;
+          }
           syncCatAutoFundedByUI();
           if ($('catDefaultDueInput')) {
             $('catDefaultDueInput').value = (cat.defaultDueCents && cat.defaultDueCents > 0) ? (cat.defaultDueCents / 100).toFixed(2) : '';
@@ -13581,6 +13809,10 @@
       const ent = entries.find((x) => x.id === delBtn.dataset.entDel);
       if (!ent) return;
 
+      if (ent.isAutoPosted) {
+        if (!cat.autoPostSuppressedMonths) cat.autoPostSuppressedMonths = {};
+        cat.autoPostSuppressedMonths[activeMonth] = true;
+      }
       cat.monthlyEntries[activeMonth] = entries.filter((x) => x.id !== ent.id);
       syncCategoryFromEntries(cat, activeMonth);
       await persistState();
@@ -13965,11 +14197,15 @@
       $('newSubItemAmount').value = '';
       $('newSubItemPayMethod').value = 'manual';
     if ($('newSubItemAutoFundedBy')) $('newSubItemAutoFundedBy').value = 'bank';
-    if ($('newSubItemAutoFundedCard')) $('newSubItemAutoFundedCard').value = '';
+    if ($('newSubItemAutoFundedCard')) {
+      $('newSubItemAutoFundedCard').innerHTML = buildCreditCardOptionsHtml('');
+      $('newSubItemAutoFundedCard').value = '';
+    }
       syncNewSubItemAutoDueUI();
       $('newSubItemDueDay').value = '';
       $('newSubItemFreq').value = 'monthly';
       $('newSubItemBillMonth').style.display = 'none';
+      processScheduledAutoPays(activeYear);
       await persistState();
       renderSubItemsModal(cat);
       renderBudgetView();
@@ -14079,6 +14315,7 @@
           }
           sub.defaultDueCents = parsed.cents > 0 ? parsed.cents : null;
         }
+        processScheduledAutoPays(activeYear);
         syncCategoryFromSubItems(cat);
         await persistState();
         renderSubItemsModal(cat);
@@ -14355,6 +14592,12 @@
       $('catAnnualInput').value = '';
       $('catDefaultPayTypeInput').value = 'card';
       $('catPayMethodInput').value = 'manual';
+      if ($('catAutoFundedByInput')) $('catAutoFundedByInput').value = 'bank';
+      if ($('catAutoFundedCardInput')) {
+        $('catAutoFundedCardInput').innerHTML = buildCreditCardOptionsHtml('');
+        $('catAutoFundedCardInput').value = '';
+      }
+      syncCatAutoFundedByUI();
       if ($('catDefaultDueInput')) $('catDefaultDueInput').value = '';
       syncCategoryAutoDueVisibility(null);
       $('catDueDayInput').innerHTML = buildDueDayOptionsHtml(null, activeYear, activeMonth);
@@ -14656,6 +14899,7 @@
           notes: {}
         });
       }
+      processScheduledAutoPays(activeYear);
       $('modalCategory').classList.remove('open');
       await persistState();
       renderAll();
@@ -14666,6 +14910,7 @@
       if (!editId) return;
       const yearObj = ensureYearObj(activeYear);
       yearObj.categories = yearObj.categories.filter((c) => c.id !== editId);
+      processScheduledAutoPays(activeYear);
       $('modalCategory').classList.remove('open');
       await persistState();
       renderAll();
