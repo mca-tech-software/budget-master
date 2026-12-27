@@ -1,5 +1,5 @@
 /**
- * Budget Master v100 — Main Application Controller
+ * Budget Master v101 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '100';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '101';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -720,10 +720,10 @@
           ? g.items.filter((it) => it.isUnpaid)
           : g.items;
         if (ccQ) {
-          const cardMatches = (g.cardName || '').toLowerCase().includes(ccQ);
+          const cardMatches = (g.displayName || '').toLowerCase().includes(ccQ);
           if (!cardMatches) {
             filteredItems = filteredItems.filter((it) => {
-              const hay = `${it.store || ''} ${it.catName || ''} ${it.subName || ''} ${it.note || ''} ${it.cardName || ''}`.toLowerCase();
+              const hay = `${it.storeLabel || ''} ${it.catName || ''} ${it.subName || ''} ${it.note || ''} ${g.displayName || ''}`.toLowerCase();
               return hay.includes(ccQ);
             });
           }
@@ -732,11 +732,80 @@
       })
       .filter((g) => g.filteredItems.length > 0);
 
+    const pendingAutoCards = (() => {
+      const out = [];
+      const cats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
+      const checkItem = (obj, cat, isSub) => {
+        if (!obj || normalizePaymentMethod(obj.paymentMethod) !== 'auto') return;
+        if (normalizeAutoFundedBy(obj.autoFundedBy) !== 'card') return;
+        if (!isBillScheduledForMonth(obj, activeMonth)) return;
+        const entries = isSub ? getSubItemMonthEntries(obj, activeMonth) : getMonthEntries(obj, activeMonth);
+        const alreadyHasCardEntry = entries.some((e) => normalizeEntryPayType(e.payType) === 'card' || Boolean(e.wasCard) || Boolean(e.isAutoPosted));
+        if (alreadyHasCardEntry) return;
+        const dueInfo = isSub ? getSubItemEffectiveDueInfo(obj, activeMonth) : getCategoryEffectiveDueInfo(obj, activeMonth);
+        const cardLabel = String(obj.autoFundedCard || '').trim() || 'Unspecified Card';
+        const dueLbl = formatDueDateForMonth(obj.dueDay, activeYear, activeMonth);
+        const row = {
+          catId: cat.id,
+          subId: isSub ? obj.id : '',
+          catName: cat.name,
+          subName: isSub ? obj.name : '',
+          cardLabel,
+          dueCents: (dueInfo && dueInfo.dueCents && dueInfo.dueCents > 0) ? dueInfo.dueCents : null,
+          dueLbl: dueLbl || '1st of month'
+        };
+        if (ccQ) {
+          const hay = `${row.cardLabel} ${row.catName} ${row.subName} ${row.dueLbl}`.toLowerCase();
+          if (!hay.includes(ccQ)) return;
+        }
+        out.push(row);
+      };
+      for (const cat of cats) {
+        const subs = getCategorySubItems(cat);
+        if (subs.length > 0) {
+          for (const sub of subs) checkItem(sub, cat, true);
+        } else {
+          checkItem(cat, cat, false);
+        }
+      }
+      return out;
+    })();
+
+    const pendingSectionHtml = pendingAutoCards.length > 0
+      ? `<div class="cc-pending-section">
+          <div class="cc-pending-header">
+            <span>⚡ Scheduled Auto-Pay on Card (Pending Due Date)</span>
+            <span class="badge-mini num">${pendingAutoCards.length} ${pendingAutoCards.length === 1 ? 'item' : 'items'}</span>
+          </div>
+          <div class="cc-pending-sub">Not yet included in posted totals above — auto-posts to your card on its due date once a Scheduled Auto-Pay ($) amount is set.</div>
+          <div class="cc-sum-items-list">
+            ${pendingAutoCards.map((p) => {
+              const title = p.subName ? `${p.catName} → ${p.subName}` : p.catName;
+              const amtTxt = p.dueCents ? formatCents(p.dueCents) : 'Amount not set';
+              return `
+                <button type="button" class="cc-sum-item-row" data-cc-pending-cat="${escapeHtml(p.catId)}" data-cc-pending-sub="${escapeHtml(p.subId)}" title="Tap to edit this Auto-Pay item">
+                  <div class="cc-sum-item-left">
+                    <div class="cc-sum-item-store">
+                      <span class="badge-funded is-card">💳 ${escapeHtml(p.cardLabel)}</span>
+                      <span>${escapeHtml(title)}</span>
+                    </div>
+                    <div class="cc-sum-item-cat">⚡ Auto-Pay • Due ${escapeHtml(p.dueLbl)}</div>
+                  </div>
+                  <div class="cc-sum-item-right num">
+                    <span>${escapeHtml(amtTxt)}</span>
+                    <span class="receipt-dd-edit-btn">✎ Edit</span>
+                  </div>
+                </button>`;
+            }).join('')}
+          </div>
+        </div>`
+      : '';
+
     if (visibleGroups.length === 0) {
       const emptyMsg = ccSummaryFilter === 'unpaid' && data.totalCount > 0
         ? `All credit card charges for ${escapeHtml(mName)} ${escapeHtml(activeYear)} have been marked Paid.`
-        : `No credit card purchases recorded for ${escapeHtml(mName)} ${escapeHtml(activeYear)} yet. Log a purchase with <strong>🧾 + Receipt</strong> and select <strong>💳 Credit Card (Unpaid)</strong> to see per-card totals here.`;
-      listEl.innerHTML = `<div class="empty-state" style="padding:20px 12px;">${emptyMsg}</div>`;
+        : `No posted credit card purchases for ${escapeHtml(mName)} ${escapeHtml(activeYear)} yet. Log a purchase with <strong>🧾 + Receipt</strong> and select <strong>💳 Credit Card (Unpaid)</strong> to see per-card totals here.`;
+      listEl.innerHTML = `<div class="empty-state" style="padding:20px 12px;">${emptyMsg}</div>${pendingSectionHtml}`;
       return;
     }
 
@@ -796,11 +865,14 @@
             ${rowsHtml}
           </div>
         </div>`;
-    }).join('');
+    }).join('') + pendingSectionHtml;
   }
 
   function openCreditCardSummaryModal() {
     ccSummaryFilter = 'all';
+    if (processScheduledAutoPays(activeYear)) {
+      persistState();
+    }
     renderCreditCardSummaryModal();
     $('modalCreditCardSummary').classList.add('open');
   }
@@ -5561,9 +5633,10 @@
           <div class="cat-card">
             <div class="cat-top">
               <div class="cat-title-wrap">
-                <h3 class="cat-name">${escapeHtml(cat.name)}${met.usePriorReserve ? ' <span class="badge-reserve">Prior-Yr Reserve</span>' : ''}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${cat.flexiblePacing ? ' <span class="badge-mini">Annual Pace</span>' : ''}${hasSubs ? ` <span class="badge-mini${hasOverdueSub ? ' is-overdue' : ''}">${subs.length} sub-items</span>` : ''}${hasOverdueSub ? ` <span class="badge-manual-overdue">${overdueSubCount} overdue</span>` : (itemOverdue ? ` <span class="badge-manual-overdue">Overdue</span>` : (unpaidManualCount > 0 ? ` <span class="badge-manual-due">${unpaidManualCount} manual due</span>` : ''))}</h3>
+                <h3 class="cat-name">${escapeHtml(cat.name)}${(!hasSubs && normalizePaymentMethod(cat.paymentMethod) === 'auto') ? ` ${buildAutoFundedBadgeHtml(cat)}` : ''}${met.usePriorReserve ? ' <span class="badge-reserve">Prior-Yr Reserve</span>' : ''}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${cat.flexiblePacing ? ' <span class="badge-mini">Annual Pace</span>' : ''}${hasSubs ? ` <span class="badge-mini${hasOverdueSub ? ' is-overdue' : ''}">${subs.length} sub-items</span>` : ''}${hasOverdueSub ? ` <span class="badge-manual-overdue">${overdueSubCount} overdue</span>` : (itemOverdue ? ` <span class="badge-manual-overdue">Overdue</span>` : (unpaidManualCount > 0 ? ` <span class="badge-manual-due">${unpaidManualCount} manual due</span>` : ''))}</h3>
               </div>
               <div class="cat-top-actions">
+                <button type="button" class="btn btn-outline btn-sm" data-edit-cat="${cat.id}" title="Edit ${escapeHtml(cat.name)}">✏ Edit</button>
                 <button type="button" class="btn btn-primary btn-sm cat-receipt-btn" data-cat-add-receipt="${cat.id}" title="Log receipt for ${escapeHtml(cat.name)}">🧾 + Receipt</button>
                 <button type="button" class="icon-btn" data-toggle-drawer="${cat.id}" aria-label="Toggle 12-month audit">${isOpen ? '▲' : '▼'}</button>
               </div>
@@ -12772,6 +12845,19 @@
         return;
       }
 
+      const pendRow = e.target.closest('[data-cc-pending-cat]');
+      if (pendRow) {
+        const catId = pendRow.dataset.ccPendingCat;
+        const subId = pendRow.dataset.ccPendingSub || '';
+        closeCardSummaryModal();
+        if (subId) {
+          openSubItemsModal(catId, subId);
+        } else {
+          openEntriesModal(catId);
+        }
+        return;
+      }
+
       const markBtn = e.target.closest('[data-cc-mark-card-paid]');
       if (!markBtn) return;
       const cardKey = markBtn.dataset.ccMarkCardPaid;
@@ -13965,6 +14051,8 @@
           }
           cat.defaultDueCents = parsed.cents > 0 ? parsed.cents : null;
         }
+        syncAutoPostedEntryFunding(cat, false, null, activeMonth);
+        processScheduledAutoPays(activeYear);
         await persistState();
         renderEntriesModal(cat);
         renderBudgetView();
@@ -14081,6 +14169,10 @@
         const nextMode = normalizePaymentMethod(btn.dataset.itemPay);
         if (normalizePaymentMethod(cat.paymentMethod) === nextMode) return;
         cat.paymentMethod = nextMode;
+        if (nextMode === 'auto') {
+          syncAutoPostedEntryFunding(cat, false, null, activeMonth);
+          processScheduledAutoPays(activeYear);
+        }
         await persistState();
         renderEntriesModal(cat);
         renderBudgetView();
@@ -14903,7 +14995,8 @@
       const defaultPayType = normalizeEntryPayType($('catDefaultPayTypeInput').value);
       const payMethod = normalizePaymentMethod($('catPayMethodInput').value);
       const autoFundedBy = payMethod === 'auto' ? normalizeAutoFundedBy($('catAutoFundedByInput') ? $('catAutoFundedByInput').value : 'bank') : 'bank';
-      const autoFundedCard = (payMethod === 'auto' && autoFundedBy === 'card' && $('catAutoFundedCardInput')) ? $('catAutoFundedCardInput').value.trim() : '';
+      const rawCatCard = (payMethod === 'auto' && autoFundedBy === 'card' && $('catAutoFundedCardInput')) ? $('catAutoFundedCardInput').value.trim() : '';
+      const autoFundedCard = rawCatCard === '__ADD_NEW__' ? '' : rawCatCard;
       const dueDay = normalizeDueDay($('catDueDayInput').value);
       const frequency = normalizeFrequency($('catFreqInput').value);
       const billMonth = (frequency === 'monthly' || frequency === 'as_needed')
@@ -14962,6 +15055,9 @@
           cat.reserveNoRollover = reserveNoRollover;
           cat.priorReserveCents = priorReserveCents;
           cat.nextYearReserveCents = nextYearReserveCents;
+          if (!existingHasSubs) {
+            syncAutoPostedEntryFunding(cat, false, null, activeMonth);
+          }
         }
       } else {
         yearObj.categories.push({
