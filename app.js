@@ -1,5 +1,5 @@
 /**
- * Budget Master v98 — Main Application Controller
+ * Budget Master v99 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '98';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '99';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -66,6 +66,7 @@
   let rtpContext = null; // { kind: 'single' | 'rem' | 'line', lineId?, activeCatId? }
   let rtpClosing = false;
   const expandedSubItemAudits = new Set(); // sub.id keys with 12-month audit open
+  const expandedSubItemSummaries = new Set(); // sub.id keys with Summary shelf open
   let selectedCategoryDetailId = null; // null = show compact summary grid; catId = show full detail card for that category
   let showMainMonthDetails = false; // false = compact main amount only; true = show over/under category details
   let openReceiptsMenuCatId = null; // catId whose Receipts pull-down menu is currently open
@@ -1381,7 +1382,7 @@
   function syncAutoPostedEntryFunding(targetObj, isSub, parentCat, monthKey) {
     if (!targetObj || !monthKey) return false;
     const entries = isSub ? getSubItemMonthEntries(targetObj, monthKey) : getMonthEntries(targetObj, monthKey);
-    const autoEnt = entries.find((e) => e && e.isAutoPosted);
+    const autoEnt = entries.find((e) => e && (e.isAutoPosted || String(e.label || '').trim() === '⚡ Auto-Pay'));
     if (!autoEnt) return false;
     const fundedBy = normalizeAutoFundedBy(targetObj.autoFundedBy);
     const cardName = fundedBy === 'card' ? String(targetObj.autoFundedCard || '').trim() : '';
@@ -5190,30 +5191,48 @@
 
               const subCard = getSubItemMonthCardUnpaidCents(s, activeMonth);
               const subCashPaidCents = subIsPaid ? Math.max(0, sPaid - subCard.unpaidCents) : 0;
+              const autoPrefix = isSubAuto ? '⚡ ' : '';
+              const fundedLbl = isSubAuto ? formatAutoFundedByLabel(s) : '';
+
+              let unpaidCardName = '';
+              if (subCard.count > 0) {
+                const cardEnts = getSubItemMonthEntries(s, activeMonth).filter((e) => normalizeEntryPayType(e.payType) === 'card');
+                const distinctCards = Array.from(new Set(cardEnts.map((e) => String(e.cardName || '').trim()).filter(Boolean)));
+                if (distinctCards.length === 1) unpaidCardName = distinctCards[0];
+                else if (isSubAuto && normalizeAutoFundedBy(s.autoFundedBy) === 'card') {
+                  unpaidCardName = String(s.autoFundedCard || '').trim();
+                }
+              }
 
               let chipCls = '';
               let tag = modeLbl;
               if (subCard.count > 0) {
                 chipCls = ' is-card-due';
+                const cardTitle = unpaidCardName ? `${unpaidCardName} Due` : 'Card Due';
                 tag = subCashPaidCents > 0
-                  ? `💳 Card Due ${formatCents(subCard.unpaidCents)} • Paid ${formatCents(subCashPaidCents)}`
-                  : `💳 Card Due ${formatCents(subCard.unpaidCents)}`;
+                  ? `${autoPrefix}💳 ${cardTitle} ${formatCents(subCard.unpaidCents)} • Paid ${formatCents(subCashPaidCents)}`
+                  : `${autoPrefix}💳 ${cardTitle} ${formatCents(subCard.unpaidCents)}`;
               } else if (subIsPaid) {
                 chipCls = ' is-paid';
-                tag = `Paid ${formatCents(sPaid)}`;
+                tag = isSubAuto
+                  ? `⚡ Paid ${formatCents(sPaid)} • ${fundedLbl}`
+                  : `Paid ${formatCents(sPaid)}`;
               } else if (subOverdue) {
                 chipCls = ' is-overdue';
                 tag = `Overdue${sDue ? ` ${formatCents(sDue)}` : ''}${dueLbl ? ` • ${dueLbl}` : ''}`;
               } else if (!scheduledHere && freq !== 'monthly') {
                 chipCls = ' is-offcycle';
-                tag = formatBillScheduleSummary(s, activeYear, activeMonth);
+                const offStr = formatBillScheduleSummary(s, activeYear, activeMonth);
+                tag = isSubAuto ? `⚡ ${offStr}` : offStr;
               } else if (sDue !== null && sDue !== undefined && sDue > 0) {
-                tag = `Due ${formatCents(sDue)}${dueLbl ? ` • ${dueLbl}` : ''}`;
+                tag = isSubAuto
+                  ? `⚡ Due ${formatCents(sDue)} • ${fundedLbl}${dueLbl ? ` • ${dueLbl}` : ''}`
+                  : `Due ${formatCents(sDue)}${dueLbl ? ` • ${dueLbl}` : ''}`;
               } else {
                 const schedTag = formatBillScheduleSummary(s, activeYear, activeMonth);
-                tag = schedTag ? `${modeLbl} • ${schedTag}` : modeLbl;
+                tag = schedTag ? `${autoPrefix}${modeLbl} • ${schedTag}` : `${autoPrefix}${modeLbl}`;
               }
-              return `<button type="button" class="inline-pill-btn${chipCls}" data-edit-sub-pill="${cat.id}" data-sub-id="${s.id}" title="Tap to edit name, due, or paid inline">${escapeHtml(s.name)} (${tag}) ✎</button>`;
+              return `<button type="button" class="inline-pill-btn${chipCls}" data-edit-sub-pill="${cat.id}" data-sub-id="${s.id}" title="Tap to open ${escapeHtml(s.name)} in Sub-Items editor">${escapeHtml(s.name)} (${tag})</button>`;
             }).join('')
           : '';
 
@@ -8366,7 +8385,7 @@
   }
 
   // ---- Sub-Items Breakdown Window (Modal) ----
-  function openSubItemsModal(catId) {
+  function openSubItemsModal(catId, focusSubId = null) {
     const cat = ensureYearObj(activeYear).categories.find((c) => c.id === catId);
     if (!cat) return;
     $('subItemsCatId').value = cat.id;
@@ -8387,6 +8406,18 @@
     $('newSubItemBillMonth').style.display = 'none';
     renderSubItemsModal(cat);
     $('modalSubItems').classList.add('open');
+    if (focusSubId) {
+      setTimeout(() => {
+        const row = $('subItemsListContainer') && $('subItemsListContainer').querySelector(`[data-subitem-row-id="${CSS.escape(focusSubId)}"]`);
+        if (row) {
+          row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          row.classList.remove('is-jump-highlight');
+          void row.offsetWidth;
+          row.classList.add('is-jump-highlight');
+          setTimeout(() => row.classList.remove('is-jump-highlight'), 1600);
+        }
+      }, 60);
+    }
   }
 
   function syncNewSubItemAutoDueUI() {
@@ -8595,7 +8626,7 @@
               </div>
             </div>
             ${subLockNoticeHtml}
-            <details class="tile-summary-shelf is-subitem">
+            <details class="tile-summary-shelf is-subitem" data-sub-summary-id="${escapeHtml(sub.id)}"${expandedSubItemSummaries.has(sub.id) ? ' open' : ''}>
               <summary class="tile-summary-toggle">
                 <span class="tile-summary-label"><span class="tile-summary-caret">▸</span> Summary</span>
                 <span class="tile-summary-hint num">${subSummaryHint}</span>
@@ -10185,32 +10216,55 @@
       });
     }
     if ($('subItemsListContainer')) {
+      $('subItemsListContainer').addEventListener('toggle', (e) => {
+        const det = e.target;
+        if (det && det.matches && det.matches('details[data-sub-summary-id]')) {
+          const sid = det.dataset.subSummaryId;
+          if (det.open) expandedSubItemSummaries.add(sid);
+          else expandedSubItemSummaries.delete(sid);
+        }
+      }, true);
+
       $('subItemsListContainer').addEventListener('change', async (e) => {
         const fundedSel = e.target.closest('[data-sub-funded-by]');
         if (fundedSel) {
-          const cat = ensureYearObj(activeYear).categories.find((c) => c.id === activeSubItemsCatId);
+          const catId = $('subItemsCatId') ? $('subItemsCatId').value : '';
+          const cat = ensureYearObj(activeYear).categories.find((c) => c.id === catId);
           const sub = cat ? getCategorySubItems(cat).find((s) => s.id === fundedSel.dataset.subFundedBy) : null;
           if (!sub) return;
+          expandedSubItemSummaries.add(sub.id);
           sub.autoFundedBy = normalizeAutoFundedBy(fundedSel.value);
           if (sub.autoFundedBy !== 'card') sub.autoFundedCard = '';
           syncAutoPostedEntryFunding(sub, true, cat, activeMonth);
           processScheduledAutoPays(activeYear);
+          syncCategoryFromSubItems(cat);
           await persistState();
           renderSubItemsModal(cat);
           renderBudgetView();
+          if ($('modalCreditCardSummary') && $('modalCreditCardSummary').classList.contains('open')) {
+            renderCreditCardSummaryModal();
+          }
+          showToast(`${sub.name}: Auto-Pay funded by ${formatAutoFundedByLabel(sub)}`);
           return;
         }
         const cardSel = e.target.closest('[data-sub-funded-card]');
         if (cardSel) {
-          const cat = ensureYearObj(activeYear).categories.find((c) => c.id === activeSubItemsCatId);
+          const catId = $('subItemsCatId') ? $('subItemsCatId').value : '';
+          const cat = ensureYearObj(activeYear).categories.find((c) => c.id === catId);
           const sub = cat ? getCategorySubItems(cat).find((s) => s.id === cardSel.dataset.subFundedCard) : null;
           if (!sub) return;
+          expandedSubItemSummaries.add(sub.id);
           sub.autoFundedCard = resolveCardSelectChange(cardSel, sub.autoFundedCard || '');
           syncAutoPostedEntryFunding(sub, true, cat, activeMonth);
           processScheduledAutoPays(activeYear);
+          syncCategoryFromSubItems(cat);
           await persistState();
           renderSubItemsModal(cat);
           renderBudgetView();
+          if ($('modalCreditCardSummary') && $('modalCreditCardSummary').classList.contains('open')) {
+            renderCreditCardSummaryModal();
+          }
+          showToast(sub.autoFundedCard ? `${sub.name}: Auto-Pay card set to ${sub.autoFundedCard}` : `${sub.name}: Auto-Pay card cleared`);
         }
       });
     }
@@ -11573,6 +11627,26 @@
         } else if (payType === 'hsa') {
           ent.wasCard = false;
           ent.cardName = '';
+        } else if (ent.isAutoPosted && !cardName) {
+          ent.wasCard = false;
+          ent.cardName = '';
+        }
+
+        // Two-way sync: if editing an ⚡ Auto-Pay receipt, update the sub-item/category's Funded By & Card
+        if (ent.isAutoPosted) {
+          const syncOwner = target.sub || target.cat;
+          if (syncOwner && normalizePaymentMethod(syncOwner.paymentMethod) === 'auto') {
+            if (payType === 'card') {
+              syncOwner.autoFundedBy = 'card';
+              syncOwner.autoFundedCard = cardName;
+            } else if (payType === 'hsa') {
+              syncOwner.autoFundedBy = 'hsa';
+              syncOwner.autoFundedCard = '';
+            } else if (payType === 'paid' && !ent.wasCard) {
+              syncOwner.autoFundedBy = 'bank';
+              syncOwner.autoFundedCard = '';
+            }
+          }
         }
 
         const targetSubId = target.sub ? target.sub.id : '';
@@ -13160,16 +13234,8 @@
 
       const editSubPill = e.target.closest('[data-edit-sub-pill]');
       if (editSubPill) {
-        activeInlinePill = {
-          kind: 'sub',
-          catId: editSubPill.dataset.editSubPill,
-          itemId: editSubPill.dataset.subId
-        };
-        renderBudgetView();
-        setTimeout(() => {
-          const inp = document.querySelector('[data-inline-editor="sub"] input[data-inl-sub-name]');
-          if (inp) { inp.focus(); inp.select(); }
-        }, 20);
+        activeInlinePill = null;
+        openSubItemsModal(editSubPill.dataset.editSubPill, editSubPill.dataset.subId);
         return;
       }
 
@@ -14475,6 +14541,10 @@
         const nextMode = normalizePaymentMethod(payBtn.dataset.payVal);
         if (normalizePaymentMethod(sub.paymentMethod) === nextMode) return;
         sub.paymentMethod = nextMode;
+        if (nextMode === 'auto') {
+          expandedSubItemSummaries.add(sub.id);
+          processScheduledAutoPays(activeYear);
+        }
         syncCategoryFromSubItems(cat);
         await persistState();
         renderSubItemsModal(cat);
