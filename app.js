@@ -1,5 +1,5 @@
 /**
- * Budget Master v101 — Main Application Controller
+ * Budget Master v102 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '101';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '102';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -15550,6 +15550,200 @@
   }
 
   // ---- Bootstrap ----
+
+  // ---- v102: Universal Voice Dictation Engine (Notes, Names, Stores, Cards & Search Bars) ----
+  let activeVoiceRecognition = null;
+  let activeVoiceBtn = null;
+  let activeVoiceInput = null;
+  let voiceObserver = null;
+  let voiceScanScheduled = false;
+
+  function isVoiceEligibleInput(el) {
+    if (!el || el.tagName !== 'INPUT') return false;
+    if (el.dataset && el.dataset.voiceAttached === '1') return false;
+    if (el.getAttribute('aria-hidden') === 'true') return false;
+    if (el.disabled || el.readOnly) return false;
+    if (el.name === 'username') return false;
+    const t = String(el.getAttribute('type') || 'text').trim().toLowerCase();
+    if (t !== 'text' && t !== 'search' && t !== '') return false;
+    const im = String(el.getAttribute('inputmode') || '').trim().toLowerCase();
+    if (im === 'decimal' || im === 'numeric' || im === 'tel') return false;
+    if (el.classList.contains('num')) return false;
+    return true;
+  }
+
+  function isVoiceSearchInput(el) {
+    if (!el) return false;
+    const t = String(el.getAttribute('type') || '').trim().toLowerCase();
+    return t === 'search' || el.classList.contains('find-input') || el.classList.contains('diag-search-input');
+  }
+
+  function stopActiveVoiceDictation() {
+    if (activeVoiceRecognition) {
+      const rec = activeVoiceRecognition;
+      activeVoiceRecognition = null;
+      try { rec.onend = null; rec.onerror = null; rec.onresult = null; rec.stop(); } catch (_) {}
+    }
+    if (activeVoiceBtn) {
+      activeVoiceBtn.classList.remove('is-listening');
+      activeVoiceBtn.textContent = '🎤';
+      activeVoiceBtn.setAttribute('aria-pressed', 'false');
+      activeVoiceBtn.title = 'Voice dictation';
+      activeVoiceBtn = null;
+    }
+    activeVoiceInput = null;
+  }
+
+  function startVoiceDictationFor(inp, btn) {
+    if (!inp || !btn) return;
+    if (activeVoiceBtn === btn && activeVoiceRecognition) {
+      stopActiveVoiceDictation();
+      return;
+    }
+    stopActiveVoiceDictation();
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showToast('Voice dictation is not supported in this browser — use your keyboard microphone.');
+      return;
+    }
+
+    const rec = new SpeechRec();
+    rec.lang = (navigator.language && navigator.language.trim()) ? navigator.language : 'en-US';
+    rec.interimResults = false;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+
+    activeVoiceRecognition = rec;
+    activeVoiceBtn = btn;
+    activeVoiceInput = inp;
+    btn.classList.add('is-listening');
+    btn.textContent = '⏹';
+    btn.setAttribute('aria-pressed', 'true');
+    btn.title = 'Tap to stop listening';
+
+    let gotResult = false;
+    rec.onresult = (event) => {
+      try {
+        const chunks = [];
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const res = event.results[i];
+          if (res && res[0] && res[0].transcript) {
+            chunks.push(res[0].transcript.trim());
+          }
+        }
+        const spoken = chunks.join(' ').trim();
+        if (!spoken) return;
+        gotResult = true;
+
+        if (isVoiceSearchInput(inp)) {
+          inp.value = spoken;
+        } else {
+          const existing = String(inp.value || '').trim();
+          inp.value = existing ? `${existing} ${spoken}` : spoken;
+        }
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+      } catch (err) {
+        console.error('Voice dictation result error:', err);
+      }
+    };
+
+    rec.onerror = (event) => {
+      const code = event && event.error ? String(event.error) : '';
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        showToast('Microphone permission denied. Allow mic access in browser settings.');
+      } else if (code === 'no-speech') {
+        showToast('No speech detected. Tap 🎤 and try again.');
+      } else if (code && code !== 'aborted') {
+        showToast(`Voice dictation error (${code}).`);
+      }
+      stopActiveVoiceDictation();
+    };
+
+    rec.onend = () => {
+      const hadText = gotResult;
+      stopActiveVoiceDictation();
+      if (hadText && inp && typeof inp.focus === 'function') {
+        // Keep focus subtle without forcing unwanted jump
+      }
+    };
+
+    try {
+      rec.start();
+    } catch (err) {
+      console.error('Voice start error:', err);
+      stopActiveVoiceDictation();
+      showToast('Could not start microphone.');
+    }
+  }
+
+  function attachVoiceMicToInput(inp) {
+    if (!isVoiceEligibleInput(inp)) return;
+    const parent = inp.parentElement;
+    if (!parent) return;
+
+    inp.dataset.voiceAttached = '1';
+    inp.classList.add('has-voice-mic');
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'voice-mic-btn';
+    btn.textContent = '🎤';
+    btn.tabIndex = -1;
+    btn.setAttribute('aria-label', `Dictate into ${inp.getAttribute('aria-label') || inp.placeholder || 'text field'}`);
+    btn.setAttribute('aria-pressed', 'false');
+    btn.title = 'Voice dictation';
+
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+    });
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      startVoiceDictationFor(inp, btn);
+    });
+
+    if (parent.classList.contains('find-input-wrap')) {
+      btn.classList.add('is-in-find');
+      parent.insertBefore(btn, inp.nextSibling);
+    } else {
+      const wrap = document.createElement('span');
+      wrap.className = 'voice-input-wrap';
+      parent.insertBefore(wrap, inp);
+      wrap.appendChild(inp);
+      wrap.appendChild(btn);
+    }
+  }
+
+  function scanAndAttachVoiceInputs(root = document) {
+    if (!root || !root.querySelectorAll) return;
+    const inputs = root.querySelectorAll('input');
+    for (let i = 0; i < inputs.length; i++) {
+      const inp = inputs[i];
+      if (isVoiceEligibleInput(inp)) {
+        attachVoiceMicToInput(inp);
+      }
+    }
+  }
+
+  function initVoiceDictation() {
+    scanAndAttachVoiceInputs(document);
+    if (voiceObserver || typeof MutationObserver === 'undefined' || !document.body) return;
+    voiceObserver = new MutationObserver(() => {
+      if (voiceScanScheduled) return;
+      voiceScanScheduled = true;
+      requestAnimationFrame(() => {
+        voiceScanScheduled = false;
+        scanAndAttachVoiceInputs(document);
+      });
+    });
+    voiceObserver.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopActiveVoiceDictation();
+    });
+  }
+
   async function init() {
     const savedTheme =
       localStorage.getItem('rl_theme') ||
@@ -15575,6 +15769,7 @@
 
     syncDiagnosticsToggleUI();
     bindEvents();
+    initVoiceDictation();
     checkBuildIdTransition();
     registerServiceWorkerUpdates();
 
