@@ -1,4 +1,4 @@
-/* Budget Master v102 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v103 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -6367,4 +6367,195 @@ input.is-receipt-locked,
   50% {
     box-shadow: 0 0 0 6px rgba(220, 38, 38, 0);
   }
+}
+
+/* v103: Receipt Date Picker, Chronological Day Tiles & Within-Day Drag/Reorder */
+.gr-month-row {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.gr-month-subcol,
+.gr-date-subcol {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.gr-date-subcol input[type="date"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-family: inherit;
+}
+
+.cc-filter-sort-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cc-sort-chip {
+  margin-left: auto;
+  border-color: rgba(15, 118, 110, 0.35);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.receipt-date-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(15, 118, 110, 0.11);
+  color: var(--accent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cc-day-tiles-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+
+.cc-day-tile {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  overflow: hidden;
+}
+
+.cc-day-tile.is-undated {
+  border-style: dashed;
+}
+
+.cc-day-tile-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: rgba(148, 163, 184, 0.1);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.cc-day-tile-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cc-day-tile-total {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.cc-day-tile-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+}
+
+.cc-day-item-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  border-radius: 8px;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+}
+
+.cc-day-item-wrap.is-dragging {
+  opacity: 0.92;
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.2);
+  outline: 2px solid var(--accent);
+  position: relative;
+  z-index: 5;
+}
+
+.cc-day-item-wrap > .cc-sum-item-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cc-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  min-width: 26px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  padding: 0;
+}
+
+.cc-drag-handle:active {
+  cursor: grabbing;
+  background: rgba(15, 118, 110, 0.12);
+  color: var(--accent);
+}
+
+.cc-reorder-nudges {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.cc-nudge-btn {
+  width: 24px;
+  height: 22px;
+  min-width: 24px;
+  min-height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cc-nudge-btn:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.cc-nudge-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
 }

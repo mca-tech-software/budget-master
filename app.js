@@ -1,5 +1,5 @@
 /**
- * Budget Master v102 — Main Application Controller
+ * Budget Master v103 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '102';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '103';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -57,6 +57,7 @@
   let managingGlobalStores = false;
   let managingGlobalCards = false;
   let ccSummaryFilter = 'all'; // 'all' | 'unpaid'
+  let ccSummarySortDir = 'asc'; // 'asc' (Oldest First) | 'desc' (Newest First)
   let globalReceiptMode = 'single'; // 'single' | 'split'
   let globalSingleSign = 'charge'; // 'charge' | 'refund'
   let editingReceiptContext = null; // { origCatId, origSubId, origMonthKey, origEntryId, origPayType, origCardName, origWasCard, returnToCardSummary, returnToEntriesCatId }
@@ -425,7 +426,7 @@
     return { unpaidCents: unpaid, count };
   }
 
-  function applyDeltaToSubItemMonth(cat, sub, monthKey, deltaCents, label = '', payType = null, cardName = '', note = '') {
+  function applyDeltaToSubItemMonth(cat, sub, monthKey, deltaCents, label = '', payType = null, cardName = '', note = '', receiptDate = '') {
     if (!deltaCents || Number.isNaN(deltaCents)) return false;
     if (!sub.monthlyActualsCents) sub.monthlyActualsCents = createEmptyMonthMap();
     const entries = getSubItemMonthEntries(sub, monthKey);
@@ -447,7 +448,8 @@
       note: String(note || '').trim(),
       payType: resolvedPayType,
       cardName: resolvedCard,
-      wasCard: resolvedPayType === 'card'
+      wasCard: resolvedPayType === 'card',
+      receiptDate: normalizeReceiptDate(receiptDate)
     });
     syncSubItemFromEntries(sub, monthKey);
     syncCategoryFromSubItems(cat);
@@ -580,6 +582,88 @@
     return { markedCount, markedCents };
   }
 
+  // ---- v103: Receipt Date Normalization, Formatting & Within-Day Ordering Helpers ----
+  function normalizeReceiptDate(raw) {
+    const s = String(raw || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+    return s;
+  }
+
+  function getDefaultReceiptDateForMonth(yearStr, monthKey) {
+    const yr = parseInt(String(yearStr || activeYear), 10) || new Date().getFullYear();
+    const moNum = parseInt(String(monthKey || activeMonth), 10) || (new Date().getMonth() + 1);
+    const moPad = String(Math.max(1, Math.min(12, moNum))).padStart(2, '0');
+    const now = new Date();
+    if (now.getFullYear() === yr && (now.getMonth() + 1) === moNum) {
+      return `${yr}-${moPad}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+    return `${yr}-${moPad}-01`;
+  }
+
+  function formatReceiptDateShort(dateStr) {
+    const clean = normalizeReceiptDate(dateStr);
+    if (!clean) return '';
+    const parts = clean.split('-');
+    const mIdx = Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1));
+    const dayNum = parseInt(parts[2], 10);
+    return `${MONTH_SHORT[mIdx]} ${dayNum}`;
+  }
+
+  function formatReceiptDayTileTitle(dateStr) {
+    const clean = normalizeReceiptDate(dateStr);
+    if (!clean) return 'Undated Receipts';
+    const parts = clean.split('-').map((x) => parseInt(x, 10));
+    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+    const wkDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const wk = Number.isNaN(dt.getTime()) ? '' : `${wkDays[dt.getDay()]}, `;
+    return `${wk}${MONTH_SHORT[Math.max(0, Math.min(11, parts[1] - 1))]} ${parts[2]}`;
+  }
+
+  function compareEntriesByDate(a, b, dir = 'asc', idxA = 0, idxB = 0) {
+    const da = normalizeReceiptDate(a && a.receiptDate);
+    const db = normalizeReceiptDate(b && b.receiptDate);
+    if (da && !db) return -1;
+    if (!da && db) return 1;
+    if (da && db && da !== db) {
+      return dir === 'desc' ? db.localeCompare(da) : da.localeCompare(db);
+    }
+    const oa = (a && Number.isFinite(a.dayOrder)) ? a.dayOrder : 999999;
+    const ob = (b && Number.isFinite(b.dayOrder)) ? b.dayOrder : 999999;
+    if (oa !== ob) return oa - ob;
+    return idxA - idxB;
+  }
+
+  function resolveReceiptEntryByKey(keyStr, monthKey = activeMonth) {
+    const parts = String(keyStr || '').split('::');
+    if (parts.length < 3) return null;
+    const [catId, subId, entId] = parts;
+    const yearObj = ensureYearObj(activeYear);
+    const cat = (yearObj.categories || []).find((c) => c.id === catId);
+    if (!cat) return null;
+    if (subId) {
+      const sub = getCategorySubItems(cat).find((s) => s.id === subId);
+      if (!sub) return null;
+      return getSubItemMonthEntries(sub, monthKey).find((e) => e.id === entId) || null;
+    }
+    return getMonthEntries(cat, monthKey).find((e) => e.id === entId) || null;
+  }
+
+  async function persistCreditCardDayOrder(orderedKeys) {
+    if (!Array.isArray(orderedKeys) || orderedKeys.length === 0) return;
+    let changed = false;
+    orderedKeys.forEach((k, idx) => {
+      const ent = resolveReceiptEntryByKey(k, activeMonth);
+      if (ent && ent.dayOrder !== idx) {
+        ent.dayOrder = idx;
+        changed = true;
+      }
+    });
+    if (changed) {
+      await persistState();
+      renderBudgetView();
+    }
+  }
+
   function getYearMonthAllCardBreakdown(yearObj, monthKey) {
     const cats = (yearObj.categories || []).filter((c) => !isLoanCategory(c));
     const cardMap = new Map(); // lowerKey -> { key, displayName, totalCents, unpaidCents, paidCents, count, unpaidCount, paidCount, items: [] }
@@ -641,7 +725,9 @@
         catName,
         subName: subName || '',
         amountCents: amt,
-        isUnpaid
+        isUnpaid,
+        receiptDate: normalizeReceiptDate(ent.receiptDate),
+        dayOrder: Number.isFinite(ent.dayOrder) ? ent.dayOrder : null
       });
     };
 
@@ -700,6 +786,9 @@
 
     $('btnCcFilterAll').classList.toggle('active', ccSummaryFilter === 'all');
     $('btnCcFilterUnpaid').classList.toggle('active', ccSummaryFilter === 'unpaid');
+    if ($('btnCcSortToggle')) {
+      $('btnCcSortToggle').textContent = ccSummarySortDir === 'desc' ? '📅 Newest First' : '📅 Oldest First';
+    }
 
     const markAllBtn = $('btnCcSumMarkAllPaid');
     if (markAllBtn) {
@@ -823,26 +912,83 @@
         ? `Unpaid: ${formatCents(g.unpaidCents)} (${g.unpaidCount}) • Paid: ${formatCents(g.paidCents)} (${g.paidCount})`
         : `${shownCount} ${shownCount === 1 ? 'purchase' : 'purchases'} in ${mName} ${activeYear}`;
 
-      const rowsHtml = g.filteredItems.map((it) => {
-        const catPath = it.subName ? `${it.catName} → ${it.subName}` : it.catName;
-        const badge = it.isUnpaid
-          ? '<span class="receipt-dd-status is-card">💳 Unpaid</span>'
-          : '<span class="receipt-dd-status is-paid">✓ Paid</span>';
+      // Group receipts into chronological day tiles (Undated tile always at the bottom)
+      const dayMap = new Map();
+      g.filteredItems.forEach((it, origIdx) => {
+        const dKey = it.receiptDate || '__UNDATED__';
+        if (!dayMap.has(dKey)) dayMap.set(dKey, []);
+        dayMap.get(dKey).push({ it, origIdx });
+      });
+
+      const sortedDayKeys = Array.from(dayMap.keys()).sort((a, b) => {
+        if (a === '__UNDATED__' && b !== '__UNDATED__') return 1;
+        if (b === '__UNDATED__' && a !== '__UNDATED__') return -1;
+        return ccSummarySortDir === 'desc' ? b.localeCompare(a) : a.localeCompare(b);
+      });
+
+      const dayTilesHtml = sortedDayKeys.map((dKey) => {
+        const bucket = dayMap.get(dKey) || [];
+        bucket.sort((a, b) => {
+          const oa = Number.isFinite(a.it.dayOrder) ? a.it.dayOrder : 999999;
+          const ob = Number.isFinite(b.it.dayOrder) ? b.it.dayOrder : 999999;
+          if (oa !== ob) return oa - ob;
+          return a.origIdx - b.origIdx;
+        });
+
+        const dayTotalCents = bucket.reduce((sum, x) => sum + (x.it.amountCents || 0), 0);
+        const isUndated = dKey === '__UNDATED__';
+        const dayTitle = isUndated ? '📋 Undated Receipts' : `📅 ${formatReceiptDayTileTitle(dKey)}`;
+        const canReorder = bucket.length > 1;
+
+        const tileRowsHtml = bucket.map(({ it }, rowIdx) => {
+          const catPath = it.subName ? `${it.catName} → ${it.subName}` : it.catName;
+          const badge = it.isUnpaid
+            ? '<span class="receipt-dd-status is-card">💳 Unpaid</span>'
+            : '<span class="receipt-dd-status is-paid">✓ Paid</span>';
+          const itemKey = `${it.catId}::${it.subId || ''}::${it.entId}`;
+          const dragHandleHtml = canReorder
+            ? `<button type="button" class="cc-drag-handle" data-cc-drag-handle title="Drag to reorder within this day" aria-label="Drag to reorder ${escapeHtml(it.storeLabel)}">⠿</button>`
+            : '';
+          const nudgesHtml = canReorder
+            ? `<div class="cc-reorder-nudges">
+                <button type="button" class="cc-nudge-btn" data-cc-move-dir="-1" title="Move up"${rowIdx === 0 ? ' disabled' : ''} aria-label="Move ${escapeHtml(it.storeLabel)} up">▲</button>
+                <button type="button" class="cc-nudge-btn" data-cc-move-dir="1" title="Move down"${rowIdx === bucket.length - 1 ? ' disabled' : ''} aria-label="Move ${escapeHtml(it.storeLabel)} down">▼</button>
+              </div>`
+            : '';
+          return `
+            <div class="cc-day-item-wrap" data-cc-item-key="${escapeHtml(itemKey)}">
+              ${dragHandleHtml}
+              <button type="button" class="cc-sum-item-row${it.isUnpaid ? ' is-unpaid' : ''}" data-cc-jump-cat="${escapeHtml(it.catId)}" data-cc-jump-sub="${escapeHtml(it.subId)}" data-cc-jump-ent="${escapeHtml(it.entId)}" title="Tap to edit this receipt (change date, card, or amount)">
+                <div class="cc-sum-item-left">
+                  <div class="cc-sum-item-store">
+                    ${badge}
+                    <span>${escapeHtml(it.storeLabel)}</span>
+                  </div>
+                  ${it.note ? `<div class="cc-sum-item-note">📝 ${escapeHtml(it.note)}</div>` : ''}
+                  <div class="cc-sum-item-cat">${escapeHtml(catPath)}</div>
+                </div>
+                <div class="cc-sum-item-right num">
+                  <span>${formatCents(it.amountCents)}</span>
+                  <span class="receipt-dd-edit-btn">✎ Edit</span>
+                </div>
+              </button>
+              ${nudgesHtml}
+            </div>`;
+        }).join('');
+
         return `
-          <button type="button" class="cc-sum-item-row${it.isUnpaid ? ' is-unpaid' : ''}" data-cc-jump-cat="${escapeHtml(it.catId)}" data-cc-jump-sub="${escapeHtml(it.subId)}" data-cc-jump-ent="${escapeHtml(it.entId)}" title="Tap to edit this receipt (assign credit card or change amount)">
-            <div class="cc-sum-item-left">
-              <div class="cc-sum-item-store">
-                ${badge}
-                <span>${escapeHtml(it.storeLabel)}</span>
-              </div>
-              ${it.note ? `<div class="cc-sum-item-note">📝 ${escapeHtml(it.note)}</div>` : ''}
-              <div class="cc-sum-item-cat">${escapeHtml(catPath)}</div>
+          <div class="cc-day-tile${isUndated ? ' is-undated' : ''}">
+            <div class="cc-day-tile-header">
+              <span class="cc-day-tile-title">
+                <span>${escapeHtml(dayTitle)}</span>
+                <span class="badge-mini num">${bucket.length}</span>
+              </span>
+              <span class="cc-day-tile-total num">${formatCents(dayTotalCents)}</span>
             </div>
-            <div class="cc-sum-item-right num">
-              <span>${formatCents(it.amountCents)}</span>
-              <span class="receipt-dd-edit-btn">✎ Edit</span>
+            <div class="cc-day-tile-list" data-cc-day-list="${escapeHtml(dKey)}">
+              ${tileRowsHtml}
             </div>
-          </button>`;
+          </div>`;
       }).join('');
 
       return `
@@ -861,8 +1007,8 @@
           <div class="cc-sum-card-subbar num">
             <span>${escapeHtml(subbarText)}</span>
           </div>
-          <div class="cc-sum-items-list">
-            ${rowsHtml}
+          <div class="cc-day-tiles-wrap">
+            ${dayTilesHtml}
           </div>
         </div>`;
     }).join('') + pendingSectionHtml;
@@ -877,7 +1023,7 @@
     $('modalCreditCardSummary').classList.add('open');
   }
 
-  function applyDeltaToCategoryMonth(cat, monthKey, deltaCents, label = '', payType = null, cardName = '', note = '') {
+  function applyDeltaToCategoryMonth(cat, monthKey, deltaCents, label = '', payType = null, cardName = '', note = '', receiptDate = '') {
     if (!deltaCents || Number.isNaN(deltaCents)) return false;
     if (!cat.monthlyActualsCents) cat.monthlyActualsCents = createEmptyMonthMap();
     const entries = getMonthEntries(cat, monthKey);
@@ -899,7 +1045,8 @@
       note: String(note || '').trim(),
       payType: resolvedPayType,
       cardName: resolvedCard,
-      wasCard: resolvedPayType === 'card'
+      wasCard: resolvedPayType === 'card',
+      receiptDate: normalizeReceiptDate(receiptDate)
     });
     syncCategoryFromEntries(cat, monthKey);
     return true;
@@ -1527,6 +1674,7 @@
       const cardName = fundedBy === 'card' ? String(targetObj.autoFundedCard || '').trim() : '';
       const payType = fundedBy === 'card' ? 'card' : (fundedBy === 'hsa' ? 'hsa' : 'paid');
 
+      const autoDateStr = `${curYear}-${curMonthKey}-${String(clampedDay).padStart(2, '0')}`;
       entries.push({
         id: uid('ent'),
         amountCents: postCents,
@@ -1534,7 +1682,8 @@
         payType,
         cardName,
         wasCard: payType === 'card',
-        isAutoPosted: true
+        isAutoPosted: true,
+        receiptDate: autoDateStr
       });
       if (isSub) {
         syncSubItemFromEntries(targetObj, curMonthKey);
@@ -5443,7 +5592,8 @@
           let activeReceiptEditorHtml = '';
           let ccUnpaidInMenuCount = 0;
 
-          const dropdownRowsHtml = combinedReceiptItems.map((item, eIdx) => {
+          const sortedReceiptItems = combinedReceiptItems.map((item, idx) => ({ item, idx })).sort((a, b) => compareEntriesByDate(a.item.ent, b.item.ent, 'asc', a.idx, b.idx)).map((x) => x.item);
+          const dropdownRowsHtml = sortedReceiptItems.map((item, eIdx) => {
             const ent = item.ent;
             const entLabel = (ent.label || '').trim() || `Receipt #${eIdx + 1}`;
             const entAmt = ent.amountCents || 0;
@@ -5498,6 +5648,8 @@
               : (isHsaEntry
                 ? `<span class="receipt-dd-status is-hsa">🏥 HSA</span>`
                 : `<span class="receipt-dd-status is-paid">✓ Paid${cardLblText ? ` (${escapeHtml(cardLblText)})` : ''}</span>`);
+            const dateBadgeTxt = formatReceiptDateShort(ent.receiptDate);
+            const dateBadgeHtml = dateBadgeTxt ? `<span class="receipt-date-badge num">📅 ${escapeHtml(dateBadgeTxt)}</span>` : '';
             const refundTagHtml = entAmt < 0 ? `<span class="receipt-refund-badge">↩ Refund</span>` : '';
             const subTagHtml = item.subName ? `<span class="receipt-sub-tag">${escapeHtml(item.subName)}</span>` : '';
             const rowHint = isCardUnpaid
@@ -5508,6 +5660,7 @@
               <button type="button" class="receipt-dd-row ${rowStateCls}" data-edit-ent-pill="${cat.id}" data-sub-id="${item.subId || ''}" data-ent-id="${ent.id}" title="${rowHint}" role="menuitem">
                 <div class="receipt-dd-left">
                   <div class="receipt-dd-top">
+                    ${dateBadgeHtml}
                     ${statusBadgeHtml}
                     ${refundTagHtml}
                     ${subTagHtml}
@@ -6314,6 +6467,7 @@
       if (delBtn) delBtn.style.display = 'inline-flex';
 
       populateGrMonthSelect(targetMonth);
+      if ($('grDateInput')) $('grDateInput').value = normalizeReceiptDate(ent.receiptDate);
       globalSingleTargetVal = sub ? `${cat.id}::${sub.id}` : cat.id;
       syncGlobalSingleTargetButton();
 
@@ -6360,6 +6514,7 @@
     if (delBtn) delBtn.style.display = 'none';
 
     populateGrMonthSelect(activeMonth);
+    if ($('grDateInput')) $('grDateInput').value = getDefaultReceiptDateForMonth(activeYear, activeMonth);
     updateGlobalReceiptHeaderText();
 
     let preTarget = '';
@@ -8434,19 +8589,25 @@
       return;
     }
 
-    listEl.innerHTML = entries
+    const sortedEntries = entries
+      .map((ent, origIdx) => ({ ent, origIdx }))
+      .sort((a, b) => compareEntriesByDate(a.ent, b.ent, 'asc', a.origIdx, b.origIdx))
+      .map((x) => x.ent);
+
+    listEl.innerHTML = sortedEntries
       .map((ent, idx) => {
         const amtCents = ent.amountCents || 0;
         const valStr = (amtCents / 100).toFixed(2);
         const signClass = amtCents < 0 ? 'is-neg' : 'is-pos';
         const canFullEdit = !isLoanCategory(cat);
         const editBtnHtml = canFullEdit
-          ? `<button type="button" class="subitem-edit-btn" data-ent-edit="${ent.id}" title="Edit full receipt details (category, sub-item, month, card, refund)">✎</button>`
+          ? `<button type="button" class="subitem-edit-btn" data-ent-edit="${ent.id}" title="Edit full receipt details (category, sub-item, month, date, card, refund)">✎</button>`
           : '';
+        const entDateLbl = formatReceiptDateShort(ent.receiptDate);
         return `
           <div class="entry-log-row">
             <div class="entry-log-top${canFullEdit ? ' has-edit' : ''}">
-              <span class="entry-idx-badge num">#${idx + 1}</span>
+              <span class="entry-idx-badge num">${entDateLbl ? escapeHtml(entDateLbl) : `#${idx + 1}`}</span>
               <input type="text" class="entry-label-input" data-ent-label="${ent.id}" value="${escapeHtml(ent.label || '')}" placeholder="Store / note (optional)" aria-label="Entry ${idx + 1} note">
               <div class="subitem-amt-wrap">
                 <span class="entry-prefix" style="left:8px;">$</span>
@@ -11352,7 +11513,35 @@
       if (e.target === $('modalGlobalReceipt')) closeGlobalReceipt(true);
     });
     if ($('grMonthSelect')) {
-      $('grMonthSelect').addEventListener('change', updateGlobalReceiptHeaderText);
+      $('grMonthSelect').addEventListener('change', () => {
+        const chosenMo = $('grMonthSelect').value;
+        if ($('grDateInput') && MONTHS.includes(chosenMo)) {
+          const curVal = normalizeReceiptDate($('grDateInput').value);
+          if (curVal) {
+            const parts = curVal.split('-');
+            const yrNum = parseInt(String(activeYear), 10) || parseInt(parts[0], 10);
+            const moNum = parseInt(chosenMo, 10);
+            const maxDay = new Date(yrNum, moNum, 0).getDate();
+            const clampedDay = Math.min(parseInt(parts[2], 10) || 1, maxDay);
+            $('grDateInput').value = `${yrNum}-${chosenMo}-${String(clampedDay).padStart(2, '0')}`;
+          } else if (!editingReceiptContext) {
+            $('grDateInput').value = getDefaultReceiptDateForMonth(activeYear, chosenMo);
+          }
+        }
+        updateGlobalReceiptHeaderText();
+      });
+    }
+    if ($('grDateInput')) {
+      $('grDateInput').addEventListener('change', () => {
+        const cleanDate = normalizeReceiptDate($('grDateInput').value);
+        if (cleanDate && $('grMonthSelect')) {
+          const moPart = cleanDate.slice(5, 7);
+          if (MONTHS.includes(moPart) && $('grMonthSelect').value !== moPart) {
+            $('grMonthSelect').value = moPart;
+            updateGlobalReceiptHeaderText();
+          }
+        }
+      });
     }
 
     $('btnReceiptModeSingle').addEventListener('click', () => setGlobalReceiptMode('single'));
@@ -11656,6 +11845,7 @@
       const receiptNote = ($('grNoteInput') ? $('grNoteInput').value : '').trim();
       const payType = normalizeEntryPayType($('grPayTypeInput').value);
       const cardName = payType === 'card' ? ($('grCardInput') ? $('grCardInput').value.trim() : '') : '';
+      const receiptDateVal = normalizeReceiptDate($('grDateInput') ? $('grDateInput').value : '');
       const targetMonthKey = ($('grMonthSelect') && MONTHS.includes($('grMonthSelect').value))
         ? $('grMonthSelect').value
         : activeMonth;
@@ -11697,6 +11887,7 @@
         ent.label = storeLabel;
         ent.note = receiptNote;
         ent.amountCents = finalCents;
+        ent.receiptDate = receiptDateVal;
         ent.payType = payType;
         if (payType === 'card') {
           ent.wasCard = true;
@@ -11799,9 +11990,9 @@
         if (storeLabel) rememberGlobalStore(storeLabel);
         if (cardName) rememberCreditCard(cardName);
         if (target.sub) {
-          applyDeltaToSubItemMonth(target.cat, target.sub, targetMonthKey, finalCents, storeLabel, payType, cardName, receiptNote);
+          applyDeltaToSubItemMonth(target.cat, target.sub, targetMonthKey, finalCents, storeLabel, payType, cardName, receiptNote, receiptDateVal);
         } else {
-          applyDeltaToCategoryMonth(target.cat, targetMonthKey, finalCents, storeLabel, payType, cardName, receiptNote);
+          applyDeltaToCategoryMonth(target.cat, targetMonthKey, finalCents, storeLabel, payType, cardName, receiptNote, receiptDateVal);
         }
         await persistState();
         closeGlobalReceipt(false);
@@ -11854,9 +12045,9 @@
       const lbl = storeLabel || 'Split Receipt';
       for (const p of postings) {
         if (p.target.sub) {
-          applyDeltaToSubItemMonth(p.target.cat, p.target.sub, targetMonthKey, p.cents, lbl, payType, cardName, receiptNote);
+          applyDeltaToSubItemMonth(p.target.cat, p.target.sub, targetMonthKey, p.cents, lbl, payType, cardName, receiptNote, receiptDateVal);
         } else {
-          applyDeltaToCategoryMonth(p.target.cat, targetMonthKey, p.cents, lbl, payType, cardName, receiptNote);
+          applyDeltaToCategoryMonth(p.target.cat, targetMonthKey, p.cents, lbl, payType, cardName, receiptNote, receiptDateVal);
         }
       }
 
@@ -12834,7 +13025,84 @@
       });
     });
 
+    if ($('btnCcSortToggle')) {
+      $('btnCcSortToggle').addEventListener('click', () => {
+        ccSummarySortDir = ccSummarySortDir === 'asc' ? 'desc' : 'asc';
+        renderCreditCardSummaryModal();
+      });
+    }
+
+    // Touch-friendly pointer drag-to-reorder within each day tile
+    $('ccSummaryCardsList').addEventListener('pointerdown', (e) => {
+      const handle = e.target.closest('[data-cc-drag-handle]');
+      if (!handle) return;
+      const itemWrap = handle.closest('.cc-day-item-wrap');
+      const dayList = itemWrap ? itemWrap.closest('.cc-day-tile-list') : null;
+      if (!itemWrap || !dayList) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      itemWrap.classList.add('is-dragging');
+      const pointerId = e.pointerId;
+      if (handle.setPointerCapture) {
+        try { handle.setPointerCapture(pointerId); } catch (_) {}
+      }
+
+      const onMove = (ev) => {
+        ev.preventDefault();
+        const siblings = Array.from(dayList.querySelectorAll('.cc-day-item-wrap'));
+        for (const sib of siblings) {
+          if (sib === itemWrap) continue;
+          const rect = sib.getBoundingClientRect();
+          const midY = rect.top + rect.height / 2;
+          if (ev.clientY < midY && itemWrap.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_PRECEDING) {
+            dayList.insertBefore(itemWrap, sib);
+            break;
+          } else if (ev.clientY > midY && itemWrap.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_FOLLOWING) {
+            dayList.insertBefore(itemWrap, sib.nextSibling);
+            break;
+          }
+        }
+      };
+
+      const onEnd = async () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onEnd);
+        window.removeEventListener('pointercancel', onEnd);
+        itemWrap.classList.remove('is-dragging');
+        const orderedKeys = Array.from(dayList.querySelectorAll('.cc-day-item-wrap'))
+          .map((el) => el.dataset.ccItemKey)
+          .filter(Boolean);
+        await persistCreditCardDayOrder(orderedKeys);
+        renderCreditCardSummaryModal();
+      };
+
+      window.addEventListener('pointermove', onMove, { passive: false });
+      window.addEventListener('pointerup', onEnd);
+      window.addEventListener('pointercancel', onEnd);
+    });
+
     $('ccSummaryCardsList').addEventListener('click', async (e) => {
+      const moveBtn = e.target.closest('[data-cc-move-dir]');
+      if (moveBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const dir = parseInt(moveBtn.dataset.ccMoveDir, 10);
+        const itemWrap = moveBtn.closest('.cc-day-item-wrap');
+        const dayList = itemWrap ? itemWrap.closest('.cc-day-tile-list') : null;
+        if (!itemWrap || !dayList || Number.isNaN(dir)) return;
+        const rows = Array.from(dayList.querySelectorAll('.cc-day-item-wrap'));
+        const curIdx = rows.indexOf(itemWrap);
+        const nextIdx = curIdx + dir;
+        if (curIdx < 0 || nextIdx < 0 || nextIdx >= rows.length) return;
+        const keys = rows.map((el) => el.dataset.ccItemKey).filter(Boolean);
+        const [moved] = keys.splice(curIdx, 1);
+        keys.splice(nextIdx, 0, moved);
+        await persistCreditCardDayOrder(keys);
+        renderCreditCardSummaryModal();
+        return;
+      }
+
       const jumpRow = e.target.closest('[data-cc-jump-cat]');
       if (jumpRow) {
         const catId = jumpRow.dataset.ccJumpCat;
