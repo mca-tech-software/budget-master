@@ -1,5 +1,5 @@
 /**
- * Budget Master v103 — Main Application Controller
+ * Budget Master v104 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '103';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '104';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -2866,11 +2866,50 @@
     if (banner) banner.classList.add('show');
   }
 
-  async function shareOrDownloadFile(blob, fileName, mimeType, shareTitle, fallbackToast) {
+  async function saveWithNativePickerIfSupported(blob, suggestedName, isText = false) {
+    if (typeof window === 'undefined' || typeof window.showSaveFilePicker !== 'function') {
+      return 'unsupported';
+    }
     try {
-      if (typeof navigator !== 'undefined' && typeof File === 'function') {
+      const types = isText
+        ? [{ description: 'Budget Master Encrypted Vault (.vault.txt)', accept: { 'text/plain': ['.txt'] } }]
+        : [{ description: 'Budget Master Encrypted Vault (.vault.json)', accept: { 'application/json': ['.json'] } }];
+      const handle = await window.showSaveFilePicker({
+        suggestedName,
+        types
+      });
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      showToast(`Saved ${suggestedName}`);
+      return 'saved';
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        showToast('Export canceled.');
+        return 'canceled';
+      }
+      return 'unsupported';
+    }
+  }
+
+  async function shareOrDownloadFile(blob, fileName, mimeType, shareTitle, fallbackToast, opts = {}) {
+    try {
+      if (typeof navigator !== 'undefined' && typeof File === 'function' && navigator.canShare && navigator.share) {
+        // Chrome blocks .json in Web Share API; prefer .vault.txt (text/plain) when provided so Google Drive / Save to Files opens reliably
+        if (opts && opts.shareAsTxtName) {
+          const txtBlob = new Blob([blob], { type: 'text/plain' });
+          const txtFile = new File([txtBlob], opts.shareAsTxtName, { type: 'text/plain' });
+          if (navigator.canShare({ files: [txtFile] })) {
+            await navigator.share({
+              files: [txtFile],
+              title: shareTitle || opts.shareAsTxtName
+            });
+            showToast('Share sheet closed — backup saved if selected.');
+            return;
+          }
+        }
         const file = new File([blob], fileName, { type: mimeType || blob.type || 'application/octet-stream' });
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        if (navigator.canShare({ files: [file] })) {
           await navigator.share({
             files: [file],
             title: shareTitle || fileName
@@ -2884,10 +2923,14 @@
         showToast('Export canceled.');
         return;
       }
-      // Fall through to standard download on non-cancel errors
+      // Fall through to native Save As picker or standard download
     }
+
+    const pickerRes = await saveWithNativePickerIfSupported(blob, fileName, false);
+    if (pickerRes === 'saved' || pickerRes === 'canceled') return;
+
     triggerLocalDownload(blob, fileName);
-    showToast(fallbackToast || `${fileName} downloaded`);
+    showToast(fallbackToast || `${fileName} saved to your Downloads folder`);
   }
 
   let lastResumeUpdateCheckTs = 0;
@@ -6145,6 +6188,28 @@
     }
   }
 
+  function computeSingleReceiptAmountWithOptionalTax() {
+    const raw = ($('grSingleAmountInput') ? $('grSingleAmountInput').value : '').trim();
+    const parsed = parseMathExpressionToCents(raw);
+    if (parsed.error || parsed.cents === null) return parsed;
+    if (globalSingleSign !== 'refund') return { ...parsed, taxPct: 0, taxCents: 0, baseCents: parsed.cents };
+    const taxRaw = ($('grRefundTaxPctInput') ? $('grRefundTaxPctInput').value : '').trim();
+    if (!taxRaw) return { ...parsed, taxPct: 0, taxCents: 0, baseCents: Math.abs(parsed.cents) };
+    const taxPct = parseFloat(taxRaw.replace('%', '').trim());
+    if (Number.isNaN(taxPct) || taxPct < 0 || taxPct > 50) {
+      return { error: 'Enter a valid Tax % between 0 and 50.', cents: null };
+    }
+    const baseCents = Math.abs(parsed.cents);
+    const taxCents = Math.round(baseCents * (taxPct / 100));
+    return {
+      ...parsed,
+      baseCents,
+      taxPct,
+      taxCents,
+      cents: baseCents + taxCents
+    };
+  }
+
   function setGlobalSingleSignUI(sign) {
     globalSingleSign = sign === 'refund' ? 'refund' : 'charge';
     const isRef = globalSingleSign === 'refund';
@@ -6156,6 +6221,8 @@
     if (rfBtn) rfBtn.classList.toggle('active-refund', isRef);
     const pfx = $('grSingleAmtPrefix');
     if (pfx) pfx.textContent = isRef ? '−$' : '$';
+    const taxRow = $('grRefundTaxRow');
+    if (taxRow) taxRow.style.display = (isRef && !editingReceiptContext) ? 'flex' : 'none';
     const saveBtn = $('btnSaveGlobalReceipt');
     if (saveBtn && globalReceiptMode === 'single') {
       saveBtn.textContent = editingReceiptContext
@@ -6174,16 +6241,20 @@
       el.className = globalSingleSign === 'refund' ? 'math-live-preview num is-refund' : 'math-live-preview num';
       return;
     }
-    const parsed = parseMathExpressionToCents(raw);
+    const parsed = computeSingleReceiptAmountWithOptionalTax();
     if (parsed.error) {
       el.textContent = parsed.error;
       el.className = 'math-live-preview num is-err';
     } else if (parsed.cents !== null) {
       if (globalSingleSign === 'refund') {
         const negCents = -Math.abs(parsed.cents);
-        el.textContent = parsed.expr
-          ? `Saves as Refund: ${formatCents(negCents)}`
-          : `Refund credit: ${formatCents(negCents)}`;
+        if (parsed.taxPct > 0) {
+          el.textContent = `Refund credit: ${formatCents(negCents)} (${formatCents(parsed.baseCents)} + ${parsed.taxPct}% tax ${formatCents(parsed.taxCents)})`;
+        } else {
+          el.textContent = parsed.expr
+            ? `Saves as Refund: ${formatCents(negCents)}`
+            : `Refund credit: ${formatCents(negCents)}`;
+        }
         el.className = 'math-live-preview num is-refund';
       } else {
         el.textContent = parsed.expr
@@ -6418,6 +6489,9 @@
       $('globalReceiptMonthHint').textContent = origMo !== chosenMo
         ? `Moves this receipt from ${origName} to ${chosenName} ${activeYear}. Change category, sub-item, card, or amount anytime.`
         : `Editing ${origName} ${activeYear} receipt. Change category, sub-item, month, card, refund status, or amount anytime.`;
+    } else if (globalReceiptIsLinkedRefund) {
+      $('globalReceiptTitle').textContent = `↩ Log Refund — ${chosenName} ${activeYear}`;
+      $('globalReceiptMonthHint').textContent = `Original charge stays untouched. Enter the refund amount for ${chosenName} ${activeYear} (add optional Tax % if entering a pre-tax item price).`;
     } else {
       $('globalReceiptTitle').textContent = `🧾 Add Receipt — ${chosenName} ${activeYear}`;
       $('globalReceiptMonthHint').textContent = `Logs into ${chosenName} ${activeYear}. Enter exact cents or inline math (e.g. 10 + 14.99 + 6.50).`;
@@ -6481,8 +6555,15 @@
       renderGlobalRecentStoresUI();
       renderGlobalCreditCardsUI();
 
+      globalReceiptIsLinkedRefund = false;
+      globalReceiptReturnToCardSummary = false;
+      globalReceiptReturnToEntriesCatId = null;
+      if ($('grRefundTaxPctInput')) $('grRefundTaxPctInput').value = '';
+
       const entAmt = ent.amountCents || 0;
       const isNeg = entAmt < 0;
+      const logRefBtn = $('btnLogRefundFromReceipt');
+      if (logRefBtn) logRefBtn.style.display = isNeg ? 'none' : 'inline-flex';
       $('grSingleAmountInput').value = (Math.abs(entAmt) / 100).toFixed(2);
       setGlobalSingleSignUI(isNeg ? 'refund' : 'charge');
       setGlobalReceiptMode('single');
@@ -6496,6 +6577,9 @@
   }
 
   let globalReceiptReturnSubItemsCatId = null;
+  let globalReceiptReturnToCardSummary = false;
+  let globalReceiptReturnToEntriesCatId = null;
+  let globalReceiptIsLinkedRefund = false;
 
   function openGlobalReceiptModal(preferredCatId = null, preferredSubId = null, opts = {}) {
     try {
@@ -6507,11 +6591,17 @@
     }
 
     editingReceiptContext = null;
+    globalReceiptIsLinkedRefund = false;
     globalReceiptReturnSubItemsCatId = (opts && opts.returnToSubItemsCatId) ? opts.returnToSubItemsCatId : null;
+    globalReceiptReturnToCardSummary = Boolean(opts && opts.returnToCardSummary);
+    globalReceiptReturnToEntriesCatId = (opts && opts.returnToEntriesCatId) ? opts.returnToEntriesCatId : null;
+    if ($('grRefundTaxPctInput')) $('grRefundTaxPctInput').value = '';
     const modeSwitch = $('grModeSwitch');
     if (modeSwitch) modeSwitch.style.display = 'grid';
     const delBtn = $('btnDeleteGlobalReceipt');
     if (delBtn) delBtn.style.display = 'none';
+    const logRefBtn = $('btnLogRefundFromReceipt');
+    if (logRefBtn) logRefBtn.style.display = 'none';
 
     populateGrMonthSelect(activeMonth);
     if ($('grDateInput')) $('grDateInput').value = getDefaultReceiptDateForMonth(activeYear, activeMonth);
@@ -7845,6 +7935,8 @@
             name: sub.name,
             note: sub.note || '',
             paymentMethod: normalizePaymentMethod(sub.paymentMethod),
+            autoFundedBy: normalizeAutoFundedBy(sub.autoFundedBy),
+            autoFundedCard: normalizeAutoFundedBy(sub.autoFundedBy) === 'card' ? String(sub.autoFundedCard || '').trim() : '',
             frequency: normalizeFrequency(sub.frequency),
             billMonth: normalizeBillMonth(sub.billMonth),
             dueDay: normalizeDueDay(sub.dueDay),
@@ -7855,8 +7947,11 @@
             id: uid('cat'),
             name: r.name,
             group: r.group,
+            description: String(r.sourceCat.description || '').trim(),
             annualBudgetCents: r.proposedCents,
             paymentMethod: normalizePaymentMethod(r.sourceCat.paymentMethod),
+            autoFundedBy: normalizeAutoFundedBy(r.sourceCat.autoFundedBy),
+            autoFundedCard: normalizeAutoFundedBy(r.sourceCat.autoFundedBy) === 'card' ? String(r.sourceCat.autoFundedCard || '').trim() : '',
             frequency: normalizeFrequency(r.sourceCat.frequency),
             billMonth: normalizeBillMonth(r.sourceCat.billMonth),
             dueDay: normalizeDueDay(r.sourceCat.dueDay),
@@ -7864,6 +7959,7 @@
             rollover: r.rollover,
             flexiblePacing: Boolean(r.sourceCat.flexiblePacing),
             usePriorReserve: Boolean(r.sourceCat.usePriorReserve || (r.sourceCat.nextYearReserveCents || 0) > 0),
+            reserveNoRollover: Boolean(r.sourceCat.reserveNoRollover),
             priorReserveCents: computeNextYearCategoryReserveCarryCents(r.sourceCat, sweepByRow.get(r) || 0),
             nextYearReserveCents: Math.max(0, Math.round(Number(r.sourceCat.nextYearReserveCents) || 0)),
             defaultPayType: getCategoryDefaultPayType(r.sourceCat),
@@ -7891,6 +7987,8 @@
           name: sub.name,
           note: sub.note || '',
           paymentMethod: normalizePaymentMethod(sub.paymentMethod),
+          autoFundedBy: normalizeAutoFundedBy(sub.autoFundedBy),
+          autoFundedCard: normalizeAutoFundedBy(sub.autoFundedBy) === 'card' ? String(sub.autoFundedCard || '').trim() : '',
           frequency: normalizeFrequency(sub.frequency),
           billMonth: normalizeBillMonth(sub.billMonth),
           dueDay: normalizeDueDay(sub.dueDay),
@@ -7901,8 +7999,11 @@
           id: uid('cat'),
           name: r.name,
           group: r.group,
+          description: String(r.sourceCat.description || '').trim(),
           annualBudgetCents: r.proposedCents,
           paymentMethod: normalizePaymentMethod(r.sourceCat.paymentMethod),
+          autoFundedBy: normalizeAutoFundedBy(r.sourceCat.autoFundedBy),
+          autoFundedCard: normalizeAutoFundedBy(r.sourceCat.autoFundedBy) === 'card' ? String(r.sourceCat.autoFundedCard || '').trim() : '',
           frequency: normalizeFrequency(r.sourceCat.frequency),
           billMonth: normalizeBillMonth(r.sourceCat.billMonth),
           dueDay: normalizeDueDay(r.sourceCat.dueDay),
@@ -7910,6 +8011,7 @@
           rollover: r.rollover,
           flexiblePacing: Boolean(r.sourceCat.flexiblePacing),
           usePriorReserve: Boolean(r.sourceCat.usePriorReserve || (r.sourceCat.nextYearReserveCents || 0) > 0),
+          reserveNoRollover: Boolean(r.sourceCat.reserveNoRollover),
           priorReserveCents: computeNextYearCategoryReserveCarryCents(r.sourceCat, sweepByRow.get(r) || 0),
           nextYearReserveCents: Math.max(0, Math.round(Number(r.sourceCat.nextYearReserveCents) || 0)),
           defaultPayType: getCategoryDefaultPayType(r.sourceCat),
@@ -10411,16 +10513,18 @@
         if (!pendingShareExport) return;
         const p = pendingShareExport;
         closePassphraseModal();
-        shareOrDownloadFile(p.blob, p.fileName, p.mimeType, p.shareTitle, p.fallbackToast);
+        shareOrDownloadFile(p.blob, p.fileName, p.mimeType, p.shareTitle, p.fallbackToast, { shareAsTxtName: p.shareAsTxtName || '' });
       });
     }
     if ($('btnPassDownloadFallback')) {
-      $('btnPassDownloadFallback').addEventListener('click', () => {
+      $('btnPassDownloadFallback').addEventListener('click', async () => {
         if (!pendingShareExport) return;
         const p = pendingShareExport;
         closePassphraseModal();
+        const pickerRes = await saveWithNativePickerIfSupported(p.blob, p.fileName, false);
+        if (pickerRes === 'saved' || pickerRes === 'canceled') return;
         triggerLocalDownload(p.blob, p.fileName);
-        showToast(p.fallbackToast || `${p.fileName} downloaded`);
+        showToast(p.fallbackToast || `${p.fileName} saved to your Downloads folder`);
       });
     }
 
@@ -11241,7 +11345,7 @@
       try {
         const env = JSON.parse(await file.text());
         if (!env || !env.encrypted || !env.ciphertextB64) {
-          throw new Error('Selected file is not an encrypted Budget Master .vault.json backup.');
+          throw new Error('Selected file is not an encrypted Budget Master (.vault.json / .vault.txt) backup.');
         }
         openPassphraseModal({
           title: 'Decrypt & Initialize Vault',
@@ -11475,35 +11579,34 @@
 
     const closeGlobalReceipt = (reopenCaller = true) => {
       const prevEdit = editingReceiptContext;
-      const returnSubCatId = globalReceiptReturnSubItemsCatId;
+      const returnSubCatId = globalReceiptReturnSubItemsCatId || (prevEdit ? prevEdit.returnToSubItemsCatId : null);
+      const returnCardSum = globalReceiptReturnToCardSummary || Boolean(prevEdit && prevEdit.returnToCardSummary);
+      const returnEntriesId = globalReceiptReturnToEntriesCatId || (prevEdit ? prevEdit.returnToEntriesCatId : null);
       editingReceiptContext = null;
+      globalReceiptIsLinkedRefund = false;
       globalReceiptReturnSubItemsCatId = null;
+      globalReceiptReturnToCardSummary = false;
+      globalReceiptReturnToEntriesCatId = null;
       closeReceiptTargetPicker();
       managingGlobalStores = false;
       managingGlobalCards = false;
       $('modalGlobalReceipt').classList.remove('open');
-      if (reopenCaller && prevEdit) {
-        if (prevEdit.returnToCardSummary) {
+      if (reopenCaller) {
+        if (returnCardSum) {
           renderCreditCardSummaryModal();
           $('modalCreditCardSummary').classList.add('open');
-        } else if (prevEdit.returnToEntriesCatId) {
-          const callerCat = ensureYearObj(activeYear).categories.find((c) => c.id === prevEdit.returnToEntriesCatId);
+        } else if (returnEntriesId) {
+          const callerCat = ensureYearObj(activeYear).categories.find((c) => c.id === returnEntriesId);
           if (callerCat) {
             renderEntriesModal(callerCat);
             $('modalMonthEntries').classList.add('open');
           }
-        } else if (prevEdit.returnToSubItemsCatId) {
-          const callerCat = ensureYearObj(activeYear).categories.find((c) => c.id === prevEdit.returnToSubItemsCatId);
+        } else if (returnSubCatId) {
+          const callerCat = ensureYearObj(activeYear).categories.find((c) => c.id === returnSubCatId);
           if (callerCat) {
             renderSubItemsModal(callerCat);
             $('modalSubItems').classList.add('open');
           }
-        }
-      } else if (reopenCaller && returnSubCatId) {
-        const callerCat = ensureYearObj(activeYear).categories.find((c) => c.id === returnSubCatId);
-        if (callerCat) {
-          renderSubItemsModal(callerCat);
-          $('modalSubItems').classList.add('open');
         }
       }
     };
@@ -11797,6 +11900,55 @@
       updateSplitReceiptCalculations();
     });
 
+    if ($('grRefundTaxPctInput')) {
+      $('grRefundTaxPctInput').addEventListener('input', updateSingleReceiptMathPreview);
+    }
+
+    if ($('btnLogRefundFromReceipt')) {
+      $('btnLogRefundFromReceipt').addEventListener('click', () => {
+        if (!editingReceiptContext) return;
+        const prev = editingReceiptContext;
+        const origStore = ($('grStoreInput') ? $('grStoreInput').value : '').trim();
+        const origNote = ($('grNoteInput') ? $('grNoteInput').value : '').trim();
+        const curCard = ($('grCardInput') ? $('grCardInput').value : '').trim() || prev.origCardName || '';
+        const shouldUseCard = prev.origPayType === 'card' || prev.origWasCard || Boolean(curCard);
+
+        editingReceiptContext = null;
+        globalReceiptIsLinkedRefund = true;
+        globalReceiptReturnToCardSummary = Boolean(prev.returnToCardSummary);
+        globalReceiptReturnToEntriesCatId = prev.returnToEntriesCatId || null;
+        globalReceiptReturnSubItemsCatId = prev.returnToSubItemsCatId || null;
+
+        if ($('btnDeleteGlobalReceipt')) $('btnDeleteGlobalReceipt').style.display = 'none';
+        if ($('btnLogRefundFromReceipt')) $('btnLogRefundFromReceipt').style.display = 'none';
+        if ($('grModeSwitch')) $('grModeSwitch').style.display = 'none';
+
+        populateGrMonthSelect(activeMonth);
+        if ($('grDateInput')) $('grDateInput').value = getDefaultReceiptDateForMonth(activeYear, activeMonth);
+        if ($('grStoreInput')) $('grStoreInput').value = origStore;
+        if ($('grNoteInput')) {
+          $('grNoteInput').value = origNote
+            ? (origNote.toLowerCase().startsWith('refund') ? origNote : `Refund — ${origNote}`)
+            : 'Refund';
+        }
+        if (shouldUseCard) {
+          setGlobalReceiptPayTypeUI('card');
+          if ($('grCardInput')) $('grCardInput').value = curCard;
+        } else {
+          setGlobalReceiptPayTypeUI(prev.origPayType);
+        }
+        renderGlobalCreditCardsUI();
+
+        $('grSingleAmountInput').value = '';
+        if ($('grRefundTaxPctInput')) $('grRefundTaxPctInput').value = '';
+        setGlobalSingleSignUI('refund');
+        setGlobalReceiptMode('single');
+        updateGlobalReceiptHeaderText();
+        syncAllVoiceClearButtons($('modalGlobalReceipt'));
+        setTimeout(() => { if ($('grSingleAmountInput')) $('grSingleAmountInput').focus(); }, 60);
+      });
+    }
+
     if ($('btnDeleteGlobalReceipt')) {
       $('btnDeleteGlobalReceipt').addEventListener('click', async () => {
         if (!editingReceiptContext) return;
@@ -11980,7 +12132,7 @@
           showToast('Select a category or sub-item.');
           return;
         }
-        const parsed = parseMathExpressionToCents($('grSingleAmountInput').value);
+        const parsed = computeSingleReceiptAmountWithOptionalTax();
         if (parsed.error || parsed.cents === null || parsed.cents === 0) {
           showToast(parsed.error || 'Enter a non-zero receipt amount.');
           $('grSingleAmountInput').focus();
@@ -11994,9 +12146,10 @@
         } else {
           applyDeltaToCategoryMonth(target.cat, targetMonthKey, finalCents, storeLabel, payType, cardName, receiptNote, receiptDateVal);
         }
+        const shouldReopenCaller = globalReceiptIsLinkedRefund || Boolean(globalReceiptReturnSubItemsCatId);
         await persistState();
-        closeGlobalReceipt(false);
         renderAll();
+        closeGlobalReceipt(shouldReopenCaller);
         showToast(`Saved ${finalCents < 0 ? 'Refund ' : ''}${formatCents(finalCents)} to ${target.label}${targetMonthKey !== activeMonth ? ` (${targetMoShort})` : ''}${payType === 'card' ? ` (${cardName || 'Credit Card'})` : (payType === 'hsa' ? ' (🏥 HSA)' : '')}`);
         return;
       }
@@ -15670,8 +15823,16 @@
           const now = new Date();
           const expDateStamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
           const jsonFileName = `budget-master-encrypted-${expDateStamp}.vault.json`;
+          const txtFileName = `budget-master-encrypted-${expDateStamp}.vault.txt`;
           const blob = new Blob([JSON.stringify(env, null, 2)], { type: 'application/json' });
-          pendingShareExport = { blob, fileName: jsonFileName, mimeType: 'application/json', shareTitle: 'Budget Master Encrypted Backup', fallbackToast: 'Encrypted .vault.json downloaded' };
+          pendingShareExport = {
+            blob,
+            fileName: jsonFileName,
+            shareAsTxtName: txtFileName,
+            mimeType: 'application/json',
+            shareTitle: 'Budget Master Encrypted Backup',
+            fallbackToast: 'Encrypted .vault.json saved to your Downloads folder'
+          };
           const formEl = $('passphraseModalForm');
           const readyEl = $('passShareReadyWrap');
           if (formEl && readyEl) {
@@ -15679,7 +15840,7 @@
             readyEl.style.display = 'block';
           } else {
             closePassphraseModal();
-            await shareOrDownloadFile(blob, jsonFileName, 'application/json', 'Budget Master Encrypted Backup', 'Encrypted .vault.json downloaded');
+            await shareOrDownloadFile(blob, jsonFileName, 'application/json', 'Budget Master Encrypted Backup', 'Encrypted .vault.json saved to your Downloads folder', { shareAsTxtName: txtFileName });
           }
         }
       });
@@ -15691,12 +15852,12 @@
       try {
         const parsed = JSON.parse(await file.text());
         if (!parsed || !parsed.encrypted || !parsed.ciphertextB64) {
-          showToast('Only AES-256-GCM encrypted .vault.json files are accepted.');
+          showToast('Only AES-256-GCM encrypted .vault.json or .vault.txt files are accepted.');
           e.target.value = '';
           return;
         }
         openPassphraseModal({
-          title: 'Decrypt & Restore .vault.json',
+          title: 'Decrypt & Restore Vault Backup',
           desc: 'Enter the passphrase that was used to encrypt this backup file.',
           label1: 'Backup Passphrase',
           buttonText: 'Decrypt & Restore',
@@ -15946,6 +16107,56 @@
     }
   }
 
+  function syncVoiceClearBtnVisibility(inp) {
+    if (!inp) return;
+    const box = inp.closest ? inp.closest('.voice-input-box') : null;
+    if (!box) return;
+    const clr = box.querySelector('.voice-clear-btn');
+    if (clr) {
+      clr.style.display = String(inp.value || '').length > 0 ? 'inline-flex' : 'none';
+    }
+  }
+
+  function syncAllVoiceClearButtons(root = document) {
+    if (!root || !root.querySelectorAll) return;
+    const inputs = root.querySelectorAll('input.has-voice-mic');
+    for (let i = 0; i < inputs.length; i++) {
+      syncVoiceClearBtnVisibility(inputs[i]);
+    }
+  }
+
+  function createUniversalClearBtnFor(inp) {
+    const clr = document.createElement('button');
+    clr.type = 'button';
+    clr.className = 'voice-clear-btn';
+    clr.textContent = '✕';
+    clr.tabIndex = -1;
+    clr.setAttribute('aria-label', `Clear ${inp.getAttribute('aria-label') || inp.placeholder || 'text field'}`);
+    clr.title = 'Clear field';
+    clr.style.display = String(inp.value || '').length > 0 ? 'inline-flex' : 'none';
+
+    clr.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+    });
+    clr.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (activeVoiceInput === inp) {
+        stopActiveVoiceDictation();
+      }
+      inp.value = '';
+      clr.style.display = 'none';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+      if (typeof inp.focus === 'function') inp.focus();
+    });
+
+    inp.addEventListener('input', () => syncVoiceClearBtnVisibility(inp));
+    inp.addEventListener('change', () => syncVoiceClearBtnVisibility(inp));
+    inp.addEventListener('focus', () => syncVoiceClearBtnVisibility(inp));
+    return clr;
+  }
+
   function attachVoiceMicToInput(inp) {
     if (!isVoiceEligibleInput(inp)) return;
     const parent = inp.parentElement;
@@ -15973,14 +16184,29 @@
     });
 
     if (parent.classList.contains('find-input-wrap')) {
-      btn.classList.add('is-in-find');
-      parent.insertBefore(btn, inp.nextSibling);
+      // Option 1: Keep input + ✕ inside .voice-input-box, place 🎤 outside beside it
+      parent.classList.add('has-voice-row');
+      const existingClear = parent.querySelector(':scope > .find-clear-btn');
+      const box = document.createElement('span');
+      box.className = 'voice-input-box';
+      parent.insertBefore(box, inp);
+      box.appendChild(inp);
+      if (existingClear) {
+        box.appendChild(existingClear);
+      } else {
+        box.appendChild(createUniversalClearBtnFor(inp));
+      }
+      parent.appendChild(btn);
     } else {
-      const wrap = document.createElement('span');
-      wrap.className = 'voice-input-wrap';
-      parent.insertBefore(wrap, inp);
-      wrap.appendChild(inp);
-      wrap.appendChild(btn);
+      const row = document.createElement('span');
+      row.className = 'voice-field-row';
+      const box = document.createElement('span');
+      box.className = 'voice-input-box';
+      parent.insertBefore(row, inp);
+      box.appendChild(inp);
+      box.appendChild(createUniversalClearBtnFor(inp));
+      row.appendChild(box);
+      row.appendChild(btn);
     }
   }
 
@@ -15991,6 +16217,8 @@
       const inp = inputs[i];
       if (isVoiceEligibleInput(inp)) {
         attachVoiceMicToInput(inp);
+      } else if (inp.classList && inp.classList.contains('has-voice-mic')) {
+        syncVoiceClearBtnVisibility(inp);
       }
     }
   }
@@ -16006,7 +16234,7 @@
         scanAndAttachVoiceInputs(document);
       });
     });
-    voiceObserver.observe(document.body, { childList: true, subtree: true });
+    voiceObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) stopActiveVoiceDictation();
     });

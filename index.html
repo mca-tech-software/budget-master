@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="103">
+<html lang="en" data-app-version="104">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="103">
+  <meta id="appBuildId" name="app-build-id" content="104">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=103">
+  <link rel="stylesheet" href="./styles.css?v=104">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v103 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v104 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -65,7 +65,7 @@
         <div class="gate-divider">or restore backup</div>
         <label class="btn btn-outline btn-block file-btn-label">
           ⬆ Restore Encrypted .vault.json
-          <input id="gateRestoreInput" type="file" accept=".json,application/json,*/*">
+          <input id="gateRestoreInput" type="file" accept=".json,.txt,application/json,text/plain,*/*">
         </label>
       </div>
 
@@ -98,7 +98,7 @@
       <div class="brand">
         <img class="brand-icon" src="./icon.svg" alt="Budget Master">
         <div>
-          <h1>Budget Master <span id="headerAppVersion" class="header-ver-tag">v103</span></h1>
+          <h1>Budget Master <span id="headerAppVersion" class="header-ver-tag">v104</span></h1>
           <span id="vaultStatusBadge" class="brand-sub">AES-256-GCM Encrypted • Offline</span>
         </div>
       </div>
@@ -756,8 +756,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v103</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">103</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v104</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">104</code> • Offline-First PWA</span>
         </div>
         <div class="sav-balance-edit-row" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
           <div class="form-field" style="margin-bottom:0; flex:1;">
@@ -850,7 +850,7 @@
           <button id="btnExportEncJson" class="btn btn-primary" type="button">🔐 Export Encrypted .vault.json</button>
           <label class="btn btn-outline file-btn-label">
             ⬆ Restore .vault.json
-            <input id="jsonImportInput" type="file" accept=".json,application/json,*/*">
+            <input id="jsonImportInput" type="file" accept=".json,.txt,application/json,text/plain,*/*">
           </label>
           <button id="btnExportXlsx" class="btn btn-outline" type="button">📊 Export Desktop Excel (.xlsx)</button>
         </div>
@@ -1991,7 +1991,7 @@
       </div>
       </form>
       <div id="passShareReadyWrap" style="display:none; margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
-        <p class="muted" style="margin-top:0; margin-bottom:10px;">Your encrypted backup is ready. Tap below to open the system share sheet (<strong>Save to Files</strong>) or save directly to your device.</p>
+        <p class="muted" style="margin-top:0; margin-bottom:10px;">Your encrypted backup is ready. Tap <strong>Share / Save to Files</strong> to send it straight to <strong>Google Drive</strong> or Files (as <code>.vault.txt</code> on mobile Chrome so the share sheet opens), or tap <strong>Download</strong> to save <code>.vault.json</code> locally.</p>
         <div class="btn-row" style="justify-content:flex-end;">
           <button id="btnPassDownloadFallback" class="btn btn-outline btn-sm" type="button">Download</button>
           <button id="btnPassShareNow" class="btn btn-primary btn-sm" type="button">Share / Save to Files</button>
@@ -2252,6 +2252,13 @@
             <input id="grSingleAmountInput" class="num" type="text" inputmode="decimal" placeholder="0.00 or 15 + 12.99">
           </div>
           <div id="grSingleMathPreview" class="math-live-preview num"></div>
+          <div id="grRefundTaxRow" class="gr-refund-tax-row" style="display:none;">
+            <label for="grRefundTaxPctInput">+ Tax % (optional, if entering pre-tax price)</label>
+            <div class="gr-refund-tax-input-wrap">
+              <input id="grRefundTaxPctInput" class="num" type="text" inputmode="decimal" placeholder="0" aria-label="Optional refund sales tax percent">
+              <span class="gr-refund-tax-pct">%</span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -2312,6 +2319,7 @@
 
       <div class="btn-row" style="margin-top:14px;">
         <button id="btnDeleteGlobalReceipt" class="btn btn-danger" type="button" style="display:none;">🗑 Delete</button>
+        <button id="btnLogRefundFromReceipt" class="btn btn-outline btn-refund-shortcut" type="button" style="display:none;" title="Keep this charge untouched and log a pre-filled refund credit">↩ Log Refund</button>
         <button id="btnCancelGlobalReceipt" class="btn btn-outline" type="button">Cancel</button>
         <button id="btnSaveGlobalReceipt" class="btn btn-primary" type="button" style="margin-left:auto;">✓ Save Receipt</button>
       </div>
@@ -2417,9 +2425,9 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=103"></script>
-  <script src="./xlsx-engine.js?v=103"></script>
-  <script src="./app.js?v=103"></script>
+  <script src="./crypto-storage.js?v=104"></script>
+  <script src="./xlsx-engine.js?v=104"></script>
+  <script src="./app.js?v=104"></script>
   <!-- Floating Bottom-Right Stacked Scroll Jump Buttons (Top & Bottom) -->
   <div id="floatingScrollJump" class="floating-scroll-jump" aria-label="Quick scroll controls" style="display:none;">
     <button id="btnJumpScrollTop" class="scroll-jump-btn" type="button" title="Jump to top" aria-label="Jump to top">↑</button>
