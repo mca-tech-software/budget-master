@@ -1,4 +1,4 @@
-/* Budget Master v106 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v107 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -6772,4 +6772,20 @@ input.is-receipt-locked,
 .delete-year-row #btnDeleteYear {
   min-height: 40px;
   white-space: nowrap;
+}
+
+/* v107: Elevate edit/entry modals above container/summary modals (e.g., Prior-Year Reserve Categories & CC Summary) */
+#modalCategory,
+#modalSubItems,
+#modalMonthEntries,
+#modalGlobalReceipt {
+  z-index: 112;
+}
+
+#modalItemFinance {
+  z-index: 113;
+}
+
+#modalPassphrase {
+  z-index: 120;
 }
