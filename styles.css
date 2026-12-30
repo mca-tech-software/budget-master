@@ -1,4 +1,4 @@
-/* Budget Master v105 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
+/* Budget Master v106 — Precision Mobile-First Stylesheet (Android & iOS PWA) */
 :root {
   color-scheme: light;
   --bg: #f4f6f8;
@@ -6737,4 +6737,39 @@ input.is-receipt-locked,
   font-weight: 700;
   background: rgba(217, 119, 6, 0.14);
   color: var(--warn);
+}
+
+/* v106: Monthly Available for Investment line on 12-Month Tiles & Delete Fiscal Year Box */
+.yr-mo-tile-invest {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--good);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.yr-mo-tile-invest.is-zero {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.delete-year-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.delete-year-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.delete-year-row #btnDeleteYear {
+  min-height: 40px;
+  white-space: nowrap;
 }

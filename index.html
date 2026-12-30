@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="105">
+<html lang="en" data-app-version="106">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="105">
+  <meta id="appBuildId" name="app-build-id" content="106">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=105">
+  <link rel="stylesheet" href="./styles.css?v=106">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v105 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v106 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -98,7 +98,7 @@
       <div class="brand">
         <img class="brand-icon" src="./icon.svg" alt="Budget Master">
         <div>
-          <h1>Budget Master <span id="headerAppVersion" class="header-ver-tag">v105</span></h1>
+          <h1>Budget Master <span id="headerAppVersion" class="header-ver-tag">v106</span></h1>
           <span id="vaultStatusBadge" class="brand-sub">AES-256-GCM Encrypted • Offline</span>
         </div>
       </div>
@@ -358,7 +358,7 @@
         </div>
       </div>
 
-      <!-- 2. Collected for Next Year & Unspent Regular Budget (Sweep) (Collapsible) -->
+      <!-- 2. Collected for Next Year & Unspent Regular Budget (Read-Only) (Collapsible) -->
       <div class="panel reserve-acc-panel" id="resNextYearAccumPanel" data-res-panel="nextyr">
         <button type="button" class="reserve-acc-header" data-toggle-res-panel="nextyr" aria-expanded="false">
           <div class="reserve-acc-title-wrap">
@@ -376,9 +376,9 @@
               <span id="resNextYrTileSub" class="sub num">Prorated YTD set-aside</span>
             </div>
             <div class="summary-tile">
-              <span class="k" id="resSweepTileLabel">Unspent 2026 Regular Budget (Sweep)</span>
+              <span class="k" id="resSweepTileLabel">Unspent 2026 Regular Budget</span>
               <span id="resSweepTileValue" class="v num text-good">$0.00</span>
-              <span id="resSweepTileSub" class="sub num">Accumulated across regular categories</span>
+              <span id="resSweepTileSub" class="sub num">Available for investment • read-only</span>
             </div>
           </div>
         </div>
@@ -756,8 +756,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v105</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">105</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v106</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">106</code> • Offline-First PWA</span>
         </div>
         <div class="sav-balance-edit-row" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
           <div class="form-field" style="margin-bottom:0; flex:1;">
@@ -1033,7 +1033,17 @@
       <!-- 6. Testing & Reset -->
       <div class="panel">
         <h2>Testing &amp; Reset</h2>
-        <div class="btn-row">
+        <div class="delete-year-box">
+          <div class="delete-year-row">
+            <div class="form-field" style="margin-bottom:0; flex:1 1 160px;">
+              <label for="deleteYearSelect">Fiscal Year to Delete</label>
+              <select id="deleteYearSelect"></select>
+            </div>
+            <button id="btnDeleteYear" class="btn btn-danger btn-sm" type="button">🗑 Delete Selected Year</button>
+          </div>
+          <p id="deleteYearHint" class="muted" style="margin:6px 0 0; font-size:11.5px;">Permanently removes only the selected fiscal year (categories, receipts, reserves, savings &amp; loans). Other years stay untouched.</p>
+        </div>
+        <div class="btn-row" style="margin-top:12px;">
           <button id="btnLoadSample" class="btn btn-outline" type="button">✨ Load Sample 2026 Budget</button>
           <button id="btnResetAll" class="btn btn-danger" type="button">🗑 Wipe Encrypted Vault</button>
         </div>
@@ -1782,9 +1792,7 @@
           </label>
         </div>
         <div class="pct-adjust-row" style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--border);">
-          <label for="analysisSurplusSweepInput" style="font-size:12px; font-weight:700; color:var(--text);">Sweep Unspent Surplus to Investment / Extra Expenses ($):</label>
-          <input id="analysisSurplusSweepInput" type="text" inputmode="decimal" value="0.00" style="width:120px; min-height:36px; padding:6px 10px; font-size:13.5px; background:var(--surface);">
-          <span id="analysisSurplusAvailHint" class="muted num" style="font-size:11.5px;">Available regular surplus: $0.00 • Released reserve unspent: $0.00</span>
+          <span id="analysisSurplusAvailHint" class="muted num" style="font-size:11.5px;">Full-year unspent: $0 • Released reserve unspent: $0 • Reserve carryover: $0</span>
         </div>
       </div>
 
@@ -2088,7 +2096,7 @@
             <li><strong>Per-Category Reserves (No Cross-Category Blame):</strong> Ideal for expenses funded from money saved last year—such as <strong>Vacation, Christmas, Birthdays, HOA, Property Taxes, Federal Tax, or State Tax</strong>. Every reserve category tracks its own balance independently (<code>Starting Balance + Savings Cover − Full Year Drawn</code>). Only a category that spends past its own balance turns red and shows its true negative deficit (e.g., <code>−$111.00</code>); healthy categories with money left stay green regardless of payment month.</li>
             <li><strong>Unassigned Carryover Buffer &amp; Year-End Deficit Reset:</strong> Unspent prior-year budget rolls into the new year as a separate non-blocking <strong>Carryover Buffer</strong>—use <strong>+ Assign Buffer to Starting Reserve</strong> to move funds into any reserve category (with <strong>🗑</strong> Undo), or use the <strong>Last-Year Reserve Pool Override</strong> inside <strong>Additional Savings</strong> to adjust the deducted amount manually. At year-end rollover, unspent balances stay attached to each category while any mid-year deficit resets cleanly to <code>$0.00</code> for next year.</li>
             <li><strong>How to Enable &amp; View Reserve Categories:</strong> In <strong>Add Category</strong> or <strong>Edit Category</strong>, check <strong>Funded from Prior-Year Reserve</strong> and enter your <strong>Starting Prior-Year Reserve Balance ($)</strong> (plus optional <strong>Next-Year Reserve Contribution ($/yr)</strong>). On the <strong>🪣 Reserve</strong> tab, tap <strong>📂 View Reserve Categories (N)</strong> to inspect, pull (<strong>+ Pull</strong> / <strong>− Return</strong>, picking a sub-item when present), or adjust each category's reserve balance. Flipping a regular category with existing spending into Prior-Year Reserve prompts a confirmation warning first.</li>
-            <li><strong>Selective Year-End Surplus Sweep:</strong> In <strong>📊 Prior-Year Review &amp; Adjust</strong>, sweep a specific dollar amount of unspent year-end surplus into next year's reserve categories while keeping the rest free for investing.</li>
+            <li><strong>Available for Investment Tracking:</strong> Each active month tile and the <strong>Categories</strong> tab banner show that month's unspent cash (floored at <code>$0</code>), while <strong>All-Categories Overview</strong> and the read-only <strong>Unspent Regular Budget</strong> tile on the <strong>Reserve</strong> tab mirror the net cumulative total across active months. Regular unspent amounts are never automatically swept into next year's reserves.</li>
             <li><strong>4-Tile Additional Savings Overview &amp; Pool Override:</strong> Tracks <strong>Starting Savings</strong>, <strong>Pulled YTD</strong> (next-year reserve set-aside), <strong>Last-Year Reserve Pool</strong> (automatic or set manually with <strong>Save Pool</strong> / <strong>Auto</strong> reset), and <strong>Investment / Extra Expenses</strong> (free for the year after manual pulls). Use the <strong>Pulled by Category</strong> chips to filter the pull log below.</li>
             <li><strong>Adjusting Additional Savings Balance (<code>+ Add</code> / <code>− Subtract</code>):</strong> Directly beneath <strong>Save Balance</strong>, enter an amount (inline math supported like <code>420 + 15.25</code>) and optional note (e.g., <em>Credit card payoff</em>, <em>Next-month transfer in</em>, <em>Interest earned</em>), then tap <strong>+ Add</strong> or <strong>− Subtract</strong>. These entries adjust your <strong>Starting Savings</strong> and <strong>Investment / Extra Expenses</strong> balance without touching <strong>Budget</strong> Extra Income, category spending, or the <strong>manual pulls</strong> log. Subtractions below <code>$0.00</code> are blocked, and every logged adjustment has a <strong>🗑</strong> button to undo it. Use <strong>Save Balance</strong> above whenever you want to overwrite the balance directly.</li>
             <li><strong>🏥 HSA Account Panel (Receipts &amp; Medical Loans):</strong> Tracks your separate Health Savings / HRA Account starting balance (<strong>Save HSA</strong>), YTD/monthly spending, and balance left. Any medical receipt marked <strong>🏥 HSA</strong>—and any Loan / 0% Financing item checked <strong>Paid from HSA / HRA Account</strong>—deducts from this bucket automatically and stays excluded from living budget totals.</li>
@@ -2429,9 +2437,9 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=105"></script>
-  <script src="./xlsx-engine.js?v=105"></script>
-  <script src="./app.js?v=105"></script>
+  <script src="./crypto-storage.js?v=106"></script>
+  <script src="./xlsx-engine.js?v=106"></script>
+  <script src="./app.js?v=106"></script>
   <!-- Floating Bottom-Right Stacked Scroll Jump Buttons (Top & Bottom) -->
   <div id="floatingScrollJump" class="floating-scroll-jump" aria-label="Quick scroll controls" style="display:none;">
     <button id="btnJumpScrollTop" class="scroll-jump-btn" type="button" title="Jump to top" aria-label="Jump to top">↑</button>
