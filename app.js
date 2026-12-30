@@ -1,5 +1,5 @@
 /**
- * Budget Master v104 — Main Application Controller
+ * Budget Master v105 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '104';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '105';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -7637,9 +7637,34 @@
     document.querySelectorAll('[data-an-preset]').forEach((b) => {
       b.classList.toggle('active', b.dataset.anPreset === 'keep');
     });
+    if ($('analysisSurplusSweepInput')) {
+      $('analysisSurplusSweepInput').value = '0.00';
+    }
 
     buildYearAnalysisData(srcYr, defaultTarget);
     $('modalYearAnalysis').classList.add('open');
+  }
+
+  function getAnalysisPctNumber() {
+    const el = $('analysisPctInput');
+    if (!el) return 0;
+    const v = parseFloat(el.value);
+    return Number.isFinite(v) ? v : 0;
+  }
+
+  function formatAnalysisPctTag(pct) {
+    const clean = Number.isInteger(pct) ? String(pct) : String(Number(pct.toFixed(1)));
+    return pct >= 0 ? `+${clean}%` : `${clean}%`;
+  }
+
+  function computeAnalysisPctAmountCents(baseCents, pct) {
+    return Math.round((baseCents * (1 + pct / 100)) / 100) * 100;
+  }
+
+  function syncAnalysisRowFinal(row) {
+    if (!row || row.customFinal) return;
+    const pct = getAnalysisPctNumber();
+    row.finalCents = row.usePct ? computeAnalysisPctAmountCents(row.baseCents, pct) : row.baseCents;
   }
 
   function buildYearAnalysisData(srcYr, targetYr) {
@@ -7652,39 +7677,35 @@
       }
     }
 
-    const includeRollover = $('analysisIncludeRollover').checked;
-
     analysisRows = srcObj.categories.map((cat) => {
       const met = computeCategoryMetrics(cat, '12', srcObj);
       const priorBudgetCents = met.annual;
       const priorSpentCents = met.totalYearActual;
       const varianceCents = priorBudgetCents - priorSpentCents;
-      const rolloverCarryCents = (cat.rollover && varianceCents > 0) ? varianceCents : 0;
 
       const existingTarget = existingTargetByName.get((cat.name || '').trim().toLowerCase());
-      const baseCents = existingTarget
+      const rawBase = existingTarget
         ? (existingTarget.annualBudgetCents || 0)
         : priorBudgetCents;
-      const rawProposedCents = existingTarget
-        ? baseCents
-        : baseCents + (includeRollover ? rolloverCarryCents : 0);
-      const proposedCents = Math.round(rawProposedCents / 100) * 100;
+      const baseCents = Math.round(rawBase / 100) * 100;
 
       return {
         sourceCat: cat,
         name: cat.name,
         group: cat.group || 'General',
-        rollover: Boolean(cat.rollover),
         usePriorReserve: Boolean(cat.usePriorReserve),
         priorReserveCents: met.priorReserveCents,
+        remainingReserveCents: Math.max(0, met.remainingReserveCents || 0),
         originalReserveShortfallCents: met.originalReserveShortfallCents,
         savingsCoverCents: met.savingsCoverCents,
         priorBudgetCents,
         priorSpentCents,
         enteredMonthsCount: met.enteredMonthsCount,
         varianceCents,
-        rolloverCarryCents,
-        proposedCents
+        baseCents,
+        usePct: false,
+        customFinal: false,
+        finalCents: baseCents
       };
     });
 
@@ -7697,20 +7718,17 @@
       b.classList.toggle('active', b.dataset.anPreset === preset);
     });
 
-    const pct = Number($('analysisPctInput').value) || 0;
-    const mult = 1 + pct / 100;
-    const includeRollover = $('analysisIncludeRollover').checked;
-
     for (const row of analysisRows) {
-      let baseCents = row.priorBudgetCents;
+      let rawBase = row.priorBudgetCents;
       if (preset === 'actuals') {
-        baseCents = row.priorSpentCents;
+        rawBase = row.priorSpentCents;
       } else if (preset === 'over_only') {
-        baseCents = row.priorSpentCents > row.priorBudgetCents ? row.priorSpentCents : row.priorBudgetCents;
-      } else if (preset === 'pct') {
-        baseCents = Math.round(row.priorBudgetCents * mult);
+        rawBase = row.priorSpentCents > row.priorBudgetCents ? row.priorSpentCents : row.priorBudgetCents;
       }
-      row.proposedCents = Math.round((baseCents + (includeRollover ? row.rolloverCarryCents : 0)) / 100) * 100;
+      row.baseCents = Math.round(rawBase / 100) * 100;
+      row.usePct = false;
+      row.customFinal = false;
+      row.finalCents = row.baseCents;
     }
 
     renderYearAnalysisModal();
@@ -7721,21 +7739,30 @@
     const targetYr = ($('analysisTargetYear').value || '').trim() || String((parseInt(srcYr, 10) || 2026) + 1);
     const srcObj = ensureYearObj(srcYr);
     const srcTotals = getYearBudgetTotals(srcObj, '12');
+    const pct = getAnalysisPctNumber();
+    const pctTag = formatAnalysisPctTag(pct);
 
     let totalPrevSpent = 0;
-    let totalNewBudget = 0;
+    let totalBaseBudget = 0;
+    let totalFinalBudget = 0;
     let maxMonthsEntered = 0;
+    let pctCheckedCount = 0;
+    let customCount = 0;
 
     for (const r of analysisRows) {
       totalPrevSpent += r.priorSpentCents;
-      totalNewBudget += r.proposedCents;
+      totalBaseBudget += r.baseCents;
+      totalFinalBudget += r.finalCents;
+      if (r.usePct && !r.customFinal) pctCheckedCount++;
+      if (r.customFinal) customCount++;
       if (r.enteredMonthsCount > maxMonthsEntered) maxMonthsEntered = r.enteredMonthsCount;
     }
 
     const totalPrevBudget = srcTotals.effectiveAnnualBudgetCents;
     const variance = totalPrevBudget - totalPrevSpent;
     const pctUsed = totalPrevBudget > 0 ? (totalPrevSpent / totalPrevBudget) * 100 : 0;
-    const newDelta = totalNewBudget - totalPrevBudget;
+    const baseDelta = totalBaseBudget - totalPrevBudget;
+    const finalVsBase = totalFinalBudget - totalBaseBudget;
 
     $('yearAnalysisTitle').textContent = `📊 ${srcYr} Full-Year Analysis & ${targetYr} Adjustments`;
     $('anPrevBudgetLabel').textContent = srcTotals.hasIncomeBudget ? `${srcYr} Income Budget` : `${srcYr} Budget`;
@@ -7766,23 +7793,38 @@
       statusEl.className = 'sub';
     }
 
-    $('anNewTotalLabel').textContent = `${targetYr} Category Total`;
-    $('anNewTotal').textContent = formatWholeDollars(totalNewBudget);
+    if ($('anBaseTotalLabel')) $('anBaseTotalLabel').textContent = `${targetYr} Base Total`;
+    if ($('anBaseTotal')) $('anBaseTotal').textContent = formatWholeDollars(totalBaseBudget);
+    const baseDeltaEl = $('anBaseDelta');
+    if (baseDeltaEl) {
+      baseDeltaEl.textContent = `${formatWholeDollars(baseDelta, true)} vs ${srcYr}`;
+      baseDeltaEl.className = `sub num ${baseDelta > 0 ? 'text-warn' : baseDelta < 0 ? 'text-good' : ''}`;
+    }
+
+    $('anNewTotalLabel').textContent = `${targetYr} Final Budget`;
+    $('anNewTotal').textContent = formatWholeDollars(totalFinalBudget);
     const deltaEl = $('anNewDelta');
-    deltaEl.textContent = `${formatWholeDollars(newDelta, true)} vs ${srcYr}`;
-    deltaEl.className = `sub num ${newDelta > 0 ? 'text-warn' : newDelta < 0 ? 'text-good' : ''}`;
+    const detailParts = [];
+    if (pctCheckedCount > 0) detailParts.push(`${pctCheckedCount} using ${pctTag}`);
+    if (customCount > 0) detailParts.push(`${customCount} custom`);
+    const detailSuffix = detailParts.length > 0 ? ` (${detailParts.join(', ')})` : ` (same as base)`;
+    deltaEl.textContent = `${formatWholeDollars(finalVsBase, true)} vs base${detailSuffix}`;
+    deltaEl.className = `sub num ${finalVsBase > 0 ? 'text-warn' : finalVsBase < 0 ? 'text-good' : ''}`;
 
     const surplusHintEl = $('analysisSurplusAvailHint');
     if (surplusHintEl) {
       const availSurplus = Math.max(0, variance);
+      const includeReserveCarry = $('analysisIncludePriorReserve') ? $('analysisIncludePriorReserve').checked : true;
       let releasedPreviewCents = 0;
+      let reserveCarryPreviewCents = 0;
       for (const r of analysisRows) {
         if (r.sourceCat.usePriorReserve && r.sourceCat.reserveNoRollover) {
-          const mPrev = computeCategoryMetrics(r.sourceCat, '12');
+          const mPrev = computeCategoryMetrics(r.sourceCat, '12', srcObj);
           releasedPreviewCents += Math.max(0, mPrev.remainingReserveCents || 0);
         }
+        reserveCarryPreviewCents += computeNextYearCategoryReserveCarryCents(r.sourceCat, 0, srcObj, includeReserveCarry);
       }
-      surplusHintEl.textContent = `Regular surplus: ${formatWholeDollars(availSurplus)} • Released reserve unspent: ${formatWholeDollars(releasedPreviewCents)} (both go to ${targetYr} Investment / Extra Expenses)`;
+      surplusHintEl.textContent = `Regular surplus: ${formatWholeDollars(availSurplus)} • Released reserve unspent: ${formatWholeDollars(releasedPreviewCents)} • ${targetYr} Reserve Carryover: ${formatWholeDollars(reserveCarryPreviewCents)}`;
     }
 
     const targetExists = Boolean(state.years && state.years[targetYr] && state.years[targetYr].categories.length > 0);
@@ -7794,7 +7836,8 @@
   function renderYearAnalysisModal() {
     const srcYr = $('analysisSourceYear').value;
     const targetYr = ($('analysisTargetYear').value || '').trim() || String((parseInt(srcYr, 10) || 2026) + 1);
-    const includeRollover = $('analysisIncludeRollover').checked;
+    const pct = getAnalysisPctNumber();
+    const pctTag = formatAnalysisPctTag(pct);
 
     updateYearAnalysisSummaryTiles();
 
@@ -7829,16 +7872,18 @@
           badgeHtml = `<span class="v-pill v-good num">Under by ${formatWholeDollars(diff)} (-${pctDiff.toFixed(0)}%)</span>`;
         }
 
-        const rolloverNote = (includeRollover && r.rolloverCarryCents > 0)
-          ? ` • Includes +${formatWholeDollars(r.rolloverCarryCents)} rollover`
-          : '';
         const savCoverBadge = r.savingsCoverCents > 0
           ? ` <span class="badge-savings-cover num">🏦 ${formatWholeDollars(r.savingsCoverCents)} covered from Savings</span>`
           : '';
         const reserveShortfallNote = (r.usePriorReserve && r.originalReserveShortfallCents > 0)
           ? ` • Reserve exceeded by ${formatWholeDollars(r.originalReserveShortfallCents)}`
           : '';
-        const inputVal = String(Math.round(r.proposedCents / 100));
+
+        const baseVal = String(Math.round(r.baseCents / 100));
+        const pctPreviewCents = computeAnalysisPctAmountCents(r.baseCents, pct);
+        const pctDeltaCents = pctPreviewCents - r.baseCents;
+        const finalVal = String(Math.round(r.finalCents / 100));
+        const customBadgeHtml = r.customFinal ? `<span class="analysis-custom-badge">Custom</span>` : '';
 
         return `
           <div class="analysis-cat-card">
@@ -7847,40 +7892,92 @@
                 <div class="analysis-cat-title">
                   <span>${escapeHtml(r.name)}</span>
                   <span class="badge-mini">${escapeHtml(r.group)}</span>
-                  ${r.rollover ? '<span class="badge-mini">Rollover</span>' : ''}
                   ${r.usePriorReserve ? '<span class="badge-reserve">Prior-Yr Reserve</span>' : ''}
                   ${savCoverBadge}
                 </div>
                 <div class="analysis-cat-stats num">
-                  ${r.usePriorReserve ? `${escapeHtml(srcYr)} Starting Reserve: ${formatWholeDollars(r.priorReserveCents)}` : `${escapeHtml(srcYr)} Orig. Budget: ${formatWholeDollars(r.priorBudgetCents)}`} • Full-Year Spent: ${formatWholeDollars(r.priorSpentCents)}${reserveShortfallNote}${rolloverNote}
+                  ${r.usePriorReserve ? `${escapeHtml(srcYr)} Starting Reserve: ${formatWholeDollars(r.priorReserveCents)}` : `${escapeHtml(srcYr)} Orig. Budget: ${formatWholeDollars(r.priorBudgetCents)}`} • Full-Year Spent: ${formatWholeDollars(r.priorSpentCents)}${reserveShortfallNote}
                 </div>
               </div>
               ${badgeHtml}
             </div>
             <div class="analysis-cat-edit-row">
-              <span style="font-size:12px; font-weight:700; color:var(--text-muted);">${escapeHtml(targetYr)} Budget:</span>
+              <span style="font-size:12px; font-weight:700; color:var(--text-muted);">${escapeHtml(targetYr)} Base:</span>
               <div class="analysis-amt-wrap">
                 <span class="entry-prefix">$</span>
-                <input type="text" class="num" inputmode="decimal" data-an-idx="${idx}" value="${escapeHtml(inputVal)}" aria-label="${escapeHtml(r.name)} ${escapeHtml(targetYr)} budget">
+                <input type="text" class="num" inputmode="decimal" data-an-base-idx="${idx}" value="${escapeHtml(baseVal)}" aria-label="${escapeHtml(r.name)} ${escapeHtml(targetYr)} base budget">
               </div>
-              <button type="button" class="mini-chip-btn num" data-an-set-actual="${idx}">Use Actual (${formatCents(r.priorSpentCents)})</button>
-              <button type="button" class="mini-chip-btn num" data-an-set-prior="${idx}">Use Prior (${formatCents(r.priorBudgetCents)})</button>
+              <button type="button" class="mini-chip-btn num" data-an-set-actual="${idx}">Use Actual (${formatWholeDollars(r.priorSpentCents)})</button>
+              <button type="button" class="mini-chip-btn num" data-an-set-prior="${idx}">Use Prior (${formatWholeDollars(r.priorBudgetCents)})</button>
+            </div>
+            <div class="analysis-cat-final-row">
+              <label class="analysis-pct-opt-label num${r.usePct && !r.customFinal ? ' is-checked' : ''}">
+                <input type="checkbox" data-an-use-pct="${idx}"${r.usePct ? ' checked' : ''}>
+                <span>Use ${escapeHtml(pctTag)}: <strong>${formatWholeDollars(pctPreviewCents)}</strong> (${formatWholeDollars(pctDeltaCents, true)})</span>
+              </label>
+              <div class="analysis-final-group">
+                <span class="analysis-final-label">Final ${escapeHtml(targetYr)}:</span>
+                <div class="analysis-amt-wrap analysis-final-wrap">
+                  <span class="entry-prefix">$</span>
+                  <input type="text" class="num" inputmode="decimal" data-an-final-idx="${idx}" value="${escapeHtml(finalVal)}" aria-label="${escapeHtml(r.name)} ${escapeHtml(targetYr)} final budget">
+                </div>
+                ${customBadgeHtml}
+              </div>
             </div>
           </div>`;
       })
       .join('');
   }
 
-  function computeNextYearCategoryReserveCarryCents(srcCat, extraSweepCents = 0) {
-    const met = computeCategoryMetrics(srcCat, '12');
-    const unspentPrior = (srcCat.usePriorReserve && !srcCat.reserveNoRollover)
+  function computeNextYearCategoryReserveCarryCents(srcCat, extraSweepCents = 0, srcObj = null, includePriorReserveCarry = true) {
+    const met = computeCategoryMetrics(srcCat, '12', srcObj);
+    const unspentPrior = (includePriorReserveCarry && srcCat.usePriorReserve && !srcCat.reserveNoRollover)
       ? Math.max(0, met.remainingReserveCents || 0)
       : 0;
     const setAside = Math.max(0, Math.round(Number(srcCat.nextYearReserveCents) || 0));
     return unspentPrior + setAside + Math.max(0, Math.round(extraSweepCents || 0));
   }
 
+  function flushPendingYearAnalysisInputs() {
+    const listEl = $('analysisCatList');
+    if (!listEl || !Array.isArray(analysisRows) || analysisRows.length === 0) return;
+    const baseInputs = listEl.querySelectorAll('input[data-an-base-idx]');
+    for (let i = 0; i < baseInputs.length; i++) {
+      const inp = baseInputs[i];
+      const idx = parseInt(inp.dataset.anBaseIdx, 10);
+      const row = analysisRows[idx];
+      if (!row) continue;
+      const parsed = parseMathExpressionToCents(inp.value);
+      if (!parsed.error && parsed.cents !== null && parsed.cents >= 0) {
+        const nextBase = Math.round(parsed.cents / 100) * 100;
+        if (nextBase !== row.baseCents) {
+          row.baseCents = nextBase;
+          if (!row.customFinal) syncAnalysisRowFinal(row);
+        }
+      }
+    }
+    const finalInputs = listEl.querySelectorAll('input[data-an-final-idx]');
+    for (let i = 0; i < finalInputs.length; i++) {
+      const inp = finalInputs[i];
+      const idx = parseInt(inp.dataset.anFinalIdx, 10);
+      const row = analysisRows[idx];
+      if (!row) continue;
+      const parsed = parseMathExpressionToCents(inp.value);
+      if (!parsed.error && parsed.cents !== null && parsed.cents >= 0) {
+        const nextFinal = Math.round(parsed.cents / 100) * 100;
+        if (nextFinal !== row.finalCents) {
+          row.finalCents = nextFinal;
+          const expectedAuto = row.usePct
+            ? computeAnalysisPctAmountCents(row.baseCents, getAnalysisPctNumber())
+            : row.baseCents;
+          row.customFinal = (nextFinal !== expectedAuto);
+        }
+      }
+    }
+  }
+
   async function saveYearAnalysisAdjustments() {
+    flushPendingYearAnalysisInputs();
     const srcYr = $('analysisSourceYear').value;
     const targetYr = ($('analysisTargetYear').value || '').trim();
     if (!targetYr || !/^\d{4}$/.test(targetYr)) {
@@ -7896,23 +7993,30 @@
       return;
     }
 
-    const includeRollover = $('analysisIncludeRollover').checked;
+    const srcObj = ensureYearObj(srcYr);
+    const includePriorReserveCarry = $('analysisIncludePriorReserve') ? $('analysisIncludePriorReserve').checked : true;
     const parsedSweep = XlsxEngine.parseCurrencyToCents($('analysisSurplusSweepInput').value);
     const totalSweepCents = parsedSweep !== null && parsedSweep > 0 ? parsedSweep : 0;
     const sweepByRow = new Map(); // v87: Sweep goes straight to Investment / Extra Expenses (Additional Savings)
-    let releasedReserveUnspentCents = 0;
-    for (const r of analysisRows) {
-      if (r.sourceCat.usePriorReserve && r.sourceCat.reserveNoRollover) {
-        const mSrc = computeCategoryMetrics(r.sourceCat, '12');
-        releasedReserveUnspentCents += Math.max(0, mSrc.remainingReserveCents || 0);
-      }
-    }
-    const totalAddedToSavingsCents = totalSweepCents + releasedReserveUnspentCents;
-
     const existingTarget = state.years && state.years[targetYr];
     const hasExistingCats = Boolean(existingTarget && Array.isArray(existingTarget.categories) && existingTarget.categories.length > 0);
 
     if (hasExistingCats) {
+      if (totalSweepCents > 0) {
+        const curTargetSav = Math.max(0, Math.round(Number(existingTarget.additionalSavingsBalanceCents) || 0));
+        existingTarget.additionalSavingsBalanceCents = curTargetSav + totalSweepCents;
+      }
+      if (Array.isArray(srcObj.customGroups) && srcObj.customGroups.length > 0) {
+        if (!Array.isArray(existingTarget.customGroups)) existingTarget.customGroups = [];
+        const existingGrpSet = new Set(existingTarget.customGroups.map((g) => String(g || '').trim().toLowerCase()));
+        for (const cg of srcObj.customGroups) {
+          const cleanG = String(cg || '').trim();
+          if (cleanG && !existingGrpSet.has(cleanG.toLowerCase())) {
+            existingTarget.customGroups.push(cleanG);
+            existingGrpSet.add(cleanG.toLowerCase());
+          }
+        }
+      }
       const existingByName = new Map();
       for (const c of existingTarget.categories) {
         existingByName.set((c.name || '').trim().toLowerCase(), c);
@@ -7923,13 +8027,10 @@
         const match = existingByName.get(key);
         if (match) {
           match.group = r.group;
-          match.annualBudgetCents = r.proposedCents;
-          match.rollover = r.rollover;
+          match.annualBudgetCents = r.finalCents;
+          match.rollover = false;
         } else {
           const notes = {};
-          if (includeRollover && r.rolloverCarryCents > 0) {
-            notes['01'] = `Includes ${formatCents(r.rolloverCarryCents)} sinking-fund rollover from ${srcYr}`;
-          }
           const clonedSubs = getCategorySubItems(r.sourceCat).map((sub) => ({
             id: uid('sub'),
             name: sub.name,
@@ -7948,7 +8049,7 @@
             name: r.name,
             group: r.group,
             description: String(r.sourceCat.description || '').trim(),
-            annualBudgetCents: r.proposedCents,
+            annualBudgetCents: r.finalCents,
             paymentMethod: normalizePaymentMethod(r.sourceCat.paymentMethod),
             autoFundedBy: normalizeAutoFundedBy(r.sourceCat.autoFundedBy),
             autoFundedCard: normalizeAutoFundedBy(r.sourceCat.autoFundedBy) === 'card' ? String(r.sourceCat.autoFundedCard || '').trim() : '',
@@ -7956,11 +8057,11 @@
             billMonth: normalizeBillMonth(r.sourceCat.billMonth),
             dueDay: normalizeDueDay(r.sourceCat.dueDay),
             defaultDueCents: (r.sourceCat.defaultDueCents && r.sourceCat.defaultDueCents > 0) ? Math.round(Number(r.sourceCat.defaultDueCents)) : null,
-            rollover: r.rollover,
+            rollover: false,
             flexiblePacing: Boolean(r.sourceCat.flexiblePacing),
             usePriorReserve: Boolean(r.sourceCat.usePriorReserve || (r.sourceCat.nextYearReserveCents || 0) > 0),
             reserveNoRollover: Boolean(r.sourceCat.reserveNoRollover),
-            priorReserveCents: computeNextYearCategoryReserveCarryCents(r.sourceCat, sweepByRow.get(r) || 0),
+            priorReserveCents: computeNextYearCategoryReserveCarryCents(r.sourceCat, sweepByRow.get(r) || 0, srcObj, includePriorReserveCarry),
             nextYearReserveCents: Math.max(0, Math.round(Number(r.sourceCat.nextYearReserveCents) || 0)),
             defaultPayType: getCategoryDefaultPayType(r.sourceCat),
             financePlan: r.sourceCat.financePlan ? { ...r.sourceCat.financePlan } : undefined,
@@ -7972,16 +8073,12 @@
         }
       }
     } else {
-      const srcObj = ensureYearObj(srcYr);
       const totalPrev = analysisRows.reduce((s, r) => s + r.priorBudgetCents, 0);
-      const totalNew = analysisRows.reduce((s, r) => s + r.proposedCents, 0);
+      const totalNew = analysisRows.reduce((s, r) => s + r.finalCents, 0);
       const ratio = totalPrev > 0 ? totalNew / totalPrev : 1;
 
       const newCats = analysisRows.map((r) => {
         const notes = {};
-        if (includeRollover && r.rolloverCarryCents > 0) {
-          notes['01'] = `Includes ${formatCents(r.rolloverCarryCents)} sinking-fund rollover from ${srcYr}`;
-        }
         const clonedSubs = getCategorySubItems(r.sourceCat).map((sub) => ({
           id: uid('sub'),
           name: sub.name,
@@ -8000,7 +8097,7 @@
           name: r.name,
           group: r.group,
           description: String(r.sourceCat.description || '').trim(),
-          annualBudgetCents: r.proposedCents,
+          annualBudgetCents: r.finalCents,
           paymentMethod: normalizePaymentMethod(r.sourceCat.paymentMethod),
           autoFundedBy: normalizeAutoFundedBy(r.sourceCat.autoFundedBy),
           autoFundedCard: normalizeAutoFundedBy(r.sourceCat.autoFundedBy) === 'card' ? String(r.sourceCat.autoFundedCard || '').trim() : '',
@@ -8008,11 +8105,11 @@
           billMonth: normalizeBillMonth(r.sourceCat.billMonth),
           dueDay: normalizeDueDay(r.sourceCat.dueDay),
           defaultDueCents: (r.sourceCat.defaultDueCents && r.sourceCat.defaultDueCents > 0) ? Math.round(Number(r.sourceCat.defaultDueCents)) : null,
-          rollover: r.rollover,
+          rollover: false,
           flexiblePacing: Boolean(r.sourceCat.flexiblePacing),
           usePriorReserve: Boolean(r.sourceCat.usePriorReserve || (r.sourceCat.nextYearReserveCents || 0) > 0),
           reserveNoRollover: Boolean(r.sourceCat.reserveNoRollover),
-          priorReserveCents: computeNextYearCategoryReserveCarryCents(r.sourceCat, sweepByRow.get(r) || 0),
+          priorReserveCents: computeNextYearCategoryReserveCarryCents(r.sourceCat, sweepByRow.get(r) || 0, srcObj, includePriorReserveCarry),
           nextYearReserveCents: Math.max(0, Math.round(Number(r.sourceCat.nextYearReserveCents) || 0)),
           defaultPayType: getCategoryDefaultPayType(r.sourceCat),
           financePlan: r.sourceCat.financePlan ? { ...r.sourceCat.financePlan } : undefined,
@@ -8040,12 +8137,22 @@
       }));
 
       const srcHsaLeftCents = Math.max(0, Math.round(Number(srcObj.hsaBalanceCents) || 0) - getYearHsaSummary(srcObj, '12').fullYearCents);
+      const srcStartSavCents = Math.max(0, Math.round(Number(srcObj.additionalSavingsBalanceCents) || 0));
+      const srcManualSavPulledCents = Array.isArray(srcObj.savingsTransfers)
+        ? srcObj.savingsTransfers.reduce((s, t) => s + (t.amountCents || 0), 0)
+        : 0;
+      const carriedSavBalanceCents = Math.max(0, srcStartSavCents - srcManualSavPulledCents) + totalSweepCents;
+      const clonedCustomGroups = Array.isArray(srcObj.customGroups)
+        ? srcObj.customGroups.map((g) => String(g || '').trim()).filter(Boolean)
+        : [];
       state.years[targetYr] = {
         label: `${targetYr} Budget`,
         incomeSources: clonedIncomeSources,
         extraIncome: [],
         categories: newCats,
+        customGroups: clonedCustomGroups,
         fundingSources: clonedSources,
+        additionalSavingsBalanceCents: carriedSavBalanceCents,
         hsaBalanceCents: srcHsaLeftCents,
         priorReservePoolOverrideCents: null
       };
@@ -8212,8 +8319,8 @@
       const displayGroup = ((catB && catB.group) || (catA && catA.group) || 'General').trim() || 'General';
       groupSet.add(displayGroup);
 
-      const metA = catA ? computeCategoryMetrics(catA, scopeMonthKey) : null;
-      const metB = catB ? computeCategoryMetrics(catB, scopeMonthKey) : null;
+      const metA = catA ? computeCategoryMetrics(catA, scopeMonthKey, objA) : null;
+      const metB = catB ? computeCategoryMetrics(catB, scopeMonthKey, objB) : null;
 
       const spentA = metA ? (compareScope === 'ytd' ? metA.ytdActual : metA.totalYearActual) : 0;
       const spentB = metB ? (compareScope === 'ytd' ? metB.ytdActual : metB.totalYearActual) : 0;
@@ -13348,29 +13455,88 @@
       });
     });
 
-    $('btnApplyAnalysisPct').addEventListener('click', () => {
-      applyPresetToAnalysisRows('pct');
-    });
+    if ($('analysisPctInput')) {
+      const onAnalysisPctChanged = () => {
+        for (const r of analysisRows) {
+          if (r.usePct && !r.customFinal) {
+            syncAnalysisRowFinal(r);
+          }
+        }
+        renderYearAnalysisModal();
+      };
+      $('analysisPctInput').addEventListener('input', onAnalysisPctChanged);
+      $('analysisPctInput').addEventListener('change', onAnalysisPctChanged);
+    }
 
-    $('analysisIncludeRollover').addEventListener('change', () => {
-      applyPresetToAnalysisRows(analysisActivePreset);
-    });
+    if ($('btnUncheckAllAnalysisPct')) {
+      $('btnUncheckAllAnalysisPct').addEventListener('click', () => {
+        for (const r of analysisRows) {
+          r.usePct = false;
+          if (!r.customFinal) {
+            r.finalCents = r.baseCents;
+          }
+        }
+        renderYearAnalysisModal();
+      });
+    }
+
+    if ($('analysisIncludePriorReserve')) {
+      $('analysisIncludePriorReserve').addEventListener('change', () => {
+        updateYearAnalysisSummaryTiles();
+      });
+    }
 
     $('analysisCatList').addEventListener('change', (e) => {
-      const inp = e.target.closest('input[data-an-idx]');
-      if (!inp) return;
-      const idx = parseInt(inp.dataset.anIdx, 10);
-      const row = analysisRows[idx];
-      if (!row) return;
-      const parsed = parseMathExpressionToCents(inp.value);
-      if (parsed.error || parsed.cents === null || parsed.cents < 0) {
-        showToast(parsed.error || 'Enter a valid non-negative dollar amount.');
-        inp.value = String(Math.round(row.proposedCents / 100));
+      const pctChk = e.target.closest('input[data-an-use-pct]');
+      if (pctChk) {
+        const idx = parseInt(pctChk.dataset.anUsePct, 10);
+        const row = analysisRows[idx];
+        if (!row) return;
+        row.usePct = Boolean(pctChk.checked);
+        row.customFinal = false;
+        syncAnalysisRowFinal(row);
+        renderYearAnalysisModal();
         return;
       }
-      row.proposedCents = Math.round(parsed.cents / 100) * 100;
-      inp.value = String(Math.round(row.proposedCents / 100));
-      updateYearAnalysisSummaryTiles();
+
+      const baseInp = e.target.closest('input[data-an-base-idx]');
+      if (baseInp) {
+        const idx = parseInt(baseInp.dataset.anBaseIdx, 10);
+        const row = analysisRows[idx];
+        if (!row) return;
+        const parsed = parseMathExpressionToCents(baseInp.value);
+        if (parsed.error || parsed.cents === null || parsed.cents < 0) {
+          showToast(parsed.error || 'Enter a valid non-negative dollar amount.');
+          baseInp.value = String(Math.round(row.baseCents / 100));
+          return;
+        }
+        row.baseCents = Math.round(parsed.cents / 100) * 100;
+        if (!row.customFinal) {
+          syncAnalysisRowFinal(row);
+        }
+        renderYearAnalysisModal();
+        return;
+      }
+
+      const finalInp = e.target.closest('input[data-an-final-idx]');
+      if (finalInp) {
+        const idx = parseInt(finalInp.dataset.anFinalIdx, 10);
+        const row = analysisRows[idx];
+        if (!row) return;
+        const parsed = parseMathExpressionToCents(finalInp.value);
+        if (parsed.error || parsed.cents === null || parsed.cents < 0) {
+          showToast(parsed.error || 'Enter a valid non-negative dollar amount.');
+          finalInp.value = String(Math.round(row.finalCents / 100));
+          return;
+        }
+        const newFinal = Math.round(parsed.cents / 100) * 100;
+        row.finalCents = newFinal;
+        const expectedAuto = row.usePct
+          ? computeAnalysisPctAmountCents(row.baseCents, getAnalysisPctNumber())
+          : row.baseCents;
+        row.customFinal = (newFinal !== expectedAuto);
+        renderYearAnalysisModal();
+      }
     });
 
     $('analysisCatList').addEventListener('click', (e) => {
@@ -13379,8 +13545,9 @@
         const idx = parseInt(actBtn.dataset.anSetActual, 10);
         const row = analysisRows[idx];
         if (!row) return;
-        const carry = $('analysisIncludeRollover').checked ? row.rolloverCarryCents : 0;
-        row.proposedCents = row.priorSpentCents + carry;
+        row.baseCents = Math.round(row.priorSpentCents / 100) * 100;
+        row.customFinal = false;
+        syncAnalysisRowFinal(row);
         renderYearAnalysisModal();
         return;
       }
@@ -13389,8 +13556,9 @@
         const idx = parseInt(priorBtn.dataset.anSetPrior, 10);
         const row = analysisRows[idx];
         if (!row) return;
-        const carry = $('analysisIncludeRollover').checked ? row.rolloverCarryCents : 0;
-        row.proposedCents = row.priorBudgetCents + carry;
+        row.baseCents = Math.round(row.priorBudgetCents / 100) * 100;
+        row.customFinal = false;
+        syncAnalysisRowFinal(row);
         renderYearAnalysisModal();
       }
     });
