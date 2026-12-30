@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en" data-app-version="107">
+<html lang="en" data-app-version="108">
 <head>
   <meta charset="UTF-8">
-  <meta id="appBuildId" name="app-build-id" content="107">
+  <meta id="appBuildId" name="app-build-id" content="108">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0f2942">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=107">
+  <link rel="stylesheet" href="./styles.css?v=108">
 </head>
 <body>
   <!-- PWA Update Available Banner (triggered when a new build ID / service worker is detected) -->
@@ -32,7 +32,7 @@
         <img src="./icon.svg" alt="Budget Master">
         <div>
           <h2>Budget Master</h2>
-          <p>v107 • AES-256-GCM Zero-Knowledge Offline Budget</p>
+          <p>v108 • AES-256-GCM Zero-Knowledge Offline Budget</p>
         </div>
       </div>
 
@@ -98,7 +98,7 @@
       <div class="brand">
         <img class="brand-icon" src="./icon.svg" alt="Budget Master">
         <div>
-          <h1>Budget Master <span id="headerAppVersion" class="header-ver-tag">v107</span></h1>
+          <h1>Budget Master <span id="headerAppVersion" class="header-ver-tag">v108</span></h1>
           <span id="vaultStatusBadge" class="brand-sub">AES-256-GCM Encrypted • Offline</span>
         </div>
       </div>
@@ -756,8 +756,8 @@
           <button id="btnThemeToggle" class="btn btn-outline" type="button">🌙 Dark Mode</button>
         </div>
         <div class="version-banner">
-          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v107</span></span>
-          <span>Build ID: <code id="appBuildIdDisplay">107</code> • Offline-First PWA</span>
+          <span><strong>Budget Master</strong> <span id="appVersionDisplay">v108</span></span>
+          <span>Build ID: <code id="appBuildIdDisplay">108</code> • Offline-First PWA</span>
         </div>
         <div class="sav-balance-edit-row" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
           <div class="form-field" style="margin-bottom:0; flex:1;">
@@ -1228,9 +1228,9 @@
             <select id="catDueDayInput"></select>
           </div>
         </div>
-        <div id="catAutoFundedByWrap" class="add-subitem-schedule-grid" style="margin-bottom:8px; display:none;">
+        <div id="catAutoFundedByWrap" class="add-subitem-schedule-grid" style="margin-bottom:8px;">
           <div class="form-field" style="margin-bottom:0;">
-            <label for="catAutoFundedByInput">Auto-Pay Funded By</label>
+            <label for="catAutoFundedByInput">Funded By</label>
             <select id="catAutoFundedByInput">
               <option value="bank">🏦 Bank Withdrawal</option>
               <option value="card">💳 Credit Card</option>
@@ -1239,8 +1239,14 @@
           </div>
           <div id="catAutoFundedCardWrap" class="form-field" style="margin-bottom:0; display:none;">
             <label for="catAutoFundedCardInput">Credit Card</label>
-            <select id="catAutoFundedCardInput" aria-label="Auto-Pay Credit Card"></select>
+            <select id="catAutoFundedCardInput" aria-label="Funding Credit Card"></select>
           </div>
+        </div>
+        <div id="catBillPayerWrap" class="bill-payer-opt-wrap" style="margin-bottom:8px;">
+          <label class="checkbox-row" style="margin:0;">
+            <input id="catBillPayerInput" type="checkbox">
+            <span><strong>🏦 Credit Union Bill Payer</strong> — remind me each month until checked off or paid</span>
+          </label>
         </div>
         <div class="add-subitem-schedule-grid" style="margin-bottom:10px;">
           <div class="form-field" style="margin-bottom:0;">
@@ -1464,12 +1470,19 @@
         </div>
         <div id="itemAutoFundedRow" class="subitem-funded-row" style="display:none; margin-top:6px;">
           <span class="subitem-funded-label">Funded By:</span>
-          <select id="itemAutoFundedBySelect" class="subitem-funded-select" aria-label="Item auto-pay funding source">
+          <select id="itemAutoFundedBySelect" class="subitem-funded-select" aria-label="Item funding source">
             <option value="bank">🏦 Bank Withdrawal</option>
             <option value="card">💳 Credit Card</option>
             <option value="hsa">🏥 HSA</option>
           </select>
-          <select id="itemAutoFundedCardInput" class="subitem-funded-card-inp" aria-label="Item auto-pay credit card" style="display:none;"></select>
+          <select id="itemAutoFundedCardInput" class="subitem-funded-card-inp" aria-label="Item funding credit card" style="display:none;"></select>
+        </div>
+        <div id="itemBillPayerRow" class="bill-payer-modal-row" style="display:none; margin-top:6px;">
+          <label class="checkbox-row" style="margin:0; flex:1 1 auto;">
+            <input id="itemBillPayerInput" type="checkbox">
+            <span><strong>🏦 Credit Union Bill Payer</strong></span>
+          </label>
+          <button id="btnToggleItemBillPayerScheduled" type="button" class="bp-check-btn" style="display:none;">☐ Set in Bill Payer</button>
         </div>
         <div id="itemFreqRow" class="subitem-freq-row is-monthly">
           <select id="itemFreqSelect" class="subitem-freq-select" aria-label="Item billing frequency">
@@ -1573,14 +1586,20 @@
           </select>
           <select id="newSubItemDueDay" aria-label="Due date"></select>
         </div>
-        <div id="newSubItemAutoFundedWrap" class="subitem-funded-row" style="display:none; margin-bottom:6px;">
+        <div id="newSubItemAutoFundedWrap" class="subitem-funded-row" style="margin-bottom:6px;">
           <span class="subitem-funded-label">Funded By:</span>
-          <select id="newSubItemAutoFundedBy" class="subitem-funded-select" aria-label="New sub-item auto-pay funding source">
+          <select id="newSubItemAutoFundedBy" class="subitem-funded-select" aria-label="New sub-item funding source">
             <option value="bank">🏦 Bank Withdrawal</option>
             <option value="card">💳 Credit Card</option>
             <option value="hsa">🏥 HSA</option>
           </select>
           <select id="newSubItemAutoFundedCard" class="subitem-funded-card-inp" aria-label="New sub-item credit card" style="display:none;"></select>
+        </div>
+        <div id="newSubItemBillPayerWrap" class="bill-payer-opt-wrap" style="margin-bottom:6px;">
+          <label class="checkbox-row" style="margin:0;">
+            <input id="newSubItemBillPayer" type="checkbox">
+            <span><strong>🏦 Credit Union Bill Payer</strong> — warn until scheduled or paid</span>
+          </label>
         </div>
         <div class="add-subitem-schedule-grid">
           <select id="newSubItemFreq" aria-label="Billing frequency">
@@ -2437,9 +2456,9 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./crypto-storage.js?v=107"></script>
-  <script src="./xlsx-engine.js?v=107"></script>
-  <script src="./app.js?v=107"></script>
+  <script src="./crypto-storage.js?v=108"></script>
+  <script src="./xlsx-engine.js?v=108"></script>
+  <script src="./app.js?v=108"></script>
   <!-- Floating Bottom-Right Stacked Scroll Jump Buttons (Top & Bottom) -->
   <div id="floatingScrollJump" class="floating-scroll-jump" aria-label="Quick scroll controls" style="display:none;">
     <button id="btnJumpScrollTop" class="scroll-jump-btn" type="button" title="Jump to top" aria-label="Jump to top">↑</button>

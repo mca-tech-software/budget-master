@@ -1,5 +1,5 @@
 /**
- * Budget Master v107 — Main Application Controller
+ * Budget Master v108 — Main Application Controller
  * Mandatory AES-256-GCM Vault + WebAuthn PRF Fingerprint/Face ID + Encrypted-Only .vault.json Backups
  * + Index.html Build ID Update Detection + Category Sub-Items Roll-Up Windows
  * + Show/Hide Password Eye Toggles + Previous-Year Full-Year Analysis & New-Year Adjustments
@@ -9,7 +9,7 @@
   'use strict';
 
   const BUILD_ID_META = document.getElementById('appBuildId');
-  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '107';
+  const APP_VERSION = (BUILD_ID_META && BUILD_ID_META.content) ? BUILD_ID_META.content.trim() : '108';
 
   const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -1545,8 +1545,53 @@
     return 'bank';
   }
 
+  function isItemBillPayer(item) {
+    return Boolean(item && normalizePaymentMethod(item.paymentMethod) === 'manual' && item.billPayer);
+  }
+
+  function isBillPayerScheduledForMonth(item, monthKey) {
+    return Boolean(item && item.billPayerScheduledMonths && item.billPayerScheduledMonths[monthKey]);
+  }
+
+  function setBillPayerScheduledForMonth(item, monthKey, isScheduled) {
+    if (!item || !monthKey) return;
+    if (!item.billPayerScheduledMonths || typeof item.billPayerScheduledMonths !== 'object') {
+      item.billPayerScheduledMonths = {};
+    }
+    if (isScheduled) item.billPayerScheduledMonths[monthKey] = true;
+    else delete item.billPayerScheduledMonths[monthKey];
+  }
+
+  function isBillPayerWarningActive(item, yearStr, monthKey, isSub = false, strictPastOrExplicitDue = false) {
+    if (!isItemBillPayer(item)) return false;
+    const paid = item.monthlyActualsCents ? item.monthlyActualsCents[monthKey] : null;
+    if (paid !== null && paid !== undefined) return false;
+    if (isBillPayerScheduledForMonth(item, monthKey)) return false;
+
+    const dueInfo = isSub ? getSubItemEffectiveDueInfo(item, monthKey) : getCategoryEffectiveDueInfo(item, monthKey);
+    const hasDue = Boolean(dueInfo && dueInfo.dueCents !== null && dueInfo.dueCents !== undefined && dueInfo.dueCents > 0);
+    if (hasDue) return true;
+
+    const freq = normalizeFrequency(item.frequency);
+    if (freq === 'as_needed') return false;
+    if (!isBillScheduledForMonth(item, monthKey)) return false;
+
+    if (strictPastOrExplicitDue) {
+      const yr = parseInt(yearStr, 10);
+      const mIdx = MONTHS.indexOf(monthKey);
+      if (!Number.isFinite(yr) || mIdx < 0) return false;
+      const now = new Date();
+      const curYr = now.getFullYear();
+      const curMoIdx = now.getMonth();
+      if (yr > curYr) return false;
+      if (yr === curYr && mIdx > curMoIdx) return false;
+    }
+    return true;
+  }
+
   function formatAutoFundedByLabel(item) {
-    if (!item || normalizePaymentMethod(item.paymentMethod) !== 'auto') return '';
+    if (!item) return '';
+    if (isItemBillPayer(item)) return '🏦 Bill Payer';
     const src = normalizeAutoFundedBy(item.autoFundedBy);
     const card = String(item.autoFundedCard || '').trim();
     if (src === 'card') return card ? `💳 ${card}` : '💳 Credit Card';
@@ -1555,10 +1600,14 @@
   }
 
   function buildAutoFundedBadgeHtml(item) {
-    if (!item || normalizePaymentMethod(item.paymentMethod) !== 'auto') return '';
+    if (!item) return '';
+    const isAuto = normalizePaymentMethod(item.paymentMethod) === 'auto';
+    const isBp = isItemBillPayer(item);
     const src = normalizeAutoFundedBy(item.autoFundedBy);
     const label = formatAutoFundedByLabel(item);
-    return `<span class="badge-funded${src === 'card' ? ' is-card' : ''}" title="Auto-Pay Funded By: ${escapeHtml(label)}">${escapeHtml(label)}</span>`;
+    const cls = isBp ? ' is-bill-payer' : (src === 'card' ? ' is-card' : '');
+    const titlePrefix = isAuto ? 'Auto-Pay Funded By' : 'Funded By';
+    return `<span class="badge-funded${cls}" title="${titlePrefix}: ${escapeHtml(label)}">${escapeHtml(label)}</span>`;
   }
 
   function buildCreditCardOptionsHtml(selectedCard = '') {
@@ -4548,6 +4597,36 @@
           label: `${cat.name}: overdue unpaid (${moTag})`
         });
       }
+      const bpUnschedMonths = [];
+      for (let i = 0; i < 12; i++) {
+        const mk = MONTHS[i];
+        const mShort = MONTH_SHORT[i];
+        let hasBpWarnInMo = false;
+        if (subs.length > 0) {
+          for (const s of subs) {
+            if (isBillPayerWarningActive(s, activeYear, mk, true, true)) {
+              hasBpWarnInMo = true;
+              break;
+            }
+          }
+        } else if (isBillPayerWarningActive(cat, activeYear, mk, false, true)) {
+          hasBpWarnInMo = true;
+        }
+        if (hasBpWarnInMo) bpUnschedMonths.push({ mk, mShort });
+      }
+      if (bpUnschedMonths.length > 0) {
+        const moTag = bpUnschedMonths.length === 1
+          ? bpUnschedMonths[0].mShort
+          : `${bpUnschedMonths[0].mShort}–${bpUnschedMonths[bpUnschedMonths.length - 1].mShort} (${bpUnschedMonths.length} mo)`;
+        fullYearIssues.push({
+          kind: 'billpayer',
+          isHard: false,
+          cat,
+          monthKey: bpUnschedMonths[0].mk,
+          overCents: 0,
+          label: `🏦 ${cat.name}: not set in Bill Payer (${moTag})`
+        });
+      }
     }
     fullYearIssues.sort((a, b) => (Number(b.isHard) - Number(a.isHard)) || (b.overCents - a.overCents));
 
@@ -4575,9 +4654,17 @@
       fyPillCls = 'v-warn';
       fyBadgeText = `Yr OK • ${fullYearIssues.length} ${fullYearIssues.length === 1 ? 'Note' : 'Notes'}`;
     } else if (fullYearIssues.length > 0) {
+      const bpCnt = fullYearIssues.filter((x) => x.kind === 'billpayer').length;
+      const ovCnt = fullYearIssues.filter((x) => x.kind === 'overdue').length;
       fyIcon = '📊';
       fyPillCls = 'v-warn';
-      fyBadgeText = `Yr OK • ${fullYearIssues.length} Overdue`;
+      if (bpCnt > 0 && ovCnt > 0) {
+        fyBadgeText = `Yr OK • ${ovCnt} Overdue • ${bpCnt} Bill Payer`;
+      } else if (bpCnt > 0) {
+        fyBadgeText = `Yr OK • ${bpCnt} Bill Payer Not Set`;
+      } else {
+        fyBadgeText = `Yr OK • ${fullYearIssues.length} Overdue`;
+      }
     }
 
     $('mainMonthStatusTitle').innerHTML =
@@ -4683,6 +4770,30 @@
         : ` • 💰 Available for Investment: $0.00 (no activity)`;
       const rolledSummaryLine = `<div class="muted num" style="font-size:12px; width:100%;">All Categories Rolled Up: <strong>${formatCents(activeSpent)}</strong> spent of <strong>${formatCents(monthlyTarget)}</strong> monthly target (${totals.remainingBudgetCents >= 0 ? `${formatCents(totals.remainingBudgetCents)} left for ${activeYear}` : `${formatCents(Math.abs(totals.remainingBudgetCents))} over ${activeYear}`})${nextYrResNote}${loanPaidNote}${resDrawNote}${hsaNote}${ccNote}${activeInvNote}</div>`;
 
+      const activeBpWarnings = [];
+      for (const cat of nonLoanCats) {
+        const subs = getCategorySubItems(cat);
+        if (subs.length > 0) {
+          const warnSubs = subs.filter((s) => isBillPayerWarningActive(s, activeYear, activeMonth, true, false));
+          if (warnSubs.length > 0) {
+            activeBpWarnings.push({
+              cat,
+              label: warnSubs.length === 1
+                ? `🏦 ${cat.name} (${warnSubs[0].name}): not set in Bill Payer`
+                : `🏦 ${cat.name}: ${warnSubs.length} not set in Bill Payer`
+            });
+          }
+        } else if (isBillPayerWarningActive(cat, activeYear, activeMonth, false, false)) {
+          activeBpWarnings.push({
+            cat,
+            label: `🏦 ${cat.name}: not set in Bill Payer`
+          });
+        }
+      }
+      const bpChipsAlwaysHtml = activeBpWarnings
+        .map((w) => `<button type="button" class="over-cat-chip is-warn num" data-year-issue-cat-id="${escapeHtml(w.cat.id)}" data-year-issue-month="${escapeHtml(activeMonth)}">${escapeHtml(w.label)}</button>`)
+        .join('');
+
       const catsInspectBtn = $('btnInspectMonthOverCats');
       const catsChipsEl = $('catsMonthOverChips');
       if (activeAlertList.length > 0) {
@@ -4699,14 +4810,14 @@
                 ? `<button type="button" class="over-cat-chip num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)} ${met.usePriorReserve ? 'over reserve' : 'over yr'}</button>`
                 : `<button type="button" class="over-cat-chip is-warn num" data-over-chip-month="${activeMonth}">${escapeHtml(cat.name)}: +${formatCents(overCents)} vs pace (${formatCompact(met.remainingAnnual)} left)</button>`)
               .join('');
-            catsChipsEl.innerHTML = rolledSummaryLine + chipsHtml;
+            catsChipsEl.innerHTML = rolledSummaryLine + bpChipsAlwaysHtml + chipsHtml;
           } else {
-            catsChipsEl.innerHTML = rolledSummaryLine;
+            catsChipsEl.innerHTML = rolledSummaryLine + bpChipsAlwaysHtml;
           }
         }
       } else {
         if (catsInspectBtn) catsInspectBtn.style.display = 'none';
-        if (catsChipsEl) catsChipsEl.innerHTML = rolledSummaryLine;
+        if (catsChipsEl) catsChipsEl.innerHTML = rolledSummaryLine + bpChipsAlwaysHtml;
       }
     }
 
@@ -5418,7 +5529,11 @@
         const subChipsPreview = hasSubs
           ? subs.map((s) => {
               const isSubAuto = normalizePaymentMethod(s.paymentMethod) === 'auto';
-              const modeLbl = isSubAuto ? `Auto (${formatAutoFundedByLabel(s)})` : 'Manual';
+              const subFundedLabel = formatAutoFundedByLabel(s);
+              const modeLbl = isSubAuto ? `Auto (${subFundedLabel})` : `Manual (${subFundedLabel})`;
+              const subIsBp = isItemBillPayer(s);
+              const subBpSched = isBillPayerScheduledForMonth(s, activeMonth);
+              const subBpWarn = isBillPayerWarningActive(s, activeYear, activeMonth, true, false);
               const freq = normalizeFrequency(s.frequency);
               const dueLbl = formatDueDateForMonth(s.dueDay, activeYear, activeMonth);
               const subOverdue = isSubItemOverdue(s, activeYear, activeMonth);
@@ -5521,18 +5636,25 @@
                         <input type="text" class="num" inputmode="decimal" data-inl-sub-default-due value="${escapeHtml(inlDefDueStr)}" placeholder="Not set" aria-label="${escapeHtml(s.name)} scheduled auto-pay amount">
                       </div>
                     </div>
-                    <div class="subitem-funded-row" data-inl-sub-funded-wrap style="display:${isSubAuto ? 'flex' : 'none'};">
+                    <div class="subitem-funded-row" data-inl-sub-funded-wrap style="display:flex;">
                       <span class="subitem-funded-label">Funded By:</span>
-                      <select class="subitem-funded-select" data-inl-sub-funded-by aria-label="${escapeHtml(s.name)} auto-pay funding source">
+                      <select class="subitem-funded-select" data-inl-sub-funded-by aria-label="${escapeHtml(s.name)} funding source">
                         <option value="bank"${normalizeAutoFundedBy(s.autoFundedBy) === 'bank' ? ' selected' : ''}>🏦 Bank Withdrawal</option>
                         <option value="card"${normalizeAutoFundedBy(s.autoFundedBy) === 'card' ? ' selected' : ''}>💳 Credit Card</option>
                         <option value="hsa"${normalizeAutoFundedBy(s.autoFundedBy) === 'hsa' ? ' selected' : ''}>🏥 HSA</option>
                       </select>
                       <select class="subitem-funded-card-inp" data-inl-sub-funded-card aria-label="${escapeHtml(s.name)} credit card" style="display:${normalizeAutoFundedBy(s.autoFundedBy) === 'card' ? 'block' : 'none'};">${buildCreditCardOptionsHtml(String(s.autoFundedCard || '').trim())}</select>
                     </div>
+                    <div class="bill-payer-opt-wrap" data-inl-sub-billpayer-wrap style="display:${!isSubAuto ? 'block' : 'none'};">
+                      <label class="checkbox-row" style="margin:0;">
+                        <input type="checkbox" data-inl-sub-bill-payer${s.billPayer ? ' checked' : ''}>
+                        <span><strong>🏦 Credit Union Bill Payer</strong> — remind until set or paid</span>
+                      </label>
+                    </div>
                     <input type="text" class="inline-pill-name-inp" data-inl-sub-note value="${escapeHtml(s.note || '')}" placeholder="Note / purchase description (optional)" aria-label="Sub-item note">
                     <div class="inline-pill-editor-actions">
                       <button type="button" class="inline-pill-mini-btn is-save" data-inl-save-sub="${cat.id}" data-sub-id="${s.id}">✓ Save</button>
+                      ${(!subIsPaid && subIsBp) ? `<button type="button" class="bp-check-btn${subBpSched ? ' is-checked' : (subBpWarn ? ' is-warn' : '')}" data-inl-toggle-sub-bp="${cat.id}" data-sub-id="${s.id}">${subBpSched ? '✓ Set in Bill Payer' : '☐ Set in Bill Payer'}</button>` : ''}
                       ${(!inlLock.isLocked && !subIsPaid && sDue !== null && sDue !== undefined && sDue > 0) ? `<button type="button" class="inline-pill-mini-btn" data-inl-paydue-sub="${cat.id}" data-sub-id="${s.id}">Pay Due (${formatCents(sDue)})</button>` : ''}
                       <button type="button" class="inline-pill-mini-btn" data-inl-toggle-sub-audit="${s.id}">${expandedSubItemAudits.has(s.id) ? '▲ Hide 12-Mo' : '📅 12-Mo Audit'}</button>
                       <button type="button" class="inline-pill-mini-btn" data-inl-cancel>Cancel</button>
@@ -5553,17 +5675,21 @@
               const subCard = getSubItemMonthCardUnpaidCents(s, activeMonth);
               const subCashPaidCents = subIsPaid ? Math.max(0, sPaid - subCard.unpaidCents) : 0;
               const autoPrefix = isSubAuto ? '⚡ ' : '';
-              const fundedLbl = isSubAuto ? formatAutoFundedByLabel(s) : '';
+              const fundedLbl = formatAutoFundedByLabel(s);
 
               let unpaidCardName = '';
               if (subCard.count > 0) {
                 const cardEnts = getSubItemMonthEntries(s, activeMonth).filter((e) => normalizeEntryPayType(e.payType) === 'card');
                 const distinctCards = Array.from(new Set(cardEnts.map((e) => String(e.cardName || '').trim()).filter(Boolean)));
                 if (distinctCards.length === 1) unpaidCardName = distinctCards[0];
-                else if (isSubAuto && normalizeAutoFundedBy(s.autoFundedBy) === 'card') {
+                else if (normalizeAutoFundedBy(s.autoFundedBy) === 'card') {
                   unpaidCardName = String(s.autoFundedCard || '').trim();
                 }
               }
+
+              const bpSuffix = (!subIsPaid && subIsBp)
+                ? (subBpSched ? ' • ✓ Bill Payer Set' : (subBpWarn ? ' • ⚠️ Not set in Bill Payer' : ''))
+                : '';
 
               let chipCls = '';
               let tag = modeLbl;
@@ -5577,21 +5703,23 @@
                 chipCls = ' is-paid';
                 tag = isSubAuto
                   ? `⚡ Paid ${formatCents(sPaid)} • ${fundedLbl}`
-                  : `Paid ${formatCents(sPaid)}`;
+                  : `Paid ${formatCents(sPaid)} • ${fundedLbl}`;
               } else if (subOverdue) {
                 chipCls = ' is-overdue';
-                tag = `Overdue${sDue ? ` ${formatCents(sDue)}` : ''}${dueLbl ? ` • ${dueLbl}` : ''}`;
+                tag = `Overdue${sDue ? ` ${formatCents(sDue)}` : ''}${dueLbl ? ` • ${dueLbl}` : ''}${bpSuffix}`;
               } else if (!scheduledHere && freq !== 'monthly') {
                 chipCls = ' is-offcycle';
                 const offStr = formatBillScheduleSummary(s, activeYear, activeMonth);
-                tag = isSubAuto ? `⚡ ${offStr}` : offStr;
+                tag = isSubAuto ? `⚡ ${offStr} • ${fundedLbl}` : `${offStr} • ${fundedLbl}`;
               } else if (sDue !== null && sDue !== undefined && sDue > 0) {
+                if (subBpWarn) chipCls = ' is-bp-warn';
                 tag = isSubAuto
                   ? `⚡ Due ${formatCents(sDue)} • ${fundedLbl}${dueLbl ? ` • ${dueLbl}` : ''}`
-                  : `Due ${formatCents(sDue)}${dueLbl ? ` • ${dueLbl}` : ''}`;
+                  : `Due ${formatCents(sDue)} • ${fundedLbl}${dueLbl ? ` • ${dueLbl}` : ''}${bpSuffix}`;
               } else {
+                if (subBpWarn) chipCls = ' is-bp-warn';
                 const schedTag = formatBillScheduleSummary(s, activeYear, activeMonth);
-                tag = schedTag ? `${autoPrefix}${modeLbl} • ${schedTag}` : `${autoPrefix}${modeLbl}`;
+                tag = (schedTag ? `${autoPrefix}${modeLbl} • ${schedTag}` : `${autoPrefix}${modeLbl}`) + bpSuffix;
               }
               return `<button type="button" class="inline-pill-btn${chipCls}" data-edit-sub-pill="${cat.id}" data-sub-id="${s.id}" title="Tap to open ${escapeHtml(s.name)} in Sub-Items editor">${escapeHtml(s.name)} (${tag})</button>`;
             }).join('')
@@ -5905,6 +6033,12 @@
                     : '';
                 })()}
                 ${itemDueBadgeHtml}
+                ${(() => {
+                  if (!isItemBillPayer(cat) || (met.monthActual !== null && met.monthActual !== undefined)) return '';
+                  const bpSched = isBillPayerScheduledForMonth(cat, activeMonth);
+                  const bpWarn = isBillPayerWarningActive(cat, activeYear, activeMonth, false, false);
+                  return `<button type="button" class="bp-check-btn${bpSched ? ' is-checked' : (bpWarn ? ' is-warn' : '')}" data-toggle-cat-bp="${cat.id}" title="Mark whether this bill is scheduled in Credit Union Bill Payer for ${escapeHtml(mLabel)}">${bpSched ? '✓ Set in Bill Payer' : '☐ Set in Bill Payer'}</button>`;
+                })()}
               </div>
               <div style="display:flex; align-items:center; gap:6px;">
                 <button type="button" class="entries-pill-btn${itemOverdue ? ' is-overdue' : ''} num" data-open-entries="${cat.id}" title="Set Amount Due, Due Date, or Billing Frequency">
@@ -5926,7 +6060,14 @@
           <div class="cat-card">
             <div class="cat-top">
               <div class="cat-title-wrap">
-                <h3 class="cat-name">${escapeHtml(cat.name)}${(!hasSubs && normalizePaymentMethod(cat.paymentMethod) === 'auto') ? ` ${buildAutoFundedBadgeHtml(cat)}` : ''}${met.usePriorReserve ? ' <span class="badge-reserve">Prior-Yr Reserve</span>' : ''}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${cat.flexiblePacing ? ' <span class="badge-mini">Annual Pace</span>' : ''}${hasSubs ? ` <span class="badge-mini${hasOverdueSub ? ' is-overdue' : ''}">${subs.length} sub-items</span>` : ''}${hasOverdueSub ? ` <span class="badge-manual-overdue">${overdueSubCount} overdue</span>` : (itemOverdue ? ` <span class="badge-manual-overdue">Overdue</span>` : (unpaidManualCount > 0 ? ` <span class="badge-manual-due">${unpaidManualCount} manual due</span>` : ''))}</h3>
+                ${(() => {
+                  const bpWarnSubCount = hasSubs ? subs.filter((s) => isBillPayerWarningActive(s, activeYear, activeMonth, true, false)).length : 0;
+                  const catBpWarn = !hasSubs && isBillPayerWarningActive(cat, activeYear, activeMonth, false, false);
+                  const bpBadgeHtml = bpWarnSubCount > 0
+                    ? ` <span class="badge-bp-warn">⚠️ ${bpWarnSubCount} Bill Payer not set</span>`
+                    : (catBpWarn ? ` <span class="badge-bp-warn">⚠️ Not set in Bill Payer</span>` : '');
+                  return `<h3 class="cat-name">${escapeHtml(cat.name)}${!hasSubs ? ` ${buildAutoFundedBadgeHtml(cat)}` : ''}${met.usePriorReserve ? ' <span class="badge-reserve">Prior-Yr Reserve</span>' : ''}${cat.rollover ? ' <span class="badge-mini">Rollover</span>' : ''}${cat.flexiblePacing ? ' <span class="badge-mini">Annual Pace</span>' : ''}${hasSubs ? ` <span class="badge-mini${hasOverdueSub ? ' is-overdue' : ''}">${subs.length} sub-items</span>` : ''}${hasOverdueSub ? ` <span class="badge-manual-overdue">${overdueSubCount} overdue</span>` : (itemOverdue ? ` <span class="badge-manual-overdue">Overdue</span>` : (unpaidManualCount > 0 ? ` <span class="badge-manual-due">${unpaidManualCount} manual due</span>` : ''))}${bpBadgeHtml}</h3>`;
+                })()}
               </div>
               <div class="cat-top-actions">
                 <button type="button" class="btn btn-outline btn-sm" data-edit-cat="${cat.id}" title="Edit ${escapeHtml(cat.name)}">✏ Edit</button>
@@ -8131,6 +8272,7 @@
             paymentMethod: normalizePaymentMethod(sub.paymentMethod),
             autoFundedBy: normalizeAutoFundedBy(sub.autoFundedBy),
             autoFundedCard: normalizeAutoFundedBy(sub.autoFundedBy) === 'card' ? String(sub.autoFundedCard || '').trim() : '',
+            billPayer: Boolean(sub.billPayer),
             frequency: normalizeFrequency(sub.frequency),
             billMonth: normalizeBillMonth(sub.billMonth),
             dueDay: normalizeDueDay(sub.dueDay),
@@ -8146,6 +8288,7 @@
             paymentMethod: normalizePaymentMethod(r.sourceCat.paymentMethod),
             autoFundedBy: normalizeAutoFundedBy(r.sourceCat.autoFundedBy),
             autoFundedCard: normalizeAutoFundedBy(r.sourceCat.autoFundedBy) === 'card' ? String(r.sourceCat.autoFundedCard || '').trim() : '',
+            billPayer: Boolean(r.sourceCat.billPayer),
             frequency: normalizeFrequency(r.sourceCat.frequency),
             billMonth: normalizeBillMonth(r.sourceCat.billMonth),
             dueDay: normalizeDueDay(r.sourceCat.dueDay),
@@ -8179,6 +8322,7 @@
           paymentMethod: normalizePaymentMethod(sub.paymentMethod),
           autoFundedBy: normalizeAutoFundedBy(sub.autoFundedBy),
           autoFundedCard: normalizeAutoFundedBy(sub.autoFundedBy) === 'card' ? String(sub.autoFundedCard || '').trim() : '',
+          billPayer: Boolean(sub.billPayer),
           frequency: normalizeFrequency(sub.frequency),
           billMonth: normalizeBillMonth(sub.billMonth),
           dueDay: normalizeDueDay(sub.dueDay),
@@ -8194,6 +8338,7 @@
           paymentMethod: normalizePaymentMethod(r.sourceCat.paymentMethod),
           autoFundedBy: normalizeAutoFundedBy(r.sourceCat.autoFundedBy),
           autoFundedCard: normalizeAutoFundedBy(r.sourceCat.autoFundedBy) === 'card' ? String(r.sourceCat.autoFundedCard || '').trim() : '',
+          billPayer: Boolean(r.sourceCat.billPayer),
           frequency: normalizeFrequency(r.sourceCat.frequency),
           billMonth: normalizeBillMonth(r.sourceCat.billMonth),
           dueDay: normalizeDueDay(r.sourceCat.dueDay),
@@ -8792,11 +8937,12 @@
     const itemFundedSel = $('itemAutoFundedBySelect');
     const itemFundedCardInp = $('itemAutoFundedCardInput');
     const showItemAuto = !isLoan && !hasSubs && isAuto;
+    const showItemFunded = !isLoan && !hasSubs;
     if (schedRow) {
       schedRow.style.display = showItemAuto ? 'flex' : 'none';
     }
     if (itemFundedRow) {
-      itemFundedRow.style.display = showItemAuto ? 'flex' : 'none';
+      itemFundedRow.style.display = showItemFunded ? 'flex' : 'none';
     }
     if (itemFundedSel) {
       const fSrc = normalizeAutoFundedBy(cat.autoFundedBy);
@@ -8805,7 +8951,25 @@
         const curItemCard = String(cat.autoFundedCard || '').trim();
         itemFundedCardInp.innerHTML = buildCreditCardOptionsHtml(curItemCard);
         itemFundedCardInp.value = curItemCard;
-        itemFundedCardInp.style.display = (showItemAuto && fSrc === 'card') ? 'block' : 'none';
+        itemFundedCardInp.style.display = (showItemFunded && fSrc === 'card') ? 'block' : 'none';
+      }
+    }
+    const itemBpRow = $('itemBillPayerRow');
+    const itemBpChk = $('itemBillPayerInput');
+    const itemBpBtn = $('btnToggleItemBillPayerScheduled');
+    const showItemBpRow = !isLoan && !hasSubs && !isAuto;
+    if (itemBpRow) itemBpRow.style.display = showItemBpRow ? 'flex' : 'none';
+    if (itemBpChk) itemBpChk.checked = Boolean(cat.billPayer);
+    if (itemBpBtn) {
+      const catPaidNow = cat.monthlyActualsCents && cat.monthlyActualsCents[activeMonth] !== null && cat.monthlyActualsCents[activeMonth] !== undefined;
+      if (showItemBpRow && isItemBillPayer(cat) && !catPaidNow) {
+        const bpSched = isBillPayerScheduledForMonth(cat, activeMonth);
+        const bpWarn = isBillPayerWarningActive(cat, activeYear, activeMonth, false, false);
+        itemBpBtn.style.display = 'inline-flex';
+        itemBpBtn.className = `bp-check-btn${bpSched ? ' is-checked' : (bpWarn ? ' is-warn' : '')}`;
+        itemBpBtn.textContent = bpSched ? `✓ Set in Bill Payer (${MONTH_SHORT[mIdx]})` : `☐ Set in Bill Payer (${MONTH_SHORT[mIdx]})`;
+      } else {
+        itemBpBtn.style.display = 'none';
       }
     }
     if (defDueInp) {
@@ -8967,13 +9131,15 @@
     const fundedWrap = $('newSubItemAutoFundedWrap');
     const fundedSel = $('newSubItemAutoFundedBy');
     const fundedCardInp = $('newSubItemAutoFundedCard');
+    const bpWrap = $('newSubItemBillPayerWrap');
     const isAuto = Boolean(pmSel && normalizePaymentMethod(pmSel.value) === 'auto');
     if (dueInp) dueInp.placeholder = isAuto ? 'Scheduled Auto-Pay ($)' : 'Amount Due';
     if (hintEl) hintEl.style.display = isAuto ? 'block' : 'none';
-    if (fundedWrap) fundedWrap.style.display = isAuto ? 'flex' : 'none';
+    if (fundedWrap) fundedWrap.style.display = 'flex';
     if (fundedCardInp && fundedSel) {
-      fundedCardInp.style.display = (isAuto && normalizeAutoFundedBy(fundedSel.value) === 'card') ? 'block' : 'none';
+      fundedCardInp.style.display = (normalizeAutoFundedBy(fundedSel.value) === 'card') ? 'block' : 'none';
     }
+    if (bpWrap) bpWrap.style.display = isAuto ? 'none' : 'block';
   }
 
   function renderSubItemsModal(cat) {
@@ -9108,8 +9274,11 @@
 
         const subFundedBy = normalizeAutoFundedBy(sub.autoFundedBy);
         const subFundedCard = String(sub.autoFundedCard || '').trim();
-        const schedAutoRowHtml = isAuto
-          ? `<div class="subitem-sched-due-row">
+        const subIsBp = isItemBillPayer(sub);
+        const subBpSched = isBillPayerScheduledForMonth(sub, activeMonth);
+        const subBpWarn = isBillPayerWarningActive(sub, activeYear, activeMonth, true, false);
+        const schedAutoRowHtml = `
+            ${isAuto ? `<div class="subitem-sched-due-row">
               <div class="subitem-sched-due-label">
                 <strong>⚡ Scheduled Auto-Pay ($)</strong>
                 <span>Repeats on scheduled months unless overridden above</span>
@@ -9118,23 +9287,35 @@
                 <span class="entry-prefix" style="left:8px;">$</span>
                 <input type="text" class="subitem-amt-input num" inputmode="decimal" data-sub-default-due="${sub.id}" value="${escapeHtml(defDueStr)}" aria-label="${escapeHtml(sub.name)} scheduled auto-pay amount" placeholder="Not set">
               </div>
-            </div>
+            </div>` : ''}
             <div class="subitem-funded-row">
               <span class="subitem-funded-label">Funded By:</span>
-              <select class="subitem-funded-select" data-sub-funded-by="${sub.id}" aria-label="${escapeHtml(sub.name)} auto-pay funding source">
+              <select class="subitem-funded-select" data-sub-funded-by="${sub.id}" aria-label="${escapeHtml(sub.name)} funding source">
                 <option value="bank"${subFundedBy === 'bank' ? ' selected' : ''}>🏦 Bank Withdrawal</option>
                 <option value="card"${subFundedBy === 'card' ? ' selected' : ''}>💳 Credit Card</option>
                 <option value="hsa"${subFundedBy === 'hsa' ? ' selected' : ''}>🏥 HSA</option>
               </select>
               ${subFundedBy === 'card' ? `<select class="subitem-funded-card-inp" data-sub-funded-card="${sub.id}" aria-label="${escapeHtml(sub.name)} credit card">${buildCreditCardOptionsHtml(subFundedCard)}</select>` : ''}
-            </div>`
+            </div>
+            ${!isAuto ? `<div class="bill-payer-opt-wrap" style="margin-top:6px;">
+              <label class="checkbox-row" style="margin:0;">
+                <input type="checkbox" data-sub-bill-payer="${sub.id}"${sub.billPayer ? ' checked' : ''}>
+                <span><strong>🏦 Credit Union Bill Payer</strong> — warn until scheduled or paid</span>
+              </label>
+            </div>` : ''}`;
+
+        const bpCheckBtnHtml = (!isPaid && subIsBp)
+          ? `<button type="button" class="bp-check-btn${subBpSched ? ' is-checked' : (subBpWarn ? ' is-warn' : '')}" data-toggle-sub-bp="${sub.id}" title="Mark whether ${escapeHtml(sub.name)} is scheduled in Credit Union Bill Payer for ${escapeHtml(mLabel)}">${subBpSched ? '✓ Set in Bill Payer' : '☐ Set in Bill Payer'}</button>`
+          : '';
+        const bpWarnBadgeHtml = subBpWarn
+          ? `<span class="badge-bp-warn">⚠️ Not set in Bill Payer</span>`
           : '';
 
         const payDueBtnHtml = (!subLock.isLocked && !isPaid && curDue !== null && curDue !== undefined && curDue > 0)
           ? `<button type="button" class="btn-pay-due" data-sub-pay-due="${sub.id}" title="Copy Amount Due into Paid">✓ Pay Due</button>`
           : '';
 
-        const subSummaryHint = `YTD: ${formatCents(stats.ytd)} • ${isAuto ? `Auto (${formatAutoFundedByLabel(sub)})` : 'Manual'}`;
+        const subSummaryHint = `YTD: ${formatCents(stats.ytd)} • ${isAuto ? 'Auto' : 'Manual'} (${formatAutoFundedByLabel(sub)})`;
         return `
           <div class="subitem-row${isOverdue ? ' is-overdue' : ''}" data-subitem-row-id="${escapeHtml(sub.id)}">
             <div class="subitem-header-top">
@@ -9147,6 +9328,8 @@
             <div class="subitem-status-strip num">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 ${statusBadgeHtml}
+                ${bpWarnBadgeHtml}
+                ${bpCheckBtnHtml}
                 ${payDueBtnHtml}
               </div>
             </div>
@@ -10735,11 +10918,15 @@
       const wrap = $('catAutoFundedByWrap');
       const srcSel = $('catAutoFundedByInput');
       const cardWrap = $('catAutoFundedCardWrap');
+      const bpWrap = $('catBillPayerWrap');
       if (!pmSel || !wrap) return;
       const isAuto = normalizePaymentMethod(pmSel.value) === 'auto';
-      wrap.style.display = isAuto ? 'grid' : 'none';
+      wrap.style.display = 'grid';
       if (cardWrap && srcSel) {
-        cardWrap.style.display = (isAuto && normalizeAutoFundedBy(srcSel.value) === 'card') ? 'block' : 'none';
+        cardWrap.style.display = (normalizeAutoFundedBy(srcSel.value) === 'card') ? 'block' : 'none';
+      }
+      if (bpWrap) {
+        bpWrap.style.display = isAuto ? 'none' : 'block';
       }
     }
     if ($('catPayMethodInput')) {
@@ -10787,7 +10974,21 @@
           if ($('modalCreditCardSummary') && $('modalCreditCardSummary').classList.contains('open')) {
             renderCreditCardSummaryModal();
           }
-          showToast(`${sub.name}: Auto-Pay funded by ${formatAutoFundedByLabel(sub)}`);
+          showToast(`${sub.name}: Funded by ${formatAutoFundedByLabel(sub)}`);
+          return;
+        }
+        const bpChk = e.target.closest('[data-sub-bill-payer]');
+        if (bpChk) {
+          const catId = $('subItemsCatId') ? $('subItemsCatId').value : '';
+          const cat = ensureYearObj(activeYear).categories.find((c) => c.id === catId);
+          const sub = cat ? getCategorySubItems(cat).find((s) => s.id === bpChk.dataset.subBillPayer) : null;
+          if (!sub) return;
+          expandedSubItemSummaries.add(sub.id);
+          sub.billPayer = Boolean(bpChk.checked);
+          await persistState();
+          renderSubItemsModal(cat);
+          renderBudgetView();
+          showToast(sub.billPayer ? `${sub.name}: Credit Union Bill Payer enabled` : `${sub.name}: Bill Payer disabled`);
           return;
         }
         const cardSel = e.target.closest('[data-sub-funded-card]');
@@ -10807,8 +11008,23 @@
           if ($('modalCreditCardSummary') && $('modalCreditCardSummary').classList.contains('open')) {
             renderCreditCardSummaryModal();
           }
-          showToast(sub.autoFundedCard ? `${sub.name}: Auto-Pay card set to ${sub.autoFundedCard}` : `${sub.name}: Auto-Pay card cleared`);
+          showToast(sub.autoFundedCard ? `${sub.name}: Card set to ${sub.autoFundedCard}` : `${sub.name}: Card cleared`);
         }
+      });
+
+      $('subItemsListContainer').addEventListener('click', async (e) => {
+        const bpBtn = e.target.closest('[data-toggle-sub-bp]');
+        if (!bpBtn) return;
+        const catId = $('subItemsCatId') ? $('subItemsCatId').value : '';
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === catId);
+        const sub = cat ? getCategorySubItems(cat).find((s) => s.id === bpBtn.dataset.toggleSubBp) : null;
+        if (!sub) return;
+        const nextVal = !isBillPayerScheduledForMonth(sub, activeMonth);
+        setBillPayerScheduledForMonth(sub, activeMonth, nextVal);
+        await persistState();
+        renderSubItemsModal(cat);
+        renderBudgetView();
+        showToast(nextVal ? `${sub.name}: Marked set in Bill Payer` : `${sub.name}: Unchecked Bill Payer`);
       });
     }
     if ($('newSubItemAutoFundedBy')) {
@@ -10858,6 +11074,29 @@
         await persistState();
         renderEntriesModal(cat);
         renderBudgetView();
+      });
+    }
+    if ($('itemBillPayerInput')) {
+      $('itemBillPayerInput').addEventListener('change', async () => {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
+        if (!cat) return;
+        cat.billPayer = Boolean($('itemBillPayerInput').checked);
+        await persistState();
+        renderEntriesModal(cat);
+        renderBudgetView();
+        showToast(cat.billPayer ? `${cat.name}: Credit Union Bill Payer enabled` : `${cat.name}: Bill Payer disabled`);
+      });
+    }
+    if ($('btnToggleItemBillPayerScheduled')) {
+      $('btnToggleItemBillPayerScheduled').addEventListener('click', async () => {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === $('entriesCatId').value);
+        if (!cat) return;
+        const nextVal = !isBillPayerScheduledForMonth(cat, activeMonth);
+        setBillPayerScheduledForMonth(cat, activeMonth, nextVal);
+        await persistState();
+        renderEntriesModal(cat);
+        renderBudgetView();
+        showToast(nextVal ? `${cat.name}: Marked set in Bill Payer` : `${cat.name}: Unchecked Bill Payer`);
       });
     }
     if ($('itemAutoFundedCardInput')) {
@@ -13014,6 +13253,7 @@
             $('catAutoFundedCardInput').innerHTML = buildCreditCardOptionsHtml(curCatCard);
             $('catAutoFundedCardInput').value = curCatCard;
           }
+          if ($('catBillPayerInput')) $('catBillPayerInput').checked = Boolean(cat.billPayer);
           syncCatAutoFundedByUI();
           if ($('catDefaultDueInput')) {
             $('catDefaultDueInput').value = (cat.defaultDueCents && cat.defaultDueCents > 0) ? (cat.defaultDueCents / 100).toFixed(2) : '';
@@ -14044,7 +14284,9 @@
         const schedWrap = editor.querySelector('[data-inl-sub-sched-wrap]');
         if (schedWrap) schedWrap.style.display = isAutoNow ? 'flex' : 'none';
         const fundedWrap = editor.querySelector('[data-inl-sub-funded-wrap]');
-        if (fundedWrap) fundedWrap.style.display = isAutoNow ? 'flex' : 'none';
+        if (fundedWrap) fundedWrap.style.display = 'flex';
+        const bpWrap = editor.querySelector('[data-inl-sub-billpayer-wrap]');
+        if (bpWrap) bpWrap.style.display = isAutoNow ? 'none' : 'block';
         const banner = editor.querySelector('[data-inl-sub-sched-banner]');
         const dueLblEl = editor.querySelector('[data-inl-sub-due-lbl]');
         const dueInpEl = editor.querySelector('[data-inl-sub-due]');
@@ -14142,13 +14384,13 @@
         sub.paymentMethod = nextPayMode;
         const inlFundedSel = editor.querySelector('[data-inl-sub-funded-by]');
         const inlFundedCardInp = editor.querySelector('[data-inl-sub-funded-card]');
-        sub.autoFundedBy = nextPayMode === 'auto'
-          ? normalizeAutoFundedBy(inlFundedSel ? inlFundedSel.value : sub.autoFundedBy)
-          : 'bank';
-        const rawInlCard = (nextPayMode === 'auto' && sub.autoFundedBy === 'card' && inlFundedCardInp)
+        const inlBpChk = editor.querySelector('[data-inl-sub-bill-payer]');
+        sub.autoFundedBy = normalizeAutoFundedBy(inlFundedSel ? inlFundedSel.value : sub.autoFundedBy);
+        const rawInlCard = (sub.autoFundedBy === 'card' && inlFundedCardInp)
           ? String(inlFundedCardInp.value || '').trim()
           : '';
         sub.autoFundedCard = rawInlCard === '__ADD_NEW__' ? '' : rawInlCard;
+        sub.billPayer = nextPayMode === 'manual' && Boolean(inlBpChk ? inlBpChk.checked : sub.billPayer);
         sub.defaultDueCents = nextDefaultDueCents;
         syncAutoPostedEntryFunding(sub, true, cat, activeMonth);
         processScheduledAutoPays(activeYear);
@@ -14164,6 +14406,31 @@
         renderIraView();
         if ($('view-charts').classList.contains('active')) renderChartsView();
         showToast(`Updated ${nextName}`);
+        return;
+      }
+
+      const toggleCatBpBtn = e.target.closest('[data-toggle-cat-bp]');
+      if (toggleCatBpBtn) {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === toggleCatBpBtn.dataset.toggleCatBp);
+        if (!cat) return;
+        const nextVal = !isBillPayerScheduledForMonth(cat, activeMonth);
+        setBillPayerScheduledForMonth(cat, activeMonth, nextVal);
+        await persistState();
+        renderBudgetView();
+        showToast(nextVal ? `${cat.name}: Marked set in Bill Payer` : `${cat.name}: Unchecked Bill Payer`);
+        return;
+      }
+
+      const toggleInlSubBpBtn = e.target.closest('[data-inl-toggle-sub-bp]');
+      if (toggleInlSubBpBtn) {
+        const cat = ensureYearObj(activeYear).categories.find((c) => c.id === toggleInlSubBpBtn.dataset.inlToggleSubBp);
+        const sub = cat ? getCategorySubItems(cat).find((s) => s.id === toggleInlSubBpBtn.dataset.subId) : null;
+        if (!sub) return;
+        const nextVal = !isBillPayerScheduledForMonth(sub, activeMonth);
+        setBillPayerScheduledForMonth(sub, activeMonth, nextVal);
+        await persistState();
+        renderBudgetView();
+        showToast(nextVal ? `${sub.name}: Marked set in Bill Payer` : `${sub.name}: Unchecked Bill Payer`);
         return;
       }
 
@@ -14422,6 +14689,7 @@
             $('catAutoFundedCardInput').innerHTML = buildCreditCardOptionsHtml(curCatCard);
             $('catAutoFundedCardInput').value = curCatCard;
           }
+          if ($('catBillPayerInput')) $('catBillPayerInput').checked = Boolean(cat.billPayer);
           syncCatAutoFundedByUI();
           if ($('catDefaultDueInput')) {
             $('catDefaultDueInput').value = (cat.defaultDueCents && cat.defaultDueCents > 0) ? (cat.defaultDueCents / 100).toFixed(2) : '';
@@ -14994,12 +15262,12 @@
       }
 
       const payMethod = normalizePaymentMethod($('newSubItemPayMethod').value);
-      const autoFundedBy = payMethod === 'auto'
-        ? normalizeAutoFundedBy($('newSubItemAutoFundedBy') ? $('newSubItemAutoFundedBy').value : 'bank')
-        : 'bank';
-      const autoFundedCard = (payMethod === 'auto' && autoFundedBy === 'card' && $('newSubItemAutoFundedCard'))
+      const autoFundedBy = normalizeAutoFundedBy($('newSubItemAutoFundedBy') ? $('newSubItemAutoFundedBy').value : 'bank');
+      const rawNewSubCard = (autoFundedBy === 'card' && $('newSubItemAutoFundedCard'))
         ? $('newSubItemAutoFundedCard').value.trim()
         : '';
+      const autoFundedCard = rawNewSubCard === '__ADD_NEW__' ? '' : rawNewSubCard;
+      const billPayer = payMethod === 'manual' && Boolean($('newSubItemBillPayer') && $('newSubItemBillPayer').checked);
       const dueDay = normalizeDueDay($('newSubItemDueDay').value);
       const frequency = normalizeFrequency($('newSubItemFreq').value);
       const billMonth = (frequency === 'monthly' || frequency === 'as_needed')
@@ -15025,8 +15293,9 @@
         name,
         note: subNote,
         paymentMethod: payMethod,
-          autoFundedBy,
-          autoFundedCard,
+        autoFundedBy,
+        autoFundedCard,
+        billPayer,
         frequency,
         billMonth,
         dueDay,
@@ -15042,6 +15311,7 @@
       $('newSubItemAmount').value = '';
       $('newSubItemPayMethod').value = 'manual';
     if ($('newSubItemAutoFundedBy')) $('newSubItemAutoFundedBy').value = 'bank';
+    if ($('newSubItemBillPayer')) $('newSubItemBillPayer').checked = false;
     if ($('newSubItemAutoFundedCard')) {
       $('newSubItemAutoFundedCard').innerHTML = buildCreditCardOptionsHtml('');
       $('newSubItemAutoFundedCard').value = '';
@@ -15462,6 +15732,7 @@
         $('catAutoFundedCardInput').innerHTML = buildCreditCardOptionsHtml('');
         $('catAutoFundedCardInput').value = '';
       }
+      if ($('catBillPayerInput')) $('catBillPayerInput').checked = false;
       syncCatAutoFundedByUI();
       if ($('catDefaultDueInput')) $('catDefaultDueInput').value = '';
       syncCategoryAutoDueVisibility(null);
@@ -15677,9 +15948,10 @@
       const annualCents = XlsxEngine.parseCurrencyToCents($('catAnnualInput').value);
       const defaultPayType = normalizeEntryPayType($('catDefaultPayTypeInput').value);
       const payMethod = normalizePaymentMethod($('catPayMethodInput').value);
-      const autoFundedBy = payMethod === 'auto' ? normalizeAutoFundedBy($('catAutoFundedByInput') ? $('catAutoFundedByInput').value : 'bank') : 'bank';
-      const rawCatCard = (payMethod === 'auto' && autoFundedBy === 'card' && $('catAutoFundedCardInput')) ? $('catAutoFundedCardInput').value.trim() : '';
+      const autoFundedBy = normalizeAutoFundedBy($('catAutoFundedByInput') ? $('catAutoFundedByInput').value : 'bank');
+      const rawCatCard = (autoFundedBy === 'card' && $('catAutoFundedCardInput')) ? $('catAutoFundedCardInput').value.trim() : '';
       const autoFundedCard = rawCatCard === '__ADD_NEW__' ? '' : rawCatCard;
+      const billPayer = payMethod === 'manual' && Boolean($('catBillPayerInput') && $('catBillPayerInput').checked);
       const dueDay = normalizeDueDay($('catDueDayInput').value);
       const frequency = normalizeFrequency($('catFreqInput').value);
       const billMonth = (frequency === 'monthly' || frequency === 'as_needed')
@@ -15726,8 +15998,9 @@
           cat.annualBudgetCents = resolvedAnnualCents;
           cat.defaultPayType = defaultPayType;
           cat.paymentMethod = payMethod;
-        cat.autoFundedBy = autoFundedBy;
-        cat.autoFundedCard = autoFundedCard;
+          cat.autoFundedBy = autoFundedBy;
+          cat.autoFundedCard = autoFundedCard;
+          cat.billPayer = billPayer;
           cat.frequency = frequency;
           cat.billMonth = billMonth;
           cat.dueDay = dueDay;
@@ -15753,6 +16026,7 @@
           paymentMethod: payMethod,
           autoFundedBy,
           autoFundedCard,
+          billPayer,
           frequency,
           billMonth,
           dueDay,
@@ -16364,15 +16638,25 @@
             chunks.push(res[0].transcript.trim());
           }
         }
-        const spoken = chunks.join(' ').trim();
-        if (!spoken) return;
+        const rawSpoken = chunks.join(' ').trim();
+        if (!rawSpoken) return;
         gotResult = true;
 
+        const formatVoiceText = (text, prevVal) => {
+          let out = String(text || '').replace(/([.!?]\s+)([a-z])(?![A-Z])/g, (_, sep, ch) => sep + ch.toUpperCase());
+          const prevTrim = String(prevVal || '').trim();
+          if (!prevTrim || /[.!?]$/.test(prevTrim)) {
+            out = out.replace(/^([^A-Za-z]*)([a-z])(?![A-Z])/, (_, lead, ch) => lead + ch.toUpperCase());
+          }
+          return out;
+        };
+
         if (isVoiceSearchInput(inp)) {
-          inp.value = spoken;
+          inp.value = formatVoiceText(rawSpoken, '');
         } else {
           const existing = String(inp.value || '').trim();
-          inp.value = existing ? `${existing} ${spoken}` : spoken;
+          const formatted = formatVoiceText(rawSpoken, existing);
+          inp.value = existing ? `${existing} ${formatted}` : formatted;
         }
         inp.dispatchEvent(new Event('input', { bubbles: true }));
         inp.dispatchEvent(new Event('change', { bubbles: true }));
